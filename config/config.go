@@ -14,13 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hashicorp/hcl"
 	"github.com/infrashift/miso-template/renderer"
-	"github.com/infrashift/miso-template/signals"
 	homedir "github.com/mitchellh/go-homedir"
-	"github.com/mitchellh/mapstructure"
-
-	"github.com/pkg/errors"
 )
 
 const (
@@ -97,11 +92,11 @@ type Config struct {
 
 	// Additional command line options
 	// Run once, executing each template exactly once, and exit
-	Once bool
+	Once bool `mapstructure:"once"`
 
 	// ParseOnly prevents any rendering and only loads the templates for
 	// checking well formedness.
-	ParseOnly bool
+	ParseOnly bool `mapstructure:"-"`
 
 	// BlockQueryWaitTime is amount of time in seconds to do a blocking query for
 	BlockQueryWaitTime *time.Duration `mapstructure:"block_query_wait"`
@@ -291,82 +286,6 @@ func (c *Config) Merge(o *Config) *Config {
 	return r
 }
 
-// Parse parses the given string contents as a config
-func Parse(s string) (*Config, error) {
-	var shadow interface{}
-	if err := hcl.Decode(&shadow, s); err != nil {
-		return nil, errors.Wrap(err, "error decoding config")
-	}
-
-	// Convert to a map and flatten the keys we want to flatten
-	parsed, ok := shadow.(map[string]interface{})
-	if !ok {
-		return nil, errors.New("error converting config")
-	}
-
-	flattenKeys(parsed, []string{
-		"auth",
-		"miso",
-		"miso.auth",
-		"miso.retry",
-		"miso.ssl",
-		"miso.transport",
-		"deduplicate",
-		"default_delimiters",
-		"env",
-		"exec",
-		"exec.env",
-		"log_file",
-		"ssl",
-		"syslog",
-		"openbao",
-		"openbao.retry",
-		"openbao.ssl",
-		"openbao.transport",
-		"wait",
-	})
-
-	// FlattenFlatten keys belonging to the templates. We cannot do this above
-	// because it is an array of templates.
-	if templates, ok := parsed["template"].([]map[string]interface{}); ok {
-		for _, template := range templates {
-			flattenKeys(template, []string{
-				"env",
-				"exec",
-				"exec.env",
-				"wait",
-			})
-		}
-	}
-
-	// Create a new, empty config
-	var c Config
-
-	// Use mapstructure to populate the basic config fields
-	var md mapstructure.Metadata
-	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
-		DecodeHook: mapstructure.ComposeDecodeHookFunc(
-			MisoStringToStructFunc(),
-			StringToFileModeFunc(),
-			signals.StringToSignalFunc(),
-			StringToWaitDurationHookFunc(),
-			mapstructure.StringToSliceHookFunc(","),
-			mapstructure.StringToTimeDurationHookFunc(),
-		),
-		ErrorUnused: true,
-		Metadata:    &md,
-		Result:      &c,
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "mapstructure decoder creation failed")
-	}
-	if err := decoder.Decode(parsed); err != nil {
-		return nil, errors.Wrap(err, "mapstructure decode failed")
-	}
-
-	return &c, nil
-}
-
 // Must returns a config object that must compile. If there are any errors, this
 // function will panic. This is most useful in testing or constants.
 func Must(s string) *Config {
@@ -385,78 +304,58 @@ func TestConfig(c *Config) *Config {
 	return d
 }
 
-// FromFile reads the configuration file at the given path and returns a new
-// Config struct with the data populated.
+// FromFile reads a configuration file. Its name must end in .cue or .json.
 func FromFile(path string) (*Config, error) {
-	c, err := os.ReadFile(path)
+	ok, err := isConfigFile(path)
 	if err != nil {
-		return nil, errors.Wrap(err, "from file: "+path)
+		return nil, err
 	}
-
-	config, err := Parse(string(c))
-	if err != nil {
-		return nil, errors.Wrap(err, "from file: "+path)
+	if !ok {
+		return nil, fmt.Errorf("%s: the name of a configuration file must end in .cue or .json", path)
 	}
-	return config, nil
+	return readConfig(path)
 }
 
-// FromPath iterates and merges all configuration files in a given
-// directory, returning the resulting config.
+// FromPath reads a configuration file or all the files in a directory and in its
+// subdirectories. In a directory, it reads the files with the suffixes .cue and
+// .json, in the order of their names. A later value replaces an earlier one.
 func FromPath(path string) (*Config, error) {
-	// Ensure the given filepath exists
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil, errors.Wrap(err, "missing file/folder: "+path)
-	}
-
-	// Check if a file was given or a path to a directory
-	stat, err := os.Stat(path)
+	info, err := os.Stat(path)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed stating file: "+path)
+		return nil, fmt.Errorf("missing file/folder: %w", err)
 	}
-
-	// Recursively parse directories, single load files
-	if stat.Mode().IsDir() {
-		// Ensure the given filepath has at least one config file
-		_, err := os.ReadDir(path)
-		if err != nil {
-			return nil, errors.Wrap(err, "failed listing dir: "+path)
-		}
-
-		// Create a blank config to merge off of
-		var c *Config
-
-		// Potential bug: Walk does not follow symlinks!
-		err = filepath.Walk(path, func(path string, info os.FileInfo, err error) error {
-			// If WalkFunc had an error, just return it
-			if err != nil {
-				return err
-			}
-
-			// Do nothing for directories
-			if info.IsDir() {
-				return nil
-			}
-
-			// Parse and merge the config
-			newConfig, err := FromFile(path)
-			if err != nil {
-				return err
-			}
-			c = c.Merge(newConfig)
-
-			return nil
-		})
-
-		if err != nil {
-			return nil, errors.Wrap(err, "walk error")
-		}
-
-		return c, nil
-	} else if stat.Mode().IsRegular() {
+	switch {
+	case info.Mode().IsRegular():
 		return FromFile(path)
+	case !info.IsDir():
+		return nil, fmt.Errorf("%s: unknown file type %q", path, info.Mode())
 	}
 
-	return nil, fmt.Errorf("unknown filetype: %q", stat.Mode().String())
+	// WalkDir does not follow the symbolic links to directories.
+	var merged *Config
+	err = filepath.WalkDir(path, func(name string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		ok, err := isConfigFile(name)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			log.Printf("[WARN] (config) %s is not a .cue or .json file: ignored", name)
+			return nil
+		}
+		next, err := readConfig(name)
+		if err != nil {
+			return err
+		}
+		merged = merged.Merge(next)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return merged, nil
 }
 
 // GoString defines the printable version of this struct.
@@ -690,47 +589,4 @@ func boolFromEnv(list []string, def bool) *bool {
 		}
 	}
 	return Bool(def)
-}
-
-// flattenKeys is a function that takes a map[string]interface{} and recursively
-// flattens any keys that are a []map[string]interface{} where the key is in the
-// given list of keys.
-func flattenKeys(m map[string]interface{}, keys []string) {
-	keyMap := make(map[string]struct{})
-	for _, key := range keys {
-		keyMap[key] = struct{}{}
-	}
-
-	var flatten func(map[string]interface{}, string)
-	flatten = func(m map[string]interface{}, parent string) {
-		for k, v := range m {
-			// Calculate the map key, since it could include a parent.
-			mapKey := k
-			if parent != "" {
-				mapKey = parent + "." + k
-			}
-
-			if _, ok := keyMap[mapKey]; !ok {
-				continue
-			}
-
-			switch typed := v.(type) {
-			case []map[string]interface{}:
-				if len(typed) > 0 {
-					last := typed[len(typed)-1]
-					flatten(last, mapKey)
-					m[k] = last
-				} else {
-					m[k] = nil
-				}
-			case map[string]interface{}:
-				flatten(typed, mapKey)
-				m[k] = typed
-			default:
-				m[k] = v
-			}
-		}
-	}
-
-	flatten(m, "")
 }

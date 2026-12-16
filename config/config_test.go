@@ -54,9 +54,9 @@ func TestParse(t *testing.T) {
 	}{
 		{
 			"miso_address",
-			`miso {
-				address = "1.2.3.4"
-			}`,
+			`
+				miso: address: "1.2.3.4"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Address: String("1.2.3.4"),
@@ -66,12 +66,12 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_auth",
-			`miso {
-				auth {
-					username = "username"
-					password = "password"
+			`
+				miso: auth: {
+					username: "username"
+					password: "password"
 				}
-			}`,
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Auth: &AuthConfig{
@@ -84,12 +84,12 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_retry",
-			`miso {
-				retry {
-					backoff  = "2s"
-					attempts = 10
+			`
+				miso: retry: {
+					backoff:  "2s"
+					attempts: 10
 				}
-			}`,
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Retry: &RetryConfig{
@@ -102,9 +102,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl",
-			`miso {
-				ssl {}
-			}`,
+			`
+				miso: ssl: {}
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{},
@@ -114,11 +114,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl_enabled",
-			`miso {
-				ssl {
-					enabled = true
-				}
-			}`,
+			`
+				miso: ssl: enabled: true
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{
@@ -130,11 +128,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl_verify",
-			`miso {
-				ssl {
-					verify = true
-				}
-			}`,
+			`
+				miso: ssl: verify: true
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{
@@ -146,11 +142,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl_cert",
-			`miso {
-				ssl {
-					cert = "cert"
-				}
-			}`,
+			`
+				miso: ssl: cert: "cert"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{
@@ -162,11 +156,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl_key",
-			`miso {
-				ssl {
-					key = "key"
-				}
-			}`,
+			`
+				miso: ssl: key: "key"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{
@@ -178,11 +170,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl_ca_cert",
-			`miso {
-				ssl {
-					ca_cert = "ca_cert"
-				}
-			}`,
+			`
+				miso: ssl: ca_cert: "ca_cert"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{
@@ -194,11 +184,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl_ca_path",
-			`miso {
-				ssl {
-					ca_path = "ca_path"
-				}
-			}`,
+			`
+				miso: ssl: ca_path: "ca_path"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{
@@ -210,11 +198,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_ssl_server_name",
-			`miso {
-				ssl {
-					server_name = "server_name"
-				}
-			}`,
+			`
+				miso: ssl: server_name: "server_name"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					SSL: &SSLConfig{
@@ -226,9 +212,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_token",
-			`miso {
-				token = "token"
-			}`,
+			`
+				miso: token: "token"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Token: String("token"),
@@ -238,11 +224,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_transport_dial_keep_alive",
-			`miso {
-				transport {
-					dial_keep_alive = "10s"
-				}
-			}`,
+			`
+				miso: transport: dial_keep_alive: "10s"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Transport: &TransportConfig{
@@ -254,11 +238,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_transport_dial_timeout",
-			`miso {
-				transport {
-					dial_timeout = "10s"
-				}
-			}`,
+			`
+				miso: transport: dial_timeout: "10s"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Transport: &TransportConfig{
@@ -270,11 +252,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_transport_disable_keep_alives",
-			`miso {
-				transport {
-					disable_keep_alives = true
-				}
-			}`,
+			`
+				miso: transport: disable_keep_alives: true
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Transport: &TransportConfig{
@@ -286,11 +266,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_transport_max_idle_conns_per_host",
-			`miso {
-				transport {
-					max_idle_conns_per_host = 100
-				}
-			}`,
+			`
+				miso: transport: max_idle_conns_per_host: 100
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Transport: &TransportConfig{
@@ -302,11 +280,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"miso_transport_tls_handshake_timeout",
-			`miso {
-				transport {
-					tls_handshake_timeout = "30s"
-				}
-			}`,
+			`
+				miso: transport: tls_handshake_timeout: "30s"
+			`,
 			&Config{
 				Miso: &MisoConfig{
 					Transport: &TransportConfig{
@@ -318,13 +294,15 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"deduplicate",
-			`deduplicate {
-				enabled				= true
-				prefix				= "foo/bar"
-				max_stale			= "100s"
-				TTL					= "500s"
-				block_query_wait	= "200s"
-			}`,
+			`
+				deduplicate: {
+					enabled:          true
+					prefix:           "foo/bar"
+					max_stale:        "100s"
+					ttl:              "500s"
+					block_query_wait: "200s"
+				}
+			`,
 			&Config{
 				Dedup: &DedupConfig{
 					Enabled:            Bool(true),
@@ -338,9 +316,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"default_left_delimiter",
-			`default_delimiters {
-				left = "<"
-			}`,
+			`
+				default_delimiters: left: "<"
+			`,
 			&Config{
 				DefaultDelims: &DefaultDelims{
 					Left: String("<"),
@@ -350,9 +328,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"default_right_delimiter",
-			`default_delimiters {
-				right = ">"
-			}`,
+			`
+				default_delimiters: right: ">"
+			`,
 			&Config{
 				DefaultDelims: &DefaultDelims{
 					Right: String(">"),
@@ -362,7 +340,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec",
-			`exec {}`,
+			`exec: {}`,
 			&Config{
 				Exec: &ExecConfig{},
 			},
@@ -370,9 +348,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_command",
-			`exec {
-				command = "command"
-			}`,
+			`
+				exec: command: "command"
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Command: []string{"command"},
@@ -382,9 +360,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_enabled",
-			`exec {
-				enabled = true
-			 }`,
+			`
+				exec: enabled: true
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Enabled: Bool(true),
@@ -394,9 +372,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_env",
-			`exec {
-				env {}
-			 }`,
+			`
+				exec: env: {}
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Env: &EnvConfig{},
@@ -406,11 +384,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_env_denylist",
-			`exec {
-				env {
-					denylist = ["a", "b"]
-				}
-			 }`,
+			`
+				exec: env: denylist: ["a", "b"]
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Env: &EnvConfig{
@@ -422,11 +398,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_env_custom",
-			`exec {
-				env {
-					custom = ["a=b", "c=d"]
-				}
-			}`,
+			`
+				exec: env: custom: ["a=b", "c=d"]
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Env: &EnvConfig{
@@ -438,11 +412,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_env_pristine",
-			`exec {
-				env {
-					pristine = true
-				}
-			 }`,
+			`
+				exec: env: pristine: true
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Env: &EnvConfig{
@@ -454,11 +426,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_env_allowlist",
-			`exec {
-				env {
-					allowlist = ["a", "b"]
-				}
-			 }`,
+			`
+				exec: env: allowlist: ["a", "b"]
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Env: &EnvConfig{
@@ -470,9 +440,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_kill_signal",
-			`exec {
-				kill_signal = "SIGUSR1"
-			 }`,
+			`
+				exec: kill_signal: "SIGUSR1"
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					KillSignal: Signal(syscall.SIGUSR1),
@@ -482,9 +452,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_kill_timeout",
-			`exec {
-				kill_timeout = "30s"
-			 }`,
+			`
+				exec: kill_timeout: "30s"
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					KillTimeout: TimeDuration(30 * time.Second),
@@ -494,9 +464,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_reload_signal",
-			`exec {
-				reload_signal = "SIGUSR1"
-			 }`,
+			`
+				exec: reload_signal: "SIGUSR1"
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					ReloadSignal: Signal(syscall.SIGUSR1),
@@ -506,9 +476,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_reload_signal_null",
-			`exec {
-				reload_signal = "SIGNULL"
-			 }`,
+			`
+				exec: reload_signal: "SIGNULL"
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					ReloadSignal: Signal(signals.SIGNULL),
@@ -518,9 +488,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_splay",
-			`exec {
-				splay = "30s"
-			 }`,
+			`
+				exec: splay: "30s"
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Splay: TimeDuration(30 * time.Second),
@@ -530,9 +500,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"exec_timeout",
-			`exec {
-				timeout = "30s"
-			 }`,
+			`
+				exec: timeout: "30s"
+			`,
 			&Config{
 				Exec: &ExecConfig{
 					Timeout: TimeDuration(30 * time.Second),
@@ -542,7 +512,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"kill_signal",
-			`kill_signal = "SIGUSR1"`,
+			`kill_signal: "SIGUSR1"`,
 			&Config{
 				KillSignal: Signal(syscall.SIGUSR1),
 			},
@@ -550,7 +520,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"log_level",
-			`log_level = "WARN"`,
+			`log_level: "WARN"`,
 			&Config{
 				LogLevel: String("WARN"),
 			},
@@ -558,7 +528,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"log_file",
-			`log_file {}`,
+			`log_file: {}`,
 			&Config{
 				FileLog: &LogFileConfig{},
 			},
@@ -566,9 +536,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"log_file_path",
-			`log_file {
-				path = "something.log"
-			}`,
+			`
+				log_file: path: "something.log"
+			`,
 			&Config{
 				FileLog: &LogFileConfig{
 					LogFilePath: String("something.log"),
@@ -578,9 +548,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"log_file_path_no_filename",
-			`log_file {
-				path = "./logs"
-			}`,
+			`
+				log_file: path: "./logs"
+			`,
 			&Config{
 				FileLog: &LogFileConfig{
 					LogFilePath: String("./logs"),
@@ -590,9 +560,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"log_file_log_rotate_bytes",
-			`log_file {
-				log_rotate_bytes = 102400
-			}`,
+			`
+				log_file: log_rotate_bytes: 102400
+			`,
 			&Config{
 				FileLog: &LogFileConfig{
 					LogRotateBytes: Int(102400),
@@ -602,9 +572,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"log_file_log_rotate_duration",
-			`log_file {
-				log_rotate_duration = "24h"
-			}`,
+			`
+				log_file: log_rotate_duration: "24h"
+			`,
 			&Config{
 				FileLog: &LogFileConfig{
 					LogRotateDuration: TimeDuration(24 * time.Hour),
@@ -614,9 +584,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"log_file_log_rotate_max_files",
-			`log_file {
-				log_rotate_max_files = 10
-			}`,
+			`
+				log_file: log_rotate_max_files: 10
+			`,
 			&Config{
 				FileLog: &LogFileConfig{
 					LogRotateMaxFiles: Int(10),
@@ -626,7 +596,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"max_stale",
-			`max_stale = "10s"`,
+			`max_stale: "10s"`,
 			&Config{
 				MaxStale: TimeDuration(10 * time.Second),
 			},
@@ -634,7 +604,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"block_query_wait",
-			`block_query_wait = "61s"`,
+			`block_query_wait: "61s"`,
 			&Config{
 				BlockQueryWaitTime: TimeDuration(61 * time.Second),
 			},
@@ -642,7 +612,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"pid_file",
-			`pid_file = "/var/pid"`,
+			`pid_file: "/var/pid"`,
 			&Config{
 				PidFile: String("/var/pid"),
 			},
@@ -650,7 +620,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"reload_signal",
-			`reload_signal = "SIGUSR1"`,
+			`reload_signal: "SIGUSR1"`,
 			&Config{
 				ReloadSignal: Signal(syscall.SIGUSR1),
 			},
@@ -666,7 +636,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"reload_signal_null",
-			`reload_signal = "SIGNULL"`,
+			`reload_signal: "SIGNULL"`,
 			&Config{
 				ReloadSignal: &signals.SIGNULL,
 			},
@@ -674,7 +644,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"reload_signal_blank",
-			`reload_signal = ""`,
+			`reload_signal: ""`,
 			&Config{
 				ReloadSignal: &signals.SIGNULL,
 			},
@@ -682,10 +652,10 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"reload_signal_blank_exec",
-			`reload_signal = ""
-			exec {
-				reload_signal = ""
-			 }`,
+			`
+				reload_signal: ""
+				exec: reload_signal: ""
+			`,
 			&Config{
 				ReloadSignal: &signals.SIGNULL,
 				Exec: &ExecConfig{
@@ -696,10 +666,10 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"reload_signal_exec_override",
-			`reload_signal = ""
-			exec {
-				reload_signal = "SIGUSR1"
-			 }`,
+			`
+				reload_signal: ""
+				exec: reload_signal: "SIGUSR1"
+			`,
 			&Config{
 				ReloadSignal: &signals.SIGNULL,
 				Exec: &ExecConfig{
@@ -710,7 +680,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"syslog",
-			`syslog {}`,
+			`syslog: {}`,
 			&Config{
 				Syslog: &SyslogConfig{},
 			},
@@ -718,9 +688,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"syslog_enabled",
-			`syslog {
-				enabled = true
-			}`,
+			`
+				syslog: enabled: true
+			`,
 			&Config{
 				Syslog: &SyslogConfig{
 					Enabled: Bool(true),
@@ -730,9 +700,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"syslog_facility",
-			`syslog {
-				facility = "facility"
-			}`,
+			`
+				syslog: facility: "facility"
+			`,
 			&Config{
 				Syslog: &SyslogConfig{
 					Facility: String("facility"),
@@ -742,9 +712,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"syslog_name",
-			`syslog {
-				name = "name"
-			}`,
+			`
+				syslog: name: "name"
+			`,
 			&Config{
 				Syslog: &SyslogConfig{
 					Name: String("name"),
@@ -754,7 +724,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template",
-			`template {}`,
+			`template: [{}]`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{},
@@ -764,8 +734,12 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_multi",
-			`template {}
-			template {}`,
+			`
+				template: [
+					{},
+					{},
+				]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{},
@@ -776,9 +750,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_backup",
-			`template {
-				backup = true
-			}`,
+			`
+				template: [{backup: true}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -790,9 +764,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_command",
-			`template {
-				command = "command"
-			}`,
+			`
+				template: [{command: "command"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -804,9 +778,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_command_timeout",
-			`template {
-				command_timeout = "10s"
-			}`,
+			`
+				template: [{command_timeout: "10s"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -818,9 +792,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_contents",
-			`template {
-				contents = "contents"
-			}`,
+			`
+				template: [{contents: "contents"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -832,9 +806,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_destination",
-			`template {
-				destination = "destination"
-			}`,
+			`
+				template: [{destination: "destination"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -846,9 +820,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_error_on_missing_key",
-			`template {
-						error_on_missing_key = true
-					}`,
+			`
+				template: [{error_on_missing_key: true}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -860,9 +834,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec",
-			`template {
-				exec {}
-			}`,
+			`
+				template: [{exec: {}}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -874,11 +848,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_command",
-			`template {
-				exec {
-					command = "command"
-				}
-			}`,
+			`
+				template: [{exec: command: "command"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -892,11 +864,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_enabled",
-			`template {
-				exec {
-					enabled = true
-				}
-			 }`,
+			`
+				template: [{exec: enabled: true}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -910,11 +880,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_env",
-			`template {
-				exec {
-					env {}
-				}
-			 }`,
+			`
+				template: [{exec: env: {}}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -928,13 +896,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_env_denylist",
-			`template {
-				exec {
-					env {
-						denylist = ["a", "b"]
-					}
-				}
-			 }`,
+			`
+				template: [{exec: env: denylist: ["a", "b"]}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -950,13 +914,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_env_denylist_deprecated",
-			`template {
-				exec {
-					env {
-						blacklist = ["a", "b"]
-					}
-				}
-			 }`,
+			`
+				template: [{exec: env: blacklist: ["a", "b"]}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -972,13 +932,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_env_custom",
-			`template {
-				exec {
-					env {
-						custom = ["a=b", "c=d"]
-					}
-				}
-			 }`,
+			`
+				template: [{exec: env: custom: ["a=b", "c=d"]}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -994,13 +950,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_env_pristine",
-			`template {
-				exec {
-					env {
-						pristine = true
-					}
-				}
-			 }`,
+			`
+				template: [{exec: env: pristine: true}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1016,13 +968,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_env_allowlist",
-			`template {
-				exec {
-					env {
-						allowlist = ["a", "b"]
-					}
-				}
-			 }`,
+			`
+				template: [{exec: env: allowlist: ["a", "b"]}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1038,13 +986,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_env_allowlist_deprecated",
-			`template {
-				exec {
-					env {
-						whitelist = ["a", "b"]
-					}
-				}
-			 }`,
+			`
+				template: [{exec: env: whitelist: ["a", "b"]}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1060,11 +1004,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_kill_signal",
-			`template {
-				exec {
-					kill_signal = "SIGUSR1"
-				}
-			 }`,
+			`
+				template: [{exec: kill_signal: "SIGUSR1"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1078,11 +1020,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_kill_timeout",
-			`template {
-				exec {
-					kill_timeout = "30s"
-				}
-			 }`,
+			`
+				template: [{exec: kill_timeout: "30s"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1096,11 +1036,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_reload_signal",
-			`template {
-				exec {
-					reload_signal = "SIGUSR1"
-				}
-			 }`,
+			`
+				template: [{exec: reload_signal: "SIGUSR1"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1114,11 +1052,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_splay",
-			`template {
-				exec {
-					splay = "30s"
-				}
-			 }`,
+			`
+				template: [{exec: splay: "30s"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1132,11 +1068,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_exec_timeout",
-			`template {
-				exec {
-					timeout = "30s"
-				}
-			 }`,
+			`
+				template: [{exec: timeout: "30s"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1151,9 +1085,9 @@ func TestParse(t *testing.T) {
 
 		{
 			"template_perms",
-			`template {
-				perms = "0600"
-			}`,
+			`
+				template: [{perms: "0600"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1165,9 +1099,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_uid",
-			`template {
-				user = "1000"
-			}`,
+			`
+				template: [{user: "1000"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1179,9 +1113,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_gid",
-			`template {
-				group = "1000"
-			}`,
+			`
+				template: [{group: "1000"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1193,9 +1127,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_uid_backward_compat",
-			`template {
-				uid = 1000
-			}`,
+			`
+				template: [{uid: 1000}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1207,9 +1141,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_gid_backward_compat",
-			`template {
-				gid = 1000
-			}`,
+			`
+				template: [{gid: 1000}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1221,8 +1155,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_uid_gid_default",
-			`template {
-			}`,
+			`
+				template: [{}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1237,9 +1172,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_source",
-			`template {
-				source = "source"
-			}`,
+			`
+				template: [{source: "source"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1251,12 +1186,14 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_wait",
-			`template {
-				wait {
-					min = "10s"
-					max = "20s"
-				}
-			}`,
+			`
+				template: [{
+					wait: {
+						min: "10s"
+						max: "20s"
+					}
+				}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1271,9 +1208,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_wait_as_string",
-			`template {
-				wait = "10s:20s"
-			}`,
+			`
+				template: [{wait: "10s:20s"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1288,9 +1225,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_left_delimiter",
-			`template {
-				left_delimiter = "<"
-			}`,
+			`
+				template: [{left_delimiter: "<"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1302,9 +1239,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"template_right_delimiter",
-			`template {
-				right_delimiter = ">"
-			}`,
+			`
+				template: [{right_delimiter: ">"}]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1316,7 +1253,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao",
-			`openbao {}`,
+			`openbao: {}`,
 			&Config{
 				OpenBao: &OpenBaoConfig{},
 			},
@@ -1324,9 +1261,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_enabled",
-			`openbao {
-				enabled = true
-			}`,
+			`
+				openbao: enabled: true
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Enabled: Bool(true),
@@ -1336,9 +1273,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_address",
-			`openbao {
-				address = "address"
-			}`,
+			`
+				openbao: address: "address"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Address: String("address"),
@@ -1348,9 +1285,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_user_agent",
-			`openbao {
-				client_user_agent = "my-user-agent"
-			}`,
+			`
+				openbao: client_user_agent: "my-user-agent"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					ClientUserAgent: String("my-user-agent"),
@@ -1360,9 +1297,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_token",
-			`openbao {
-				token = "token"
-			}`,
+			`
+				openbao: token: "token"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Token: String("token"),
@@ -1372,9 +1309,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_agent_token_file",
-			`openbao {
-				openbao_agent_token_file = "` + testFilePath + `"
-			}`,
+			`openbao: openbao_agent_token_file: "` + testFilePath + `"`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					OpenBaoAgentTokenFile: String(testFilePath),
@@ -1384,11 +1319,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_transport_dial_keep_alive",
-			`openbao {
-				transport {
-					dial_keep_alive = "10s"
-				}
-			}`,
+			`
+				openbao: transport: dial_keep_alive: "10s"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
@@ -1400,11 +1333,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_transport_dial_timeout",
-			`openbao {
-				transport {
-					dial_timeout = "10s"
-				}
-			}`,
+			`
+				openbao: transport: dial_timeout: "10s"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
@@ -1416,11 +1347,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_transport_disable_keep_alives",
-			`openbao {
-				transport {
-					disable_keep_alives = true
-				}
-			}`,
+			`
+				openbao: transport: disable_keep_alives: true
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
@@ -1432,11 +1361,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_transport_max_idle_conns_per_host",
-			`openbao {
-				transport {
-					max_idle_conns_per_host = 100
-				}
-			}`,
+			`
+				openbao: transport: max_idle_conns_per_host: 100
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
@@ -1448,11 +1375,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_transport_max_conns_per_host",
-			`openbao {
-				transport {
-					max_conns_per_host = 25
-				}
-			}`,
+			`
+				openbao: transport: max_conns_per_host: 25
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
@@ -1464,11 +1389,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_transport_tls_handshake_timeout",
-			`openbao {
-				transport {
-					tls_handshake_timeout = "30s"
-				}
-			}`,
+			`
+				openbao: transport: tls_handshake_timeout: "30s"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
@@ -1480,9 +1403,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_unwrap_token",
-			`openbao {
-				unwrap_token = true
-			}`,
+			`
+				openbao: unwrap_token: true
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					UnwrapToken: Bool(true),
@@ -1492,9 +1415,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_renew_token",
-			`openbao {
-				renew_token = true
-			}`,
+			`
+				openbao: renew_token: true
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					RenewToken: Bool(true),
@@ -1504,11 +1427,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_retry_backoff",
-			`openbao {
-				retry {
-					backoff = "5s"
-				}
-			}`,
+			`
+				openbao: retry: backoff: "5s"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
@@ -1520,11 +1441,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_retry_enabled",
-			`openbao {
-				retry {
-					enabled = true
-				}
-			}`,
+			`
+				openbao: retry: enabled: true
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
@@ -1536,11 +1455,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_retry_disabled",
-			`openbao {
-				retry {
-					enabled = false
-				}
-			}`,
+			`
+				openbao: retry: enabled: false
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
@@ -1552,11 +1469,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_retry_max_attempts",
-			`openbao {
-				retry {
-					attempts = 10
-				}
-			}`,
+			`
+				openbao: retry: attempts: 10
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
@@ -1568,9 +1483,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl",
-			`openbao {
-				ssl {}
-			}`,
+			`
+				openbao: ssl: {}
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{},
@@ -1580,11 +1495,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl_enabled",
-			`openbao {
-				ssl {
-					enabled = true
-				}
-			}`,
+			`
+				openbao: ssl: enabled: true
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
@@ -1596,11 +1509,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl_verify",
-			`openbao {
-				ssl {
-					verify = true
-				}
-			}`,
+			`
+				openbao: ssl: verify: true
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
@@ -1612,11 +1523,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl_cert",
-			`openbao {
-				ssl {
-					cert = "cert"
-				}
-			}`,
+			`
+				openbao: ssl: cert: "cert"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
@@ -1628,11 +1537,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl_key",
-			`openbao {
-				ssl {
-					key = "key"
-				}
-			}`,
+			`
+				openbao: ssl: key: "key"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
@@ -1644,11 +1551,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl_ca_cert",
-			`openbao {
-				ssl {
-					ca_cert = "ca_cert"
-				}
-			}`,
+			`
+				openbao: ssl: ca_cert: "ca_cert"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
@@ -1660,11 +1565,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl_ca_path",
-			`openbao {
-				ssl {
-					ca_path = "ca_path"
-				}
-			}`,
+			`
+				openbao: ssl: ca_path: "ca_path"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
@@ -1676,11 +1579,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_ssl_server_name",
-			`openbao {
-				ssl {
-					server_name = "server_name"
-				}
-			}`,
+			`
+				openbao: ssl: server_name: "server_name"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
@@ -1692,9 +1593,9 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"openbao_default_lease_duration",
-			`openbao {
-				default_lease_duration = "60s"
-			}`,
+			`
+				openbao: default_lease_duration: "60s"
+			`,
 			&Config{
 				OpenBao: &OpenBaoConfig{
 					DefaultLeaseDuration: TimeDuration(60 * time.Second),
@@ -1704,10 +1605,12 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"wait",
-			`wait {
-				min = "10s"
-				max = "20s"
-			}`,
+			`
+				wait: {
+					min: "10s"
+					max: "20s"
+				}
+			`,
 			&Config{
 				Wait: &WaitConfig{
 					Min: TimeDuration(10 * time.Second),
@@ -1720,7 +1623,7 @@ func TestParse(t *testing.T) {
 			// Previous wait declarations used this syntax, but now use the stanza
 			// syntax. Keep this around for backwards-compat.
 			"wait_as_string",
-			`wait = "10s:20s"`,
+			`wait: "10s:20s"`,
 			&Config{
 				Wait: &WaitConfig{
 					Min: TimeDuration(10 * time.Second),
@@ -1736,9 +1639,9 @@ func TestParse(t *testing.T) {
 		{
 			"json_file_perms",
 			`{
-				"template": {
+				"template": [{
 					"perms": "0600"
-				}
+				}]
 			}`,
 			&Config{
 				Templates: &TemplateConfigs{
@@ -1751,13 +1654,16 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"hcl_file_perms",
-			`template {
-				perms = "0600"
-			}
-
-			template {
-				perms = 0600
-			}`,
+			`
+				template: [
+					{
+						perms: "0600"
+					},
+					{
+						perms: "0600"
+					},
+				]
+			`,
 			&Config{
 				Templates: &TemplateConfigs{
 					&TemplateConfig{
@@ -1774,45 +1680,45 @@ func TestParse(t *testing.T) {
 		// General validation
 		{
 			"invalid_key",
-			`not_a_valid_key = "hello"`,
+			`not_a_valid_key: "hello"`,
 			nil,
 			true,
 		},
 		{
 			"invalid_stanza",
-			`not_a_valid_stanza {
-				a = "b"
-			}`,
+			`
+				not_a_valid_stanza: a: "b"
+			`,
 			nil,
 			true,
 		},
 		{
 			"mapstructure_error",
-			`miso = true`,
+			`miso: true`,
 			nil,
 			true,
 		},
 		{
 			"consul_removed",
-			`consul {
-              address = "http://10.10.10.2:8500"
-            }`,
+			`
+				consul: address: "http://10.10.10.2:8500"
+			`,
 			nil,
 			true,
 		},
 		{
 			"vault_removed",
-			`vault {
-              address = "http://10.10.10.2:8200"
-            }`,
+			`
+				vault: address: "http://10.10.10.2:8200"
+			`,
 			nil,
 			true,
 		},
 		{
 			"nomad_removed",
-			`nomad {
-              address = "http://10.10.10.2:4646"
-            }`,
+			`
+				nomad: address: "http://10.10.10.2:4646"
+			`,
 			nil,
 			true,
 		},
@@ -2320,7 +2226,7 @@ func TestConfig_Merge(t *testing.T) {
 }
 
 func TestFromPath(t *testing.T) {
-	f, err := os.CreateTemp("", "")
+	f, err := os.CreateTemp("", "*.cue")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2337,26 +2243,22 @@ func TestFromPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(configDir)
-	cf1, err := os.CreateTemp(configDir, "")
+	cf1, err := os.CreateTemp(configDir, "1-*.cue")
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := []byte(`
-		miso {
-			address = "1.2.3.4"
-		}
+		miso: address: "1.2.3.4"
 	`)
 	if err = os.WriteFile(cf1.Name(), d, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cf2, err := os.CreateTemp(configDir, "")
+	cf2, err := os.CreateTemp(configDir, "2-*.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	d = []byte(`
-		miso {
-			token = "token"
-		}
+		{"miso": {"token": "token"}}
 	`)
 	if err := os.WriteFile(cf2.Name(), d, 0o644); err != nil {
 		t.Fatal(err)

@@ -22,7 +22,7 @@ const runTimeout = 10 * time.Second
 // code.
 func startCLI(t *testing.T, cfg string, args ...string) (*CLI, <-chan int, *gatedio.ByteBuffer) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "config.hcl")
+	path := filepath.Join(t.TempDir(), "config.cue")
 	require.NoError(t, os.WriteFile(path, []byte(cfg), 0o600))
 
 	out := gatedio.NewByteBuffer()
@@ -52,7 +52,7 @@ func runOnce(t *testing.T, contents string, args ...string) string {
 	source := filepath.Join(dir, "in.tpl")
 	dest := filepath.Join(dir, "out")
 	require.NoError(t, os.WriteFile(source, []byte(contents), 0o600))
-	cfg := "template {\n  source = \"" + source + "\"\n  destination = \"" + dest + "\"\n}\n"
+	cfg := `template: [{source: "` + source + `", destination: "` + dest + `"}]`
 	_, exit, out := startCLI(t, cfg, append([]string{"-once"}, args...)...)
 	waitExit(t, ExitCodeOK, exit, out)
 	return dest
@@ -89,12 +89,12 @@ func TestSafe_writeToFile_append(t *testing.T) {
 	testMiso.SetKVString(t, "safe/other", "1")
 	dir := t.TempDir()
 	side, dest := filepath.Join(dir, "side"), filepath.Join(dir, "out")
-	cfg := `template {
-  contents = <<EOT
-{{ key "safe/append" | writeToFile "` + side + `" "" "" "0600" "append,newline" }}{{ key "safe/other" }}
-EOT
-  destination = "` + dest + `"
-}`
+	cfg := `template: [{
+	contents: """
+		{{ key "safe/append" | writeToFile "` + side + `" "" "" "0600" "append,newline" }}{{ key "safe/other" }}
+		"""
+	destination: "` + dest + `"
+}]`
 	cli, exit, out := startCLI(t, cfg)
 	waitFor(t, dest, "1")
 	testMiso.SetKVString(t, "safe/other", "2")
@@ -163,28 +163,23 @@ func TestSafe_fileMode(t *testing.T) {
 
 // A command must not get the credentials from the configuration.
 func TestSafe_commandEnvironment(t *testing.T) {
-	const credentials = `miso {
-  token = "SECRET-TOKEN"
-  auth {
-    username = "user"
-    password = "SECRET-PASSWORD"
-  }
+	const credentials = `miso: {
+	token: "SECRET-TOKEN"
+	auth: {username: "user", password: "SECRET-PASSWORD"}
 }
 `
 	run := func(t *testing.T, env string) string {
 		t.Helper()
 		dir := t.TempDir()
 		list := filepath.Join(dir, "env")
-		cfg := credentials + `template {
-  contents    = "x"
-  destination = "` + filepath.Join(dir, "out") + `"
-  exec {
-    command = ["/bin/sh", "-c", "/usr/bin/env > ` + list + `"]
-    env {
-      ` + env + `
-    }
-  }
-}`
+		cfg := credentials + `template: [{
+	contents:    "x"
+	destination: "` + filepath.Join(dir, "out") + `"
+	exec: {
+		command: ["/bin/sh", "-c", "/usr/bin/env > ` + list + `"]
+		env: {` + env + `}
+	}
+}]`
 		_, exit, out := startCLI(t, cfg, "-once")
 		waitExit(t, ExitCodeOK, exit, out)
 		got := readFile(t, list)
@@ -196,17 +191,17 @@ func TestSafe_commandEnvironment(t *testing.T) {
 		require.Contains(t, run(t, ""), "MISO_HTTP_ADDR="+testMiso.HTTPAddr)
 	})
 	t.Run("denylist", func(t *testing.T) {
-		got := run(t, `denylist = ["MISO_*"]`)
+		got := run(t, `denylist: ["MISO_*"]`)
 		require.NotContains(t, got, "MISO_")
 		require.Contains(t, got, "PATH=")
 	})
 	t.Run("allowlist", func(t *testing.T) {
-		got := run(t, `allowlist = ["PATH", "MISO_HTTP_ADDR"]`)
+		got := run(t, `allowlist: ["PATH", "MISO_HTTP_ADDR"]`)
 		require.Contains(t, got, "MISO_HTTP_ADDR=")
 		require.NotContains(t, got, "MISO_HTTP_SSL")
 	})
 	t.Run("pristine", func(t *testing.T) {
-		got := run(t, "pristine = true\n      custom = [\"MINE=1\"]")
+		got := run(t, `pristine: true, custom: ["MINE=1"]`)
 		require.Contains(t, got, "MINE=1")
 		require.NotContains(t, got, "MISO_")
 	})
@@ -221,12 +216,12 @@ func TestSafe_stopSignals(t *testing.T) {
 	}{
 		{"SIGTERM", "", syscall.SIGTERM, ExitCodeOK},
 		{"SIGINT", "", syscall.SIGINT, ExitCodeInterrupt},
-		{"kill_signal", `kill_signal = "SIGTERM"`, syscall.SIGTERM, ExitCodeOK},
+		{"kill_signal", `kill_signal: "SIGTERM"`, syscall.SIGTERM, ExitCodeOK},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dest := filepath.Join(t.TempDir(), "out")
-			cfg := tc.cfg + "\ntemplate {\n  contents = \"x\"\n  destination = \"" + dest + "\"\n}\n"
+			cfg := tc.cfg + "\ntemplate: [{contents: \"x\", destination: \"" + dest + "\"}]"
 			cli, exit, out := startCLI(t, cfg)
 			defer cli.stop()
 			waitFor(t, dest, "x")
@@ -237,7 +232,7 @@ func TestSafe_stopSignals(t *testing.T) {
 
 	t.Run("a different kill_signal", func(t *testing.T) {
 		dest := filepath.Join(t.TempDir(), "out")
-		cfg := "kill_signal = \"SIGQUIT\"\ntemplate {\n  contents = \"x\"\n  destination = \"" + dest + "\"\n}\n"
+		cfg := "kill_signal: \"SIGQUIT\"\ntemplate: [{contents: \"x\", destination: \"" + dest + "\"}]"
 		cli, exit, out := startCLI(t, cfg)
 		waitFor(t, dest, "x")
 		cli.signalCh <- syscall.SIGTERM
@@ -256,12 +251,12 @@ func TestSafe_writeToFile_twoFiles(t *testing.T) {
 	testMiso.SetKVString(t, "safe/first", "1")
 	dir := t.TempDir()
 	logFile, other, dest := filepath.Join(dir, "log"), filepath.Join(dir, "other"), filepath.Join(dir, "out")
-	cfg := `template {
-  contents = <<EOT
-{{ "line" | writeToFile "` + logFile + `" "" "" "0600" "append,newline" }}{{ key "safe/first" | writeToFile "` + other + `" "" "" "0600" }}{{ key "safe/first" }}
-EOT
-  destination = "` + dest + `"
-}`
+	cfg := `template: [{
+	contents: """
+		{{ "line" | writeToFile "` + logFile + `" "" "" "0600" "append,newline" }}{{ key "safe/first" | writeToFile "` + other + `" "" "" "0600" }}{{ key "safe/first" }}
+		"""
+	destination: "` + dest + `"
+}]`
 	cli, exit, out := startCLI(t, cfg)
 	waitFor(t, dest, "1")
 	testMiso.SetKVString(t, "safe/first", "2")

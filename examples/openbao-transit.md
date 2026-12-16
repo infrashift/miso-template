@@ -58,25 +58,24 @@ You need the `miso`, `bao` and `miso-template` commands.
    {{ end }}{{ end }}
    ```
 
-2. Write this configuration to the file `example.hcl`:
+2. Write this configuration to the file `example.cue`:
 
-   ```hcl
-   openbao {
-     address                  = "http://127.0.0.1:8200"
-     openbao_agent_token_file = "example.token"
+   ```cue
+   openbao: {
+     address:                  "http://127.0.0.1:8200"
+     openbao_agent_token_file: "example.token"
    }
-
-   template {
-     source      = "example.ctmpl"
-     destination = "example.key"
-     perms       = 0600
-   }
+   template: [{
+     source:      "example.ctmpl"
+     destination: "example.key"
+     perms:       "0600"
+   }]
    ```
 
 3. Start Miso Template:
 
    ```shell
-   miso-template -config example.hcl
+   miso-template -config example.cue
    ```
 
    The file `example.key` contains the version 1 of the key.

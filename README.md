@@ -17,6 +17,8 @@ or endorse it.
 - The program uses OpenMiso, not Consul, and OpenBao, not Vault. The old
   configuration blocks and options give an error. The program ignores the
   `CONSUL_*` and `VAULT_*` variables.
+- The configuration files use CUE, not HCL. See
+  [Configuration files](docs/configuration.md#configuration-files).
 - The Nomad functions, the `exportedServices` function and the
   `importedServices` function are gone. The sameness groups are also gone.
 - The fork corrects some problems of consul-template.

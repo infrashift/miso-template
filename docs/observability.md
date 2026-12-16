@@ -18,20 +18,20 @@ that the program writes.
 
 ## Log file
 
-```hcl
-log_file {
-  # The file. The program adds the time to the name.
-  path = "/var/log/miso-template/app.log"
+```cue
+log_file: {
+  // The file. The program adds the time to the name.
+  path: "/var/log/miso-template/app.log"
 
-  # The maximum size of a file in bytes. The default is 0, which means no limit.
-  log_rotate_bytes = 1024000
+  // The maximum size of a file in bytes. The default is 0, which means no limit.
+  log_rotate_bytes: 1024000
 
-  # The maximum time that the program writes to one file.
-  log_rotate_duration = "24h"
+  // The maximum time that the program writes to one file.
+  log_rotate_duration: "24h"
 
-  # The number of old files to keep. The default is 0, which means all of them.
-  # With -1, the program keeps no old files.
-  log_rotate_max_files = 10
+  // The number of old files to keep. The default is 0, which means all of them.
+  // With -1, the program keeps no old files.
+  log_rotate_max_files: 10
 }
 ```
 
@@ -43,11 +43,11 @@ The options `-log-file`, `-log-rotate-bytes`, `-log-rotate-duration` and
 
 ## Syslog
 
-```hcl
-syslog {
-  enabled  = true
-  facility = "LOCAL0"
-  name     = "miso-template"
+```cue
+syslog: {
+  enabled:  true
+  facility: "LOCAL0"
+  name:     "miso-template"
 }
 ```
 

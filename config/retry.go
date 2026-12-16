@@ -30,18 +30,18 @@ type RetryConfig struct {
 	// Attempts is the total number of maximum attempts to retry before letting
 	// the error fall through.
 	// 0 means unlimited.
-	Attempts *int
+	Attempts *int `mapstructure:"attempts"`
 
 	// Backoff is the base of the exponentialbackoff. This number will be
 	// multiplied by the next power of 2 on each iteration.
-	Backoff *time.Duration
+	Backoff *time.Duration `mapstructure:"backoff"`
 
 	// MaxBackoff is an upper limit to the sleep time between retries
 	// A MaxBackoff of zero means there is no limit to the exponential growth of the backoff.
 	MaxBackoff *time.Duration `mapstructure:"max_backoff"`
 
 	// Enabled signals if this retry is enabled.
-	Enabled *bool
+	Enabled *bool `mapstructure:"enabled"`
 }
 
 // DefaultRetryConfig returns a configuration that is populated with the

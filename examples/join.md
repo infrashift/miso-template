@@ -10,20 +10,20 @@ export MEMCACHED_SERVERS="{{ range $i, $s := service "memcached" }}{{ if $i }},{
 
 Write the template to `/etc/miso-template/memcached.ctmpl`. All users must read
 the result, so set its mode in the configuration file
-`/etc/miso-template/memcached.hcl`:
+`/etc/miso-template/memcached.cue`:
 
-```hcl
-template {
-  source      = "/etc/miso-template/memcached.ctmpl"
-  destination = "/etc/profile.d/memcached.sh"
-  perms       = 0644
-}
+```cue
+template: [{
+  source:      "/etc/miso-template/memcached.ctmpl"
+  destination: "/etc/profile.d/memcached.sh"
+  perms:       "0644"
+}]
 ```
 
 Then start Miso Template:
 
 ```shell
-miso-template -config /etc/miso-template/memcached.hcl
+miso-template -config /etc/miso-template/memcached.cue
 ```
 
 The result:

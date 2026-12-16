@@ -36,4 +36,4 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 
 1. Done: `writeToFile` and `plugin` wait for the data. A command gets no credentials from the configuration. `SIGTERM` stops the program. A new file has the mode 0600.
 2. Done: correct the other open problems of the [Bug register](/bugs/bug-register--01a27fb4491f.md).
-3. Next: CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)).
+3. Done: CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)).

@@ -10,15 +10,15 @@ argument. The program starts directly, without a shell. The path of the program
 can be absolute. If it is not absolute, the program must be in a directory of
 `PATH`.
 
-```hcl
-command = ["systemctl", "reload", "nginx"]
+```cue
+command: ["systemctl", "reload", "nginx"]
 ```
 
 The second form is one string that contains spaces. The shell `sh` runs it, so
 you can use `&&`, `||`, pipes and conditions. The computer must have `sh`.
 
-```hcl
-command = "nginx -t && systemctl reload nginx"
+```cue
+command: "nginx -t && systemctl reload nginx"
 ```
 
 One word in a string is the same as a list with one item. No shell runs it.
@@ -74,12 +74,12 @@ the command, the shell also gets the signals. Most signals stop a shell.
 
 The best solution is `exec`. It replaces the shell with the program:
 
-```hcl
-command = "exec /usr/sbin/nginx -c /etc/nginx/nginx.conf"
+```cue
+command: "exec /usr/sbin/nginx -c /etc/nginx/nginx.conf"
 ```
 
 As an alternative, `trap` makes the shell ignore one signal:
 
-```hcl
-command = "trap '' HUP; /usr/sbin/nginx -c /etc/nginx/nginx.conf"
+```cue
+command: "trap '' HUP; /usr/sbin/nginx -c /etc/nginx/nginx.conf"
 ```

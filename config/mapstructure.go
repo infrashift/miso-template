@@ -4,7 +4,6 @@
 package config
 
 import (
-	"log"
 	"os"
 	"reflect"
 	"strconv"
@@ -55,26 +54,5 @@ func StringToWaitDurationHookFunc() mapstructure.DecodeHookFunc {
 
 		// Convert it by parsing
 		return ParseWaitConfig(data.(string))
-	}
-}
-
-// MisoStringToStructFunc accepts a string in the place of a structure. The
-// string is then the address in the structure.
-func MisoStringToStructFunc() mapstructure.DecodeHookFunc {
-	return func(
-		f reflect.Type,
-		t reflect.Type,
-		data interface{},
-	) (interface{}, error) {
-		if t == reflect.TypeOf(MisoConfig{}) && f.Kind() == reflect.String {
-			log.Println("[WARN] miso now accepts a stanza instead of a string. " +
-				"Update your configuration files and change miso = \"\" to " +
-				"miso { } instead.")
-			return &MisoConfig{
-				Address: String(data.(string)),
-			}, nil
-		}
-
-		return data, nil
 	}
 }

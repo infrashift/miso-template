@@ -12,8 +12,8 @@ time the data changes. Three modes change this.
 In the once mode, the program writes each template one time and then stops. Use
 the option `-once`, or set this value in the configuration:
 
-```hcl
-once = true
+```cue
+once: true
 ```
 
 The program waits until it has a response for each query of the templates. A

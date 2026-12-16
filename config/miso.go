@@ -8,7 +8,7 @@ import "fmt"
 // MisoConfig is the configuration of the connection to OpenMiso.
 type MisoConfig struct {
 	// Address is the address of the OpenMiso server. It may be an IP or FQDN.
-	Address *string
+	Address *string `mapstructure:"address"`
 
 	// Namespace is the OpenMiso namespace of the data. The environment variable
 	// MISO_NAMESPACE can also set it.
@@ -25,7 +25,7 @@ type MisoConfig struct {
 	SSL *SSLConfig `mapstructure:"ssl"`
 
 	// Token is the token to communicate with OpenMiso securely.
-	Token *string `json:"-"`
+	Token *string `mapstructure:"token" json:"-"`
 
 	// TokenFile is the path to a token to communicate with OpenMiso securely.
 	TokenFile *string `mapstructure:"token_file"`

@@ -14,7 +14,7 @@ The files are in the directory [`haproxy-connect-proxy`](haproxy-connect-proxy):
 | File | Contents |
 |---|---|
 | [`services.cue`](haproxy-connect-proxy/services.cue) | The two services `ingress` and `webserver` |
-| [`ingress.hcl`](haproxy-connect-proxy/ingress.hcl) | The configuration of Miso Template |
+| [`ingress.cue`](haproxy-connect-proxy/ingress.cue) | The configuration of Miso Template |
 | [`ca.crt.ctmpl`](haproxy-connect-proxy/ca.crt.ctmpl) | The root certificates of the mesh |
 | [`ingress.pem.ctmpl`](haproxy-connect-proxy/ingress.pem.ctmpl) | The certificate and the key of `ingress` |
 | [`haproxy.cfg.ctmpl`](haproxy-connect-proxy/haproxy.cfg.ctmpl) | The configuration of HAProxy |
@@ -49,7 +49,7 @@ Do each step in its own terminal, in the directory `examples/haproxy-connect-pro
 4. Start Miso Template. It writes the files and then starts HAProxy:
 
    ```shell
-   miso-template -config ingress.hcl
+   miso-template -config ingress.cue
    ```
 
 5. Send a request to HAProxy:

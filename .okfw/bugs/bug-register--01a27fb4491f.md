@@ -31,6 +31,9 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | `writeToFile` and `plugin` run in each render, also before the program has the data, and also with `-parse-only`. So `writeToFile` first writes an empty file, and `append` adds an empty line or the same text again. A test on 2026-12-16 showed this. | `template/funcs.go`, `manager/runner.go` | 2 | closed in phase 4: the program writes the files after it has all the data |
 | The program does not stop after `SIGTERM`, and systemd sends this signal by default. Only `SIGINT` stops it. | `cli.go` | 3 | closed in phase 4 |
 | After a stop, the file query continued to examine an unchanged file without end. Each reload added one such goroutine for each file. | `dependency/file.go` | 4 | closed in phase 4 |
+| A command in one text with a comma became two arguments, so the program started an incorrect command. | `config/config.go` | 3 | closed in phase 4 |
+| The key for `enabled` in the `wait` block was `bool`, so the documented key gave an error. | `config/wait.go` | 4 | closed in phase 4 |
+| `perms = 600` gave the mode 1130, and a time without a unit was in nanoseconds. | `config/config.go` | 3 | closed in phase 4: the schema does not accept them |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

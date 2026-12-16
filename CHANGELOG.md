@@ -31,6 +31,12 @@ CalVer number.
 
 ### Changed
 
+- The configuration files use CUE, not HCL. JSON files also work. The names of
+  the files must end in `.cue` or `.json`, and a `.hcl` file is an error. The
+  script `scripts/hcl2cue.sh` changes an HCL file to CUE.
+- A schema examines each configuration file. `template` is a list. The value of
+  `perms` is a text, for example `"0640"`. A time must have a unit.
+- The variable `CT_LOCAL_CONFIG` contains CUE or JSON.
 - A new rendered file has the mode `0600`, not `0644`. Set `perms` if other users
   must read the file. A file that exists keeps its mode.
 - `SIGTERM` stops the program, and then the exit code is 0. In the exec mode, the
@@ -73,6 +79,9 @@ CalVer number.
 
 ### Fixed
 
+- A command in one text can contain a comma. Before, the program cut the command
+  at the comma.
+- The setting `enabled` of the `wait` block works. Before, its name was `bool`.
 - The function `file` could read a file outside of the `sandbox_path` when a
   symbolic link replaced the file after the check.
 - After a reload, the program continued to examine the files of the old

@@ -111,7 +111,7 @@ type TemplateConfig struct {
 	// permitted to run. Allows users to add functions to the library
 	// and selectively opaque existing ones. Omitted from json output
 	// to prevent errors when the configuration is marshalled for printing.
-	ExtFuncMap template.FuncMap `json:"-"`
+	ExtFuncMap template.FuncMap `mapstructure:"-" json:"-"`
 
 	// FunctionDenylist is a list of functions that this template is not
 	// permitted to run.

@@ -14,7 +14,7 @@ The files are in the directory [`nginx-connect-proxy`](nginx-connect-proxy):
 | File | Contents |
 |---|---|
 | [`services.cue`](nginx-connect-proxy/services.cue) | The two services `ingress` and `webserver` |
-| [`ingress.hcl`](nginx-connect-proxy/ingress.hcl) | The configuration of Miso Template |
+| [`ingress.cue`](nginx-connect-proxy/ingress.cue) | The configuration of Miso Template |
 | [`ingress.crt.ctmpl`](nginx-connect-proxy/ingress.crt.ctmpl) | The certificate of `ingress` |
 | [`ingress.key.ctmpl`](nginx-connect-proxy/ingress.key.ctmpl) | The key of `ingress` |
 | [`nginx.conf.ctmpl`](nginx-connect-proxy/nginx.conf.ctmpl) | The configuration of NGINX |
@@ -49,7 +49,7 @@ Do each step in its own terminal, in the directory `examples/nginx-connect-proxy
 4. Start Miso Template. It writes the files and then starts NGINX:
 
    ```shell
-   miso-template -config ingress.hcl
+   miso-template -config ingress.cue
    ```
 
 5. Send a request to NGINX:

@@ -4,8 +4,11 @@ package test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"time"
@@ -30,6 +33,9 @@ type OpenBaoServer struct {
 // StartOpenBao starts an OpenBao server in dev mode and waits until the server
 // is ready. The client must accept the certificate of the server.
 func StartOpenBao(address, token string, client *http.Client, args ...string) (*OpenBaoServer, error) {
+	if err := checkUnused(address); err != nil {
+		return nil, err
+	}
 	all := append([]string{"server", "-dev", "-dev-no-store-token", "-dev-root-token-id", token}, args...)
 	cmd := exec.CommandContext(context.Background(), "bao", all...) //nolint:gosec // G204: the tests set the arguments.
 	if err := cmd.Start(); err != nil {
@@ -40,6 +46,22 @@ func StartOpenBao(address, token string, client *http.Client, args ...string) (*
 		return nil, fmt.Errorf("%w (stop: %w)", err, server.Stop())
 	}
 	return server, nil
+}
+
+// checkUnused gives an error when a server uses the address. A server of an
+// earlier test has old data. Then the tests fail, but their errors do not show
+// the cause.
+func checkUnused(address string) error {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return fmt.Errorf("address %s: %w", address, err)
+	}
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(context.Background(), "tcp", parsed.Host)
+	if err != nil {
+		return nil //nolint:nilerr // No server uses the address.
+	}
+	return errors.Join(fmt.Errorf("a server from an earlier test uses %s: stop it first", parsed.Host), conn.Close())
 }
 
 // waitForOpenBao waits until the health check of the server gives a response.

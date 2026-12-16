@@ -30,7 +30,7 @@ var (
 // WaitConfig is the Min/Max duration used by the Watcher
 type WaitConfig struct {
 	// Enabled determines if this wait is enabled.
-	Enabled *bool `mapstructure:"bool"`
+	Enabled *bool `mapstructure:"enabled"`
 
 	// Min and Max are the minimum and maximum time, respectively, to wait for
 	// data changes before rendering a new template to disk.
