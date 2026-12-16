@@ -1,6 +1,7 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package version contains the name and the version of the program.
 package version
 
 import "fmt"
@@ -12,15 +13,16 @@ const (
 	// Version is the SemVer number of the program.
 	Version = "0.1.0"
 
-	// VersionPrerelease is the prerelease part of the version, for example "-dev".
-	VersionPrerelease = ""
+	// Prerelease is the prerelease part of the version, for example "-dev".
+	Prerelease = ""
 )
 
-var (
-	// GitCommit is the commit of the build. The linker sets it.
-	GitCommit string
+// GitCommit is the commit of the build. The linker sets it.
+//
+//nolint:gochecknoglobals // The linker can set only a package variable.
+var GitCommit string // semscope: allow(NASA-P10-06) the linker sets it
 
-	// HumanVersion is the text that "-version" prints.
-	HumanVersion = fmt.Sprintf("%s v%s%s (%s)",
-		Name, Version, VersionPrerelease, GitCommit)
-)
+// Human gives the text that "-version" prints.
+func Human() string {
+	return fmt.Sprintf("%s v%s%s (%s)", Name, Version, Prerelease, GitCommit)
+}

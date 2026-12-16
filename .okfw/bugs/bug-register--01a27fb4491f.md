@@ -34,6 +34,12 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | A command in one text with a comma became two arguments, so the program started an incorrect command. | `config/config.go` | 3 | closed in phase 4 |
 | The key for `enabled` in the `wait` block was `bool`, so the documented key gave an error. | `config/wait.go` | 4 | closed in phase 4 |
 | `perms = 600` gave the mode 1130, and a time without a unit was in nanoseconds. | `config/config.go` | 3 | closed in phase 4: the schema does not accept them |
+| The program stopped with a panic when `log_file` and `syslog` were both on. | `logging/logging.go` | 2 | closed in phase 5 |
+| The lines of a log file had no time. | `logging/logging.go` | 4 | closed in phase 5 |
+| After an error in the rotation, the program did not write to a log file again. | `logging/logfile.go` | 4 | closed in phase 5 |
+| A change of only `perms` had no effect. So a file with the mode 0644 stayed readable after the operator set 0600. | `renderer/renderer.go` | 2 | closed in phase 5 |
+| A signal or a question about the PID could remove the exit code of the child process. Then the program gave the exit code 0. | `child/child.go` | 3 | closed in phase 5 |
+| The kill signal changed the state of the child process without the write lock. | `child/child.go` | 4 | closed in phase 5 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

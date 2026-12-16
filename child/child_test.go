@@ -5,11 +5,12 @@ package child
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log"
 	"os"
 	"reflect"
-	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/infrashift/miso-template/signals"
 
 	"github.com/hashicorp/go-gatedio"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
 
@@ -113,10 +115,6 @@ func TestNew(t *testing.T) {
 	if c.splay != splay {
 		t.Errorf("expected %q to be %q", c.splay, splay)
 	}
-
-	if c.stopCh == nil {
-		t.Errorf("expected %#v to be", c.stopCh)
-	}
 }
 
 func TestNew_errMissingCommand(t *testing.T) {
@@ -125,7 +123,7 @@ func TestNew_errMissingCommand(t *testing.T) {
 		t.Fatal("expected error")
 	}
 
-	if err != ErrMissingCommand {
+	if !errors.Is(err, ErrMissingCommand) {
 		t.Errorf("expected %q to be %q", err, ErrMissingCommand)
 	}
 }
@@ -288,7 +286,7 @@ func TestReload_nilSignal(t *testing.T) {
 	time.Sleep(fileWaitSleepDelay)
 
 	// Grab the original pid
-	opid := c.cmd.Process.Pid
+	opid := c.Pid()
 
 	if err := c.Reload(); err != nil {
 		t.Fatal(err)
@@ -298,7 +296,7 @@ func TestReload_nilSignal(t *testing.T) {
 	time.Sleep(fileWaitSleepDelay)
 
 	// Get the new pid
-	npid := c.cmd.Process.Pid
+	npid := c.Pid()
 
 	if opid != npid {
 		t.Error("unexpected process restart")
@@ -321,7 +319,7 @@ func TestReload_noSignal(t *testing.T) {
 	time.Sleep(fileWaitSleepDelay)
 
 	// Grab the original pid
-	opid := c.cmd.Process.Pid
+	opid := c.Pid()
 
 	if err := c.Reload(); err != nil {
 		t.Fatal(err)
@@ -331,7 +329,7 @@ func TestReload_noSignal(t *testing.T) {
 	time.Sleep(fileWaitSleepDelay)
 
 	// Get the new pid
-	npid := c.cmd.Process.Pid
+	npid := c.Pid()
 
 	if opid == npid {
 		t.Error("expected new process to restart")
@@ -394,8 +392,8 @@ func TestKill_noSignal(t *testing.T) {
 	// Give time for the file to flush
 	time.Sleep(fileWaitSleepDelay)
 
-	if c.cmd != nil {
-		t.Errorf("expected cmd to be nil")
+	if c.Pid() != 0 {
+		t.Errorf("expected no process")
 	}
 }
 
@@ -511,77 +509,81 @@ func TestSetpgid(t *testing.T) {
 }
 
 func TestSetsid(t *testing.T) {
-	t.Run("true", func(t *testing.T) {
-		c := testChild(t)
-		c.command = "sh"
-		c.args = []string{"-c", "while true; do sleep 0.2; done"}
-		c.setsid = true
-		c.setpgid = false
+	for _, setsid := range []bool{true, false} {
+		t.Run(strconv.FormatBool(setsid), func(t *testing.T) {
+			c := testChild(t)
+			c.command = "sh"
+			c.args = []string{"-c", "while true; do sleep 0.2; done"}
+			c.setsid = setsid
+			if err := c.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer c.Stop()
 
-		var err error
-
-		if err = c.Start(); err != nil {
-			t.Fatal(err)
-		}
-		defer c.Stop()
-
-		var sid = -1
-
-		os := runtime.GOOS
-
-		switch os {
-		//  Using x/sys/unix for Unix systems
-		case "linux", "darwin":
-			sid, err = unix.Getsid(c.Pid())
+			sid, err := unix.Getsid(c.Pid())
 			if err != nil {
 				t.Fatal("Getsid error:", err)
 			}
-		// Stub for windows which isn't supported
-		case "windows":
-			sid = c.Pid()
-		}
-
-		// when setsid is true, the pid and sid should match
-		if c.Pid() != sid {
-			t.Fatal("pid and sid should match when setsid is true")
-		}
-	})
-	t.Run("false", func(t *testing.T) {
-		c := testChild(t)
-		c.command = "sh"
-		c.args = []string{"-c", "while true; do sleep 0.2; done"}
-		c.setsid = false
-		c.setpgid = false
-
-		var err error
-
-		if err = c.Start(); err != nil {
-			t.Fatal(err)
-		}
-		defer c.Stop()
-
-		var sid int
-
-		os := runtime.GOOS
-
-		switch os {
-		//  Using x/sys/unix for Unix systems
-		case "darwin":
-		case "linux":
-			sid, err = unix.Getsid(c.Pid())
-			if err != nil {
-				t.Fatal("Getsid error:", err)
+			if (c.Pid() == sid) != setsid {
+				t.Fatalf("pid %d, sid %d, setsid %t", c.Pid(), sid, setsid)
 			}
-		// Stub for windows which isn't supported
-		case "windows":
-			sid = -1
-		}
+		})
+	}
+}
 
-		// when setsid is false, the pid and sid should not match
-		if c.Pid() == sid {
-			t.Fatal("pid and sid should not match when setsid is false")
-		}
-	})
+// startScript starts a shell script that prints "ready" when it is ready.
+func startScript(t *testing.T, c *Child, script string) {
+	t.Helper()
+	out := gatedio.NewByteBuffer()
+	// Show only the method Write. With ReadFrom, the buffer has a lock until the
+	// process ends.
+	c.stdout = struct{ io.Writer }{out}
+	c.command = "sh"
+	c.args = []string{"-c", script}
+	require.NoError(t, c.Start())
+	t.Cleanup(c.StopImmediately)
+	require.Eventually(t, func() bool { return strings.HasPrefix(out.String(), "ready") }, 5*time.Second, time.Millisecond)
+}
+
+// A question about the process must not remove its exit code.
+func TestExitCh_afterPid(t *testing.T) {
+	c := testChild(t)
+	startScript(t, c, "echo ready; exit 5")
+	require.Eventually(t, func() bool { return c.Pid() == 0 }, 5*time.Second, time.Millisecond)
+	require.NoError(t, c.Signal(syscall.SIGUSR1))
+	require.Equal(t, 5, <-c.ExitCh())
+}
+
+// After Kill, the process does not exist, also if it ignores the kill signal.
+func TestKill_ignoredSignal(t *testing.T) {
+	c := testChild(t)
+	c.killSignal = syscall.SIGTERM
+	c.killTimeout = 20 * time.Millisecond
+	c.setpgid = true
+	startScript(t, c, "trap '' TERM; echo ready; while true; do sleep 0.2; done")
+	pid := c.Pid()
+	c.Kill()
+	require.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+}
+
+// Pid and the kill signal can come at the same time.
+func TestSignal_killRace(t *testing.T) {
+	c := testChild(t)
+	c.killSignal = syscall.SIGTERM
+	startScript(t, c, "echo ready; while true; do sleep 0.2; done")
+	done := make(chan error, 1)
+	go func() { done <- c.Signal(syscall.SIGTERM) }()
+	require.Eventually(t, func() bool { return c.Pid() == 0 }, 5*time.Second, time.Microsecond)
+	require.NoError(t, <-done)
+}
+
+func TestStart_timeout(t *testing.T) {
+	c := testChild(t)
+	c.timeout = 20 * time.Millisecond
+	c.command = "sleep"
+	c.args = []string{"60"}
+	require.ErrorContains(t, c.Start(), "did not exit within time limit")
+	require.Zero(t, c.Pid())
 }
 
 func TestLog(t *testing.T) {
@@ -602,9 +604,10 @@ func TestLog(t *testing.T) {
 	expected := "[INFO] (child) spawning: sh -c echo 1\n"
 	actual := buf.String()
 
-	// trim off leading timestamp
-	index := strings.Index(actual, "[")
-	actual = actual[index:]
+	// Remove the time at the start.
+	if index := strings.Index(actual, "["); index >= 0 {
+		actual = actual[index:]
+	}
 	if actual != expected {
 		t.Fatalf("Expected '%s' to be '%s'", actual, expected)
 	}
@@ -630,9 +633,10 @@ func TestCustomLogger(t *testing.T) {
 	expected := " [INFO]  (child) spawning: sh -c echo 1: child-name=echo\n"
 	actual := buf.String()
 
-	// trim off leading timestamp
-	index := strings.Index(actual, " ")
-	actual = actual[index:]
+	// Remove the time at the start.
+	if index := strings.Index(actual, " "); index >= 0 {
+		actual = actual[index:]
+	}
 	if actual != expected {
 		t.Fatalf("Expected '%s' to be '%s'", actual, expected)
 	}

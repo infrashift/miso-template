@@ -79,6 +79,15 @@ CalVer number.
 
 ### Fixed
 
+- The program does not stop with a panic when `log_file` and `syslog` are both
+  on.
+- Each line of a log file starts with the time.
+- When a change of `perms` is the only change, the program sets the new mode.
+  Before, the file kept the old mode until its contents changed.
+- In the exec mode, a child process can stop with an error during a reload or a
+  signal. The program then gives its exit code. Before, it could give 0.
+- After `SIGKILL`, the program waits until the old child process ends. Then it
+  starts the new one.
 - A command in one text can contain a comma. Before, the program cut the command
   at the comma.
 - The setting `enabled` of the `wait` block works. Before, its name was `bool`.

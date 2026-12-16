@@ -1,46 +1,46 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package logging sends the log of the program to the standard error output, to
+// a file and to syslog.
 package logging
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
-	cnf "github.com/infrashift/miso-template/config"
-
-	gsyslog "github.com/hashicorp/go-syslog"
 	"github.com/hashicorp/logutils"
+
+	cnf "github.com/infrashift/miso-template/config"
 )
 
-// Log time format
+// timeFmt is the format of the time at the start of each line.
 const timeFmt = "2006-01-02T15:04:05.000Z0700"
 
-// Levels are the log levels we respond to=o.
-var Levels = []logutils.LogLevel{"TRACE", "DEBUG", "INFO", "WARN", "ERR"}
+// levels gives the log levels, from the lowest to the highest.
+func levels() []logutils.LogLevel {
+	return []logutils.LogLevel{"TRACE", "DEBUG", "INFO", "WARN", "ERR"}
+}
 
-type logWriter struct {
+// timeWriter writes the time before each line.
+type timeWriter struct {
 	out io.Writer
 }
 
-// To let me replace in tests
-var now = func() string {
-	return time.Now().Format(timeFmt)
-}
-
-// writer to output date / time in a standard format
-func (writer logWriter) Write(bytes []byte) (int, error) {
-	if len(bytes) == 0 {
+func (w timeWriter) Write(line []byte) (int, error) {
+	if len(line) == 0 {
 		return 0, nil
 	}
-	if _, err := fmt.Fprintf(writer.out, "%s %s", now(), bytes); err != nil {
+	if _, err := fmt.Fprintf(w.out, "%s %s", time.Now().Format(timeFmt), line); err != nil {
 		return 0, err
 	}
-	return len(bytes), nil
+	return len(line), nil
 }
 
 // Config is the configuration for this log setup.
@@ -72,100 +72,86 @@ type Config struct {
 	Writer io.Writer `json:"-"`
 }
 
+// Setup sends the output of the package log to the outputs in the
+// configuration.
 func Setup(config *Config) error {
-	logOutput, err := newWriter(config)
+	output, err := newWriter(config)
 	if err != nil {
 		return err
 	}
-
 	log.SetFlags(0)
-	log.SetOutput(logOutput)
-
+	log.SetOutput(output)
 	return nil
 }
 
-// Creates a log writer w/ filtering
+// newWriter gives a writer for all the outputs. One filter for the log level is
+// before all of them.
 func newWriter(config *Config) (io.Writer, error) {
-	var logOutput io.Writer = logWriter{out: config.Writer}
-	logLevel := logutils.LogLevel(strings.ToUpper(config.Level))
-
-	logOutput, err := newLogFilter(logOutput, logLevel)
-	if err != nil {
-		return nil, err
+	level := logutils.LogLevel(strings.ToUpper(config.Level))
+	if !slices.Contains(levels(), level) {
+		return nil, fmt.Errorf("invalid log level %q, valid log levels are %v", level, levels())
 	}
 
+	outputs := fanOut{}
+	if config.Writer != nil {
+		outputs = append(outputs, timeWriter{config.Writer})
+	}
 	if config.LogFilePath != "" {
-		dir, fileName := filepath.Split(config.LogFilePath)
-		if fileName == "" {
-			fileName = cnf.DefaultLogFileName
+		file, err := newLogFile(config)
+		if err != nil {
+			return nil, err
 		}
-		if config.LogRotateDuration == 0 {
-			config.LogRotateDuration = cnf.DefaultLogRotateDuration
-		}
-		log.Printf("[DEBUG] (logging) enabling log_file logging to %s with rotation every %s",
-			filepath.Join(dir, fileName), config.LogRotateDuration,
-		)
-		logFile := &LogFile{
-			filt:     logOutput.(*logutils.LevelFilter),
-			fileName: fileName,
-			logPath:  dir,
-			duration: config.LogRotateDuration,
-			MaxBytes: config.LogRotateBytes,
-			MaxFiles: config.LogRotateMaxFiles,
-		}
-		if err := logFile.pruneFiles(); err != nil {
-			return nil, fmt.Errorf("error while pruning log files: %w", err)
-		}
-		if err := logFile.openNew(); err != nil {
-			return nil, fmt.Errorf("error setting up log_file logging : %w", err)
-		}
-		logOutput = io.MultiWriter(logOutput, logFile)
+		outputs = append(outputs, timeWriter{file})
 	}
-
 	if config.Syslog {
 		log.Printf("[DEBUG] (logging) enabling syslog on %s", config.SyslogFacility)
-
-		l, err := gsyslog.NewLogger(gsyslog.LOG_NOTICE, config.SyslogFacility, config.SyslogName)
+		sys, err := newSyslog(config.SyslogFacility, config.SyslogName)
 		if err != nil {
-			return nil, fmt.Errorf("error setting up syslog logger: %s", err)
+			return nil, fmt.Errorf("error setting up syslog logger: %w", err)
 		}
-		syslog := &SyslogWrapper{l, logOutput.(*logutils.LevelFilter)}
-		logOutput = io.MultiWriter(logOutput, syslog)
+		outputs = append(outputs, sys)
 	}
-
-	return logOutput, nil
+	return &logutils.LevelFilter{Levels: levels(), MinLevel: level, Writer: outputs}, nil
 }
 
-// NewLogFilter returns a LevelFilter that is configured with the log levels that
-// we use.
-func newLogFilter(out io.Writer, logLevel logutils.LogLevel) (*logutils.LevelFilter, error) {
-	if out == nil {
-		out = io.Discard
-	}
+// fanOut writes each line to all the outputs. A problem with one output does not
+// stop the other outputs.
+type fanOut []io.Writer
 
-	logFilter := &logutils.LevelFilter{
-		Levels:   Levels,
-		MinLevel: logLevel,
-		Writer:   out,
+func (f fanOut) Write(line []byte) (int, error) {
+	problems := make([]error, 0, len(f))
+	for _, w := range f {
+		_, err := w.Write(line)
+		problems = append(problems, err)
 	}
-
-	if !validateLevelFilter(logLevel, logFilter) {
-		levels := make([]string, 0, len(logFilter.Levels))
-		for _, level := range logFilter.Levels {
-			levels = append(levels, string(level))
-		}
-		return nil, fmt.Errorf("invalid log level %q, valid log levels are %s",
-			logLevel, strings.Join(levels, ", "))
-	}
-	return logFilter, nil
+	return len(line), errors.Join(problems...)
 }
 
-// validateLevelFilter verifies that the log levels within the filter are valid.
-func validateLevelFilter(min logutils.LogLevel, filter *logutils.LevelFilter) bool {
-	for _, level := range filter.Levels {
-		if level == min {
-			return true
-		}
+// newLogFile opens the log file of the configuration.
+func newLogFile(config *Config) (*LogFile, error) {
+	dir, name := filepath.Split(config.LogFilePath)
+	if name == "" {
+		name = cnf.DefaultLogFileName
 	}
-	return false
+	duration := config.LogRotateDuration
+	if duration == 0 {
+		duration = cnf.DefaultLogRotateDuration
+	}
+	log.Printf("[DEBUG] (logging) enabling log_file logging to %s with rotation every %s",
+		filepath.Join(dir, name), duration)
+
+	file := &LogFile{
+		fileName: name,
+		logPath:  dir,
+		duration: duration,
+		MaxBytes: config.LogRotateBytes,
+		MaxFiles: config.LogRotateMaxFiles,
+	}
+	if err := file.pruneFiles(); err != nil {
+		return nil, fmt.Errorf("error while pruning log files: %w", err)
+	}
+	if err := file.openNew(); err != nil {
+		return nil, fmt.Errorf("error setting up log_file logging: %w", err)
+	}
+	return file, nil
 }

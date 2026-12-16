@@ -4,6 +4,7 @@
 package child
 
 import (
+	"errors"
 	"os/exec"
 	"reflect"
 	"testing"
@@ -33,7 +34,7 @@ func Test_CommandPrep(t *testing.T) {
 				t.Errorf("bad commandPrep command output;"+
 					"wanted: %#v, got %#v", tc.out, out)
 			}
-			if err != tc.err {
+			if !errors.Is(err, tc.err) {
 				t.Errorf("bad prepCommand error. wanted: %v, got %v", tc.err, err)
 			}
 			if tc.subsh != subsh {

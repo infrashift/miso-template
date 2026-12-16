@@ -4,7 +4,7 @@
 # golangci-lint reports only the issues on the lines in a patch. The ratchet
 # tool writes the patch: the lines that changed after the fork commit, the
 # lines that changed after the import of each path in .lint-import, and all
-# Go files under each path in .lint-clean.
+# Go files under each path in .lint-clean and .lint-clean-code.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -20,8 +20,10 @@ source "$root/scripts/common.sh"
 report_dir="bin/reports"
 mkdir -p "$report_dir"
 patch="$root/$report_dir/golangci-new.patch"
+clean="$root/$report_dir/lint-clean-all"
+cat .lint-clean .lint-clean-code > "$clean"
 (cd tools && "$go_cmd" run ./ratchet -base "$fork_base" -patch \
-  -imports "$root/.lint-import" -clean "$root/.lint-clean") > "$patch"
+  -imports "$root/.lint-import" -clean "$clean") > "$patch"
 
 status=0
 for mod in "${go_modules[@]}"; do

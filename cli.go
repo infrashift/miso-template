@@ -19,7 +19,6 @@ import (
 	"github.com/infrashift/miso-template/config"
 	"github.com/infrashift/miso-template/logging"
 	"github.com/infrashift/miso-template/manager"
-	"github.com/infrashift/miso-template/service_os"
 	"github.com/infrashift/miso-template/signals"
 	"github.com/infrashift/miso-template/version"
 )
@@ -97,14 +96,16 @@ func (cli *CLI) Run(args []string) int {
 	}
 
 	// Print version information for debugging
-	log.Printf("[INFO] %s", version.HumanVersion)
+	log.Printf("[INFO] %s", version.Human())
 
 	// If the version was requested, return an "error" containing the version
 	// information. This might sound weird, but most *nix applications actually
 	// print their version on stderr anyway.
 	if isVersion {
 		log.Printf("[DEBUG] (cli) version flag was given, exiting now")
-		fmt.Fprintf(cli.outStream, "%s\n", version.HumanVersion)
+		if _, err = fmt.Fprintln(cli.outStream, version.Human()); err != nil {
+			return ExitCodeError
+		}
 		return ExitCodeOK
 	}
 
@@ -143,7 +144,7 @@ func (cli *CLI) Run(args []string) int {
 	go runner.Start()
 
 	// Listen for monitored signals
-	signal.Notify(cli.signalCh, signals.MonitoredSignals...)
+	signal.Notify(cli.signalCh, signals.Monitored()...)
 
 	for !cli.isStopped() {
 		select {
@@ -164,11 +165,6 @@ func (cli *CLI) Run(args []string) int {
 			}
 		case <-runner.DoneCh:
 			return ExitCodeOK
-		case <-service_os.Shutdown_Channel():
-			fmt.Fprintf(cli.errStream, "Cleaning up...\n")
-			runner.StopImmediately()
-			cancel() // Cancel the context to stop the readyCh goroutine
-			return ExitCodeInterrupt
 		case s := <-cli.signalCh:
 			log.Printf("[DEBUG] (cli) receiving signal %q", s)
 

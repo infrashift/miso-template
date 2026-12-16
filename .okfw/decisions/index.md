@@ -12,4 +12,5 @@
 * [ADR-0006: CUE replaces HCL](adr-0006-cue-replaces-hcl--01a27fb44913.md) - The configuration files use CUE, as in OpenMiso and OpenRonin.
 * [ADR-0007: The OpenMiso client replaces the Consul client](adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md) - The program speaks to OpenMiso only, so the functions that OpenMiso does not have go away.
 * [ADR-0008: sandbox_path limits each function that uses files](adr-0008-sandbox-path-limits-each-function-that-uses-files--01a280396ee1.md) - sandbox_path limits file and writeToFile to one directory, and a template with it cannot start a plugin.
+* [ADR-0009: Linux only](adr-0009-linux-only--01a28065e171.md) - The project supports only Linux, as OpenMiso and OpenRonin do.
 

@@ -4,33 +4,23 @@
 package signals
 
 import (
+	"os"
 	"reflect"
 
 	"github.com/mitchellh/mapstructure"
 )
 
-// StringToSignalFunc parses a string as a signal based on the signal lookup
-// table. If the user supplied an empty string or nil, a special "nil signal"
-// is returned. Clients should check for this value and set the response back
-// nil after mapstructure finishes parsing.
+// StringToSignalFunc changes a text to a signal when mapstructure decodes a
+// configuration. An empty text gives SIGNULL.
 func StringToSignalFunc() mapstructure.DecodeHookFunc {
-	return func(
-		f reflect.Type,
-		t reflect.Type,
-		data interface{},
-	) (interface{}, error) {
-		if f.Kind() != reflect.String {
+	return func(_, to reflect.Type, data any) (any, error) {
+		text, ok := data.(string)
+		if !ok || to != reflect.TypeFor[os.Signal]() {
 			return data, nil
 		}
-
-		if t.String() != "os.Signal" {
-			return data, nil
-		}
-
-		if data == nil || data.(string) == "" {
+		if text == "" {
 			return SIGNULL, nil
 		}
-
-		return Parse(data.(string))
+		return Parse(text)
 	}
 }

@@ -14,7 +14,6 @@ require (
 	github.com/hashicorp/go-multierror v1.1.1
 	github.com/hashicorp/go-rootcerts v1.1.0
 	github.com/hashicorp/go-sockaddr v1.0.7
-	github.com/hashicorp/go-syslog v1.0.1
 	github.com/hashicorp/logutils v1.0.0
 	github.com/infrashift/openmiso/api v0.0.0
 	github.com/infrashift/openmiso/sdk v0.14.1

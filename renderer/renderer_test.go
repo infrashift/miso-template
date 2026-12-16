@@ -5,760 +5,202 @@ package renderer
 
 import (
 	"bytes"
-	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
+// existingFile makes a file with the contents "first" and the mode.
+func existingFile(t *testing.T, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(path, []byte("first"), mode))
+	require.NoError(t, os.Chmod(path, mode))
+	return path
+}
+
+func requireFile(t *testing.T, path, contents string, mode os.FileMode) {
+	t.Helper()
+	got, err := os.ReadFile(path) //nolint:gosec // G304: the test gives the path.
+	require.NoError(t, err)
+	require.Equal(t, contents, string(got))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, mode, info.Mode())
+}
+
 func TestAtomicWrite(t *testing.T) {
-	t.Run("parent_folder_missing", func(t *testing.T) {
-		// Create a TempDir and a TempFile in that TempDir, then remove them to
-		// "simulate" a non-existent folder
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		if err := os.RemoveAll(outDir); err != nil {
-			t.Error(err)
-		}
-
-		if err := AtomicWrite(outFile.Name(), true, nil, 0o644, false); err != nil {
-			t.Error(err)
-		}
-
-		if _, err := os.Stat(outFile.Name()); err != nil {
-			t.Error(err)
-		}
+	t.Run("makes the directory", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "nope", "not", "it")
+		require.NoError(t, AtomicWrite(path, true, []byte("new"), 0o644, false))
+		requireFile(t, path, "new", 0o644)
 	})
-
-	t.Run("retains_permissions", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		os.Chmod(outFile.Name(), 0o600)
-
-		if err := AtomicWrite(outFile.Name(), true, nil, 0, false); err != nil {
-			t.Error(err)
-		}
-
-		stat, err := os.Stat(outFile.Name())
-		if err != nil {
-			t.Error(err)
-		}
-
-		expected := os.FileMode(0o600)
-		if stat.Mode() != expected {
-			t.Errorf("expected %q to be %q", stat.Mode(), expected)
-		}
+	t.Run("no directory", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "nope", "file")
+		require.ErrorIs(t, AtomicWrite(path, false, nil, 0o644, false), ErrNoParentDir)
 	})
-
-	t.Run("non_existent", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		os.RemoveAll(outDir)
-		defer os.RemoveAll(outDir)
-
-		// Try AtomicWrite to a file that doesn't exist yet
-		file := filepath.Join(outDir, "nope/not/it/create")
-		if err := AtomicWrite(file, true, nil, 0o644, false); err != nil {
-			t.Error(err)
-		}
-
-		if _, err := os.Stat(file); err != nil {
-			t.Error(err)
-		}
+	t.Run("no destination", func(t *testing.T) {
+		require.ErrorIs(t, AtomicWrite("", false, nil, 0o644, false), ErrMissingDest)
 	})
-
-	t.Run("non_existent_no_create", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		os.RemoveAll(outDir)
-		defer os.RemoveAll(outDir)
-
-		// Try AtomicWrite to a file that doesn't exist yet
-		file := filepath.Join(outDir, "nope/not/it/nope-no-create")
-		if err := AtomicWrite(file, false, nil, 0o644, false); err != ErrNoParentDir {
-			t.Errorf("expected %q to be %q", err, ErrNoParentDir)
-		}
+	t.Run("keeps the mode", func(t *testing.T) {
+		path := existingFile(t, 0o640)
+		require.NoError(t, AtomicWrite(path, true, []byte("new"), 0, false))
+		requireFile(t, path, "new", 0o640)
 	})
-
-	t.Run("backup", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		if err := os.Chmod(outFile.Name(), 0o600); err != nil {
-			t.Error(err)
-		}
-		if _, err := outFile.Write([]byte("before")); err != nil {
-			t.Error(err)
-		}
-
-		if err := AtomicWrite(outFile.Name(), true, []byte("after"), 0o644, true); err != nil {
-			t.Error(err)
-		}
-
-		f, err := os.ReadFile(outFile.Name() + ".bak")
-		if err != nil {
-			t.Error(err)
-		}
-		if !bytes.Equal(f, []byte("before")) {
-			t.Errorf("expected %q to be %q", f, []byte("before"))
-		}
-
-		if stat, err := os.Stat(outFile.Name() + ".bak"); err != nil {
-			t.Error(err)
-		} else {
-			if stat.Mode() != 0o600 {
-				t.Errorf("expected %d to be %d", stat.Mode(), 0o600)
-			}
-		}
+	t.Run("changes the mode", func(t *testing.T) {
+		path := existingFile(t, 0o644)
+		require.NoError(t, AtomicWrite(path, true, []byte("new"), 0o600, false))
+		requireFile(t, path, "new", 0o600)
 	})
+}
 
-	t.Run("backup_not_exists", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		if err := os.Remove(outFile.Name()); err != nil {
-			t.Error(err)
-		}
+func TestAtomicWrite_backup(t *testing.T) {
+	path := existingFile(t, 0o600)
+	require.NoError(t, AtomicWrite(path, true, []byte("second"), 0o644, true))
+	requireFile(t, path+".bak", "first", 0o600)
+	require.NoError(t, AtomicWrite(path, true, []byte("third"), 0o644, true))
+	requireFile(t, path+".bak", "second", 0o644)
+	entries, err := os.ReadDir(filepath.Dir(path))
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
 
-		if err := AtomicWrite(outFile.Name(), true, nil, 0o644, true); err != nil {
-			t.Error(err)
-		}
-
-		// Shouldn't have a backup file, since the original file didn't exist
-		if _, err := os.Stat(outFile.Name() + ".bak"); err == nil {
-			t.Error("expected error")
-		} else {
-			if !os.IsNotExist(err) {
-				t.Errorf("bad error: %s", err)
-			}
-		}
-	})
-
-	t.Run("backup_backup", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		if _, err := outFile.Write([]byte("first")); err != nil {
-			t.Error(err)
-		}
-
-		contains := func(filename, content string) {
-			f, err := os.ReadFile(filename + ".bak")
-			if err != nil {
-				t.Error(err)
-			}
-			if !bytes.Equal(f, []byte(content)) {
-				t.Errorf("expected %q to be %q", f, []byte(content))
-			}
-		}
-
-		err = AtomicWrite(outFile.Name(), true, []byte("second"), 0o644, true)
-		if err != nil {
-			t.Error(err)
-		}
-		contains(outFile.Name(), "first")
-
-		err = AtomicWrite(outFile.Name(), true, []byte("third"), 0o644, true)
-		if err != nil {
-			t.Error(err)
-		}
-		contains(outFile.Name(), "second")
-	})
+	// A new file has no backup.
+	path = filepath.Join(t.TempDir(), "file")
+	require.NoError(t, AtomicWrite(path, true, []byte("new"), 0o644, true))
+	require.NoFileExists(t, path+".bak")
 }
 
 func TestRender(t *testing.T) {
-	t.Run("file-exists-same-content", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
+	cases := []struct {
+		name, contents string
+		perms          os.FileMode
+		did            bool
+		mode           os.FileMode
+	}{
+		{"same contents", "first", 0, false, 0o644},
+		{"same contents and mode", "first", 0o644, false, 0o644},
+		{"same contents, new mode", "first", 0o600, true, 0o600},
+		{"new contents", "second", 0, true, 0o644},
+		{"no contents", "", 0, true, 0o644},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := existingFile(t, 0o644)
+			result, err := Render(&RenderInput{Path: path, Contents: []byte(tc.contents), Perms: tc.perms})
+			require.NoError(t, err)
+			require.True(t, result.WouldRender)
+			require.Equal(t, tc.did, result.DidRender)
+			require.Equal(t, tc.contents, string(result.Contents))
+			requireFile(t, path, tc.contents, tc.mode)
 		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && !rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-	})
-	t.Run("file-exists-diff-content", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		diff_contents := []byte("not-first")
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: diff_contents,
+	}
+	for _, contents := range []string{"first", ""} {
+		t.Run("new file "+strconv.Quote(contents), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "file")
+			result, err := Render(&RenderInput{Path: path, Contents: []byte(contents)})
+			require.NoError(t, err)
+			require.True(t, result.WouldRender)
+			require.True(t, result.DidRender)
+			requireFile(t, path, contents, DefaultFilePerms)
 		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-	})
-	t.Run("file-no-exists", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		path := path.Join(outDir, "no-exists")
-		contents := []byte("first")
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-	})
-	t.Run("empty-file-no-exists", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		path := path.Join(outDir, "no-exists")
-		contents := []byte{}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
+	}
+	t.Run("dry", func(t *testing.T) {
+		var out bytes.Buffer
+		path := filepath.Join(t.TempDir(), "file")
+		result, err := Render(&RenderInput{Path: path, Contents: []byte("text"), Dry: true, DryStream: &out})
+		require.NoError(t, err)
+		require.True(t, result.DidRender)
+		require.Equal(t, "> "+path+"\ntext", out.String())
+		require.NoFileExists(t, path)
 	})
 }
 
-func TestRender_Chown(t *testing.T) {
-	// Can't change uid unless root, but can try changing the group id
-
-	// In order to test this behavior, the caller needs to be in at least two
-	// groups. One to create the initial file and the other to test as part of
-	// the change behavior
-
-	// In order to make sure that this is tested properly we would have to
-	// preconfigure the environment and specify the gid here or (better) add
-	// the user to a group and leave this dynamic avoiding hardcoded values
-
-	// Enumerate the groups the current user (running the tests) belongs to
-	callerGroups, err := os.Getgroups()
-	if err != nil {
-		t.Errorf("getgroups: %s", err)
+// otherGroup gives a group of the user that is not the first group. Only root
+// can change a file to a different user, but a user can select one of their
+// groups.
+func otherGroup(t *testing.T) int {
+	t.Helper()
+	groups, err := os.Getgroups()
+	require.NoError(t, err)
+	for _, group := range groups {
+		if group != os.Getgid() {
+			return group
+		}
 	}
+	t.Skip("the user has only one group")
+	return 0
+}
 
-	// If the caller isn't in any groups, there is no way to test changing the
-	// group id
-	if len(callerGroups) == 0 {
-		t.Skip("The current user is not member of any group, cannot Chown, skipping...")
+func requireGroup(t *testing.T, path string, group int) {
+	t.Helper()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	_, gid, err := ownerOf(info)
+	require.NoError(t, err)
+	require.Equal(t, group, gid)
+}
+
+func TestRender_group(t *testing.T) {
+	group := otherGroup(t)
+	for _, contents := range []string{"first", "second", ""} {
+		t.Run("old file "+strconv.Quote(contents), func(t *testing.T) {
+			path := existingFile(t, 0o644)
+			input := &RenderInput{Path: path, Contents: []byte(contents), Group: strconv.Itoa(group)}
+			result, err := Render(input)
+			require.NoError(t, err)
+			require.True(t, result.DidRender)
+			requireGroup(t, path, group)
+
+			// The second time, the file is correct.
+			result, err = Render(input)
+			require.NoError(t, err)
+			require.False(t, result.DidRender)
+		})
 	}
+	t.Run("new file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "file")
+		result, err := Render(&RenderInput{Path: path, Contents: []byte("a"), Group: strconv.Itoa(group)})
+		require.NoError(t, err)
+		require.True(t, result.DidRender)
+		requireGroup(t, path, group)
+	})
+	t.Run("no group keeps the group", func(t *testing.T) {
+		path := existingFile(t, 0o644)
+		require.NoError(t, os.Chown(path, -1, group))
+		_, err := Render(&RenderInput{Path: path, Contents: []byte("second")})
+		require.NoError(t, err)
+		requireGroup(t, path, group)
+	})
+}
 
-	// If the caller belongs to one and only one group, the test can not run
-	// properly because DidRender will be false
-	if len(callerGroups) == 1 {
-		t.Skip("This test requires the caller be in at least 2 groups, skipping...")
+func TestRender_sameOwner(t *testing.T) {
+	uid, gid := strconv.Itoa(os.Getuid()), strconv.Itoa(os.Getgid())
+	for name, input := range map[string]RenderInput{
+		"none":  {},
+		"user":  {User: uid},
+		"group": {Group: gid},
+		"both":  {User: uid, Group: gid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input.Path = existingFile(t, 0o644)
+			require.NoError(t, os.Chown(input.Path, -1, os.Getgid()))
+			input.Contents = []byte("first")
+			result, err := Render(&input)
+			require.NoError(t, err)
+			require.True(t, result.WouldRender)
+			require.False(t, result.DidRender)
+		})
 	}
+}
 
-	// Using os.Getgid will give us the caller's primary group. We can then use
-	// that value to determine whether or not we take the first or second value
-	// from the callerGroups list. This should allow the test function to remain
-	// dynamic and avoid hardcoded magic values
-	wantedGid := callerGroups[0]
-	if wantedGid == os.Getgid() {
-		wantedGid = callerGroups[1]
-	}
-
-	t.Run("sets-file-ownership-when-file-exists-same-content", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			Group:    strconv.Itoa(wantedGid),
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && rr.DidRender: // we expect rerendering to disk here
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotGid != wantedGid {
-			t.Errorf("Bad render results; gotUid: %v, wantedGid: %v, gotGid: %v",
-				gotUid, wantedGid, gotGid)
-		}
-	})
-
-	t.Run("sets-file-ownership-when-file-exists-diff-content", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		diff_contents := []byte("not-first")
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: diff_contents,
-			Group:    strconv.Itoa(wantedGid),
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotGid != wantedGid {
-			t.Errorf("Bad render results; gotUid: %v, wantedGid: %v, gotGid: %v",
-				gotUid, wantedGid, gotGid)
-		}
-	})
-	t.Run("sets-file-ownership-when-file-no-exists", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		path := path.Join(outDir, "no-exists")
-		contents := []byte("first")
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			Group:    strconv.Itoa(wantedGid),
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotGid != wantedGid {
-			t.Errorf("Bad render results; gotUid: %v, wantedGid: %v, gotGid: %v",
-				gotUid, wantedGid, gotGid)
-		}
-	})
-	t.Run("sets-file-ownership-when-empty-file-no-exists", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		path := path.Join(outDir, "no-exists")
-		contents := []byte{}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			Group:    strconv.Itoa(wantedGid),
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotGid != wantedGid {
-			t.Errorf("Bad render results; gotUid: %v, wantedGid: %v, gotGid: %v",
-				gotUid, wantedGid, gotGid)
-		}
-	})
-
-	t.Run("should-be-noop-when-missing-user", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		// getting file uid:gid for the default behaviour
-		wantUid, wantGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			Group:    "",
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && !rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotUid != wantUid || gotGid != wantGid {
-			t.Errorf("Bad render results; we shouldn't have altered uid/gid. wantUid: %v, wantGid: %v, gotUid: %v, gotGid: %v ",
-				wantUid, wantGid, gotUid, gotGid)
-		}
-	})
-
-	t.Run("should-be-noop-when-missing-group", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		// getting file uid:gid for the default behaviour
-		wantUid, wantGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			User:     "",
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && !rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotUid != wantUid || gotGid != wantGid {
-			t.Errorf("Bad render results; we shouldn't have altered uid/gid. wantUid: %v, wantGid: %v, gotUid: %v, gotGid: %v ",
-				wantUid, wantGid, gotUid, gotGid)
-		}
-	})
-
-	t.Run("should-be-noop-when-user-and-group-are-both-empty", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		// getting file uid:gid for the default behaviour
-		wantUid, wantGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			User:     "",
-			Group:    "",
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && !rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotUid != wantUid || gotGid != wantGid {
-			t.Errorf("Bad render results; we shouldn't have altered uid/gid. wantUid: %v, wantGid: %v, gotUid: %v, gotGid: %v ",
-				wantUid, wantGid, gotUid, gotGid)
-		}
-	})
-	t.Run("should-be-noop-user-only-second-pass", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		// getting file uid:gid for the default behaviour
-		wantUid, wantGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			User:     fmt.Sprint(wantUid),
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && !rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotUid != wantUid || gotGid != wantGid {
-			t.Errorf("Bad render results; we shouldn't have altered uid/gid. wantUid: %v, wantGid: %v, gotUid: %v, gotGid: %v ",
-				wantUid, wantGid, gotUid, gotGid)
-		}
-	})
-	t.Run("should-be-noop-group-only-second-pass", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Error(err)
-		}
-		defer os.RemoveAll(outDir)
-		outFile, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Error(err)
-		}
-		contents := []byte("first")
-		if _, err := outFile.Write(contents); err != nil {
-			t.Error(err)
-		}
-		path := outFile.Name()
-		if err = outFile.Close(); err != nil {
-			t.Error(err)
-		}
-
-		// getting file uid:gid for the default behaviour
-		wantUid, wantGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-
-		rr, err := Render(&RenderInput{
-			Path:     path,
-			Contents: contents,
-			Group:    fmt.Sprint(wantGid),
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		switch {
-		case rr.WouldRender && !rr.DidRender:
-		default:
-			t.Errorf("Bad render results; would: %v, did: %v",
-				rr.WouldRender, rr.DidRender)
-		}
-
-		gotUid, gotGid, err := getFileOwnership(path)
-		if err != nil {
-			t.Errorf("getFileOwnership: %s", err)
-		}
-		if gotUid != wantUid || gotGid != wantGid {
-			t.Errorf("Bad render results; we shouldn't have altered uid/gid. wantUid: %v, wantGid: %v, gotUid: %v, gotGid: %v ",
-				wantUid, wantGid, gotUid, gotGid)
-		}
-	})
+func TestRender_unknownOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	_, err := Render(&RenderInput{Path: path, User: "no-such-user"})
+	require.ErrorContains(t, err, "failed looking up user")
+	_, err = Render(&RenderInput{Path: path, Group: "no-such-group"})
+	require.ErrorContains(t, err, "failed looking up group")
+	require.NoFileExists(t, path)
 }

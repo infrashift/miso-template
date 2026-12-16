@@ -638,7 +638,7 @@ func TestParse(t *testing.T) {
 			"reload_signal_null",
 			`reload_signal: "SIGNULL"`,
 			&Config{
-				ReloadSignal: &signals.SIGNULL,
+				ReloadSignal: Signal(signals.SIGNULL),
 			},
 			false,
 		},
@@ -646,7 +646,7 @@ func TestParse(t *testing.T) {
 			"reload_signal_blank",
 			`reload_signal: ""`,
 			&Config{
-				ReloadSignal: &signals.SIGNULL,
+				ReloadSignal: Signal(signals.SIGNULL),
 			},
 			false,
 		},
@@ -657,9 +657,9 @@ func TestParse(t *testing.T) {
 				exec: reload_signal: ""
 			`,
 			&Config{
-				ReloadSignal: &signals.SIGNULL,
+				ReloadSignal: Signal(signals.SIGNULL),
 				Exec: &ExecConfig{
-					ReloadSignal: &signals.SIGNULL,
+					ReloadSignal: Signal(signals.SIGNULL),
 				},
 			},
 			false,
@@ -671,7 +671,7 @@ func TestParse(t *testing.T) {
 				exec: reload_signal: "SIGUSR1"
 			`,
 			&Config{
-				ReloadSignal: &signals.SIGNULL,
+				ReloadSignal: Signal(signals.SIGNULL),
 				Exec: &ExecConfig{
 					ReloadSignal: Signal(syscall.SIGUSR1),
 				},

@@ -19,7 +19,7 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 | 2 | Done (2026-12-16) | Correct the reachable vulnerability. Update the modules. Make `zmake ci` fail on a reachable vulnerability. |
 | 3 | Done (2026-12-16) | Change the name ([ADR-0002](/decisions/adr-0002-name-and-command--01a27fb448fe.md)). Use OpenBao ([ADR-0003](/decisions/adr-0003-openbao-replaces-vault--01a27fb44903.md)) and OpenMiso ([ADR-0007](/decisions/adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md)). Remove the Nomad functions ([ADR-0004](/decisions/adr-0004-remove-the-nomad-functions--01a27fb44909.md)). Write the documents in STE. |
 | 4 | Done (2026-12-16) | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
-| 5 | Next | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
+| 5 | In progress | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
 | 6 | Open | Use the fork in OpenRonin. |
 
 [ADR-0001](/decisions/adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) has the license policy.
@@ -37,3 +37,10 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 1. Done: `writeToFile` and `plugin` wait for the data. A command gets no credentials from the configuration. `SIGTERM` stops the program. A new file has the mode 0600.
 2. Done: correct the other open problems of the [Bug register](/bugs/bug-register--01a27fb4491f.md).
 3. Done: CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)).
+
+## Steps of phase 5
+
+When the code of a package is clean, its path goes in `.lint-clean-code`. Then the code gates examine all its lines. The STE gate examines only the comments that changed.
+
+1. Done: `version`, `signals`, `child`, `logging` and `renderer`. Support only Linux ([ADR-0009](/decisions/adr-0009-linux-only--01a28065e171.md)).
+2. Next: `test`, `watch`, `dependency`, `config`, `template`, `manager` and the main package.

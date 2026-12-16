@@ -12,10 +12,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/hashicorp/logutils"
 )
 
+// LogFile is a log file that the program divides by size and by time. Each file
+// has the time of its start in its name.
 type LogFile struct {
 	// Name of the log file
 	fileName string
@@ -41,9 +41,6 @@ type LogFile struct {
 	// Max rotated files to keep before removing them.
 	MaxFiles int
 
-	// filt is used to filter log messages depending on their level
-	filt *logutils.LevelFilter
-
 	// acquire is the mutex utilized to ensure we have no concurrency issues
 	acquire sync.Mutex
 }
@@ -67,6 +64,7 @@ func (l *LogFile) openNew() error {
 	newfilePath := filepath.Join(l.logPath, newfileName)
 
 	// Try creating a file. We truncate the file because we are the only authority to write the logs
+	//nolint:gosec // G302 and G304: the operator gives the path. The group can read the log.
 	filePointer, err := os.OpenFile(newfilePath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
@@ -79,18 +77,22 @@ func (l *LogFile) openNew() error {
 	return nil
 }
 
+// rotate starts a new file when the old file is too large or too old. After an
+// error, the next write tries again.
 func (l *LogFile) rotate() error {
-	// Get the time from the last point of contact
-	timeElapsed := time.Since(l.LastCreated)
-	// Rotate if we hit the byte file limit or the time limit
-	if (l.BytesWritten >= int64(l.MaxBytes) && (l.MaxBytes > 0)) || timeElapsed >= l.duration {
-		l.FileInfo.Close()
-		if err := l.pruneFiles(); err != nil {
-			return err
-		}
-		return l.openNew()
+	tooLarge := l.MaxBytes > 0 && l.BytesWritten >= int64(l.MaxBytes)
+	if !tooLarge && time.Since(l.LastCreated) < l.duration {
+		return nil
 	}
-	return nil
+	old := l.FileInfo
+	l.FileInfo = nil
+	if err := old.Close(); err != nil {
+		return err
+	}
+	if err := l.pruneFiles(); err != nil {
+		return err
+	}
+	return l.openNew()
 }
 
 func (l *LogFile) pruneFiles() error {
@@ -129,11 +131,6 @@ func removeFiles(files []string) error {
 func (l *LogFile) Write(b []byte) (int, error) {
 	l.acquire.Lock()
 	defer l.acquire.Unlock()
-
-	// Skip if the log level doesn't apply
-	if l.filt != nil && !l.filt.Check(b) {
-		return 0, nil
-	}
 
 	// Create a new file if we have no file to write to
 	if l.FileInfo == nil {

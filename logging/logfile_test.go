@@ -4,170 +4,64 @@
 package logging
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 	"time"
 
-	"github.com/hashicorp/logutils"
 	"github.com/infrashift/miso-template/config"
 	"github.com/stretchr/testify/require"
 )
-
-func TestLogFileFilter(t *testing.T) {
-	filt, err := newLogFilter(io.Discard, logutils.LogLevel("INFO"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
-	logFile := LogFile{
-		fileName: "something.log",
-		logPath:  tempDir,
-		duration: 50 * time.Millisecond,
-		filt:     filt,
-	}
-
-	logFile.Write([]byte("Hello World"))
-	time.Sleep(3 * logFile.duration)
-	logFile.Write([]byte("Second File"))
-	require.Len(t, listDir(t, tempDir), 2)
-
-	infotest := []byte("[INFO] test")
-	n, err := logFile.Write(infotest)
-	if err != nil {
-		t.Fatalf("err: %s", err)
-	}
-	if n == 0 {
-		t.Fatalf("should have logged")
-	}
-	if n != len(infotest) {
-		t.Fatalf("byte count (%d) doesn't match output len (%d).",
-			n, len(infotest))
-	}
-
-	n, err = logFile.Write([]byte("[DEBUG] test"))
-	if err != nil {
-		t.Fatalf("err: %s", err)
-	}
-	if n != 0 {
-		t.Fatalf("should not have logged")
-	}
-}
-
-func TestLogFileNoFilter(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
-	logFile := LogFile{
-		fileName: "something.log",
-		logPath:  tempDir,
-		duration: 50 * time.Millisecond,
-	}
-
-	logFile.Write([]byte("Hello World"))
-	time.Sleep(3 * logFile.duration)
-	logFile.Write([]byte("Second File"))
-	require.Len(t, listDir(t, tempDir), 2)
-
-	infotest := []byte("[INFO] test")
-	n, err := logFile.Write(infotest)
-	if err != nil {
-		t.Fatalf("err: %s", err)
-	}
-	if n == 0 {
-		t.Fatalf("should have logged")
-	}
-	if n != len(infotest) {
-		t.Fatalf("byte count (%d) doesn't match output len (%d).",
-			n, len(infotest))
-	}
-
-	n, err = logFile.Write([]byte("[DEBUG] test"))
-	if err != nil {
-		t.Fatalf("err: %s", err)
-	}
-	if n == 0 {
-		t.Fatalf("should have logged")
-	}
-}
 
 func TestLogFile_Rotation_MaxDuration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("too slow for testing.Short")
 	}
 
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 	logFile := LogFile{
 		fileName: "something.log",
 		logPath:  tempDir,
 		duration: 50 * time.Millisecond,
 	}
 
-	logFile.Write([]byte("Hello World"))
+	writeLog(t, &logFile, "Hello World")
 	time.Sleep(3 * logFile.duration)
-	logFile.Write([]byte("Second File"))
+	writeLog(t, &logFile, "Second File")
 	require.Len(t, listDir(t, tempDir), 2)
 }
 
 func TestLogFile_openNew(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 	logFile := LogFile{
 		fileName: "something.log",
 		logPath:  tempDir,
 		duration: config.DefaultLogRotateDuration,
 	}
-	err = logFile.openNew()
-	require.NoError(t, err)
+	require.NoError(t, logFile.openNew())
 
 	msg := "[INFO] Something"
-	_, err = logFile.Write([]byte(msg))
-	require.NoError(t, err)
+	writeLog(t, &logFile, msg)
 
-	content, err := os.ReadFile(logFile.FileInfo.Name())
-	require.NoError(t, err)
-	require.Contains(t, string(content), msg)
+	require.Equal(t, msg, readText(t, logFile.FileInfo.Name()))
 }
 
 func TestLogFile_Rotation_MaxBytes(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 	logFile := LogFile{
 		fileName: "somefile.log",
 		logPath:  tempDir,
 		MaxBytes: 10,
 		duration: config.DefaultLogRotateDuration,
 	}
-	logFile.Write([]byte("Hello World"))
-	logFile.Write([]byte("Second File"))
+	writeLog(t, &logFile, "Hello World")
+	writeLog(t, &logFile, "Second File")
 	require.Len(t, listDir(t, tempDir), 2)
 }
 
 func TestLogFile_PruneFiles(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 	logFile := LogFile{
 		fileName: "something.log",
 		logPath:  tempDir,
@@ -175,29 +69,21 @@ func TestLogFile_PruneFiles(t *testing.T) {
 		duration: config.DefaultLogRotateDuration,
 		MaxFiles: 1,
 	}
-	logFile.Write([]byte("[INFO] Hello World"))
-	logFile.Write([]byte("[INFO] Second File"))
-	logFile.Write([]byte("[INFO] Third File"))
+	writeLog(t, &logFile, "[INFO] Hello World")
+	writeLog(t, &logFile, "[INFO] Second File")
+	writeLog(t, &logFile, "[INFO] Third File")
 
 	logFiles := listDir(t, tempDir)
 	sort.Strings(logFiles)
 	require.Len(t, logFiles, 2)
 
-	content, err := os.ReadFile(filepath.Join(tempDir, logFiles[0]))
-	require.NoError(t, err)
-	require.Contains(t, string(content), "Second File")
+	require.Contains(t, readText(t, filepath.Join(tempDir, logFiles[0])), "Second File")
 
-	content, err = os.ReadFile(filepath.Join(tempDir, logFiles[1]))
-	require.NoError(t, err)
-	require.Contains(t, string(content), "Third File")
+	require.Contains(t, readText(t, filepath.Join(tempDir, logFiles[1])), "Third File")
 }
 
 func TestLogFile_PruneFiles_Disabled(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 	logFile := LogFile{
 		fileName: "somename.log",
 		logPath:  tempDir,
@@ -205,35 +91,63 @@ func TestLogFile_PruneFiles_Disabled(t *testing.T) {
 		duration: config.DefaultLogRotateDuration,
 		MaxFiles: 0,
 	}
-	logFile.Write([]byte("[INFO] Hello World"))
-	logFile.Write([]byte("[INFO] Second File"))
-	logFile.Write([]byte("[INFO] Third File"))
+	writeLog(t, &logFile, "[INFO] Hello World")
+	writeLog(t, &logFile, "[INFO] Second File")
+	writeLog(t, &logFile, "[INFO] Third File")
 	require.Len(t, listDir(t, tempDir), 3)
 }
 
 func TestLogFile_FileRotation_Disabled(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 	logFile := LogFile{
 		fileName: "something.log",
 		logPath:  tempDir,
 		MaxBytes: 10,
 		MaxFiles: -1,
 	}
-	logFile.Write([]byte("[INFO] Hello World"))
-	logFile.Write([]byte("[INFO] Second File"))
-	logFile.Write([]byte("[INFO] Third File"))
+	writeLog(t, &logFile, "[INFO] Hello World")
+	writeLog(t, &logFile, "[INFO] Second File")
+	writeLog(t, &logFile, "[INFO] Third File")
 	require.Len(t, listDir(t, tempDir), 1)
+}
+
+// After an error, the program must write to the file again when it can.
+func TestLogFile_errorThenWrite(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "logs")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	file := LogFile{fileName: "a.log", logPath: dir, duration: config.DefaultLogRotateDuration, MaxBytes: 1}
+	writeLog(t, &file, "one")
+
+	require.NoError(t, os.RemoveAll(dir))
+	_, err := file.Write([]byte("two"))
+	require.Error(t, err)
+
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	writeLog(t, &file, "three")
+	require.Equal(t, "three", readText(t, file.FileInfo.Name()))
+}
+
+func writeLog(t *testing.T, file *LogFile, text string) {
+	t.Helper()
+	n, err := file.Write([]byte(text))
+	require.NoError(t, err)
+	require.Equal(t, len(text), n)
+}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	text, err := os.ReadFile(path) //nolint:gosec // G304: the test gives the path.
+	require.NoError(t, err)
+	return string(text)
 }
 
 func listDir(t *testing.T, name string) []string {
 	t.Helper()
-	fh, err := os.Open(name)
+	entries, err := os.ReadDir(name)
 	require.NoError(t, err)
-	files, err := fh.Readdirnames(100)
-	require.NoError(t, err)
-	return files
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
 }

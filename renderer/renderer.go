@@ -1,18 +1,17 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package renderer writes the results of templates to files.
 package renderer
 
 import (
 	"bytes"
-	stderrors "errors"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
-
-	"github.com/pkg/errors"
 )
 
 const (
@@ -25,10 +24,10 @@ const (
 var (
 	// ErrNoParentDir is the error returned with the parent directory is missing
 	// and the user disabled it.
-	ErrNoParentDir = errors.New("parent directory is missing")
+	ErrNoParentDir = errors.New("parent directory is missing") // semscope: allow(NASA-P10-06) a sentinel error
 
 	// ErrMissingDest is the error returned with the destination is empty.
-	ErrMissingDest = errors.New("missing destination")
+	ErrMissingDest = errors.New("missing destination") // semscope: allow(NASA-P10-06) a sentinel error
 )
 
 // RenderInput is used as input to the render function.
@@ -61,76 +60,68 @@ type RenderResult struct {
 	Contents []byte
 }
 
-type Renderer func(*RenderInput) (*RenderResult, error)
+// Renderer writes the result of a template. Render is the default. A program
+// that contains this package can use its own function.
+type Renderer func(*RenderInput) (*RenderResult, error) // semscope: allow(NASA-P10-09) OpenRonin sets its own function
 
-// Render atomically renders a file contents to disk, returning a result of
-// whether it would have rendered and actually did render.
+// Render writes the contents to the file, if the file does not have the correct
+// contents, owner and mode. Other programs see the old file or the new file, but
+// never a part of a file.
 func Render(i *RenderInput) (*RenderResult, error) {
-	existing, err := os.ReadFile(i.Path)
-	fileExists := !os.IsNotExist(err)
-	if err != nil && fileExists {
-		return nil, errors.Wrap(err, "failed reading file")
-	}
-
 	uid, err := lookupUser(i.User)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed looking up user")
+		return nil, fmt.Errorf("failed looking up user: %w", err)
 	}
 	gid, err := lookupGroup(i.Group)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed looking up group")
+		return nil, fmt.Errorf("failed looking up group: %w", err)
+	}
+	correct, err := isCorrect(i, uid, gid)
+	if err != nil {
+		return nil, fmt.Errorf("failed reading file: %w", err)
 	}
 
-	var chownNeeded bool
-
-	if fileExists {
-		chownNeeded, err = isChownNeeded(i.Path, uid, gid)
-		if err != nil {
-			log.Printf("[WARN] (runner) could not determine existing output file's permissions")
-			chownNeeded = true
+	switch {
+	case correct:
+	case i.Dry:
+		if _, err := fmt.Fprintf(i.DryStream, "> %s\n%s", i.Path, i.Contents); err != nil {
+			return nil, err
 		}
-	}
-
-	if bytes.Equal(existing, i.Contents) && fileExists && !chownNeeded {
-		return &RenderResult{
-			DidRender:   false,
-			WouldRender: true,
-			Contents:    existing,
-		}, nil
-	}
-
-	if i.Dry {
-		fmt.Fprintf(i.DryStream, "> %s\n%s", i.Path, i.Contents)
-	} else {
+	default:
 		if err := atomicWrite(i, uid, gid); err != nil {
-			return nil, errors.Wrap(err, "failed writing file")
+			return nil, fmt.Errorf("failed writing file: %w", err)
 		}
 	}
-
-	return &RenderResult{
-		DidRender:   true,
-		WouldRender: true,
-		Contents:    i.Contents,
-	}, nil
+	return &RenderResult{DidRender: !correct, WouldRender: true, Contents: i.Contents}, nil
 }
 
-// AtomicWrite accepts a destination path and the template contents. It writes
-// the template contents to a TempFile on disk, returning if any errors occur.
+// isCorrect reports that the file exists with the contents, the owner and the
+// mode of the input.
+func isCorrect(i *RenderInput, uid, gid int) (bool, error) {
+	info, err := os.Stat(i.Path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	existing, err := os.ReadFile(i.Path)
+	if err != nil {
+		return false, err
+	}
+	sameMode := i.Perms == 0 || info.Mode().Perm() == i.Perms.Perm()
+	return sameMode && hasOwner(info, uid, gid) && bytes.Equal(existing, i.Contents), nil
+}
+
+// AtomicWrite writes the contents to a temporary file and then gives that file
+// the name of the destination. So the destination is always a complete file.
 //
-// If the parent destination directory does not exist, it will be created
-// automatically with permissions 0755. To use a different permission, create
-// the directory first or use `chmod` in a Command.
+// With createDestDirs, the function makes the directory of the destination with
+// the mode 0755. For a different mode, make the directory first.
 //
 // If the destination exists and perms is zero, the new file has the mode of the
 // old file. If the destination does not exist and perms is zero, the new file has
 // the mode DefaultFilePerms.
-//
-// If no errors occur, the Tempfile is "renamed" (moved) to the destination
-// path.
-//
-// Please note that this is only atomic on POSIX systems. It is not atomic on
-// Windows and it is impossible to rename atomically on Windows. For more on
-// this see: https://github.com/golang/go/issues/22397#issuecomment-498856679
 func AtomicWrite(path string, createDestDirs bool, contents []byte, perms os.FileMode, backup bool) error {
 	return atomicWrite(&RenderInput{
 		Path:           path,
@@ -138,11 +129,10 @@ func AtomicWrite(path string, createDestDirs bool, contents []byte, perms os.Fil
 		Contents:       contents,
 		Perms:          perms,
 		Backup:         backup,
-	}, -1, -1)
+	}, noChange, noChange)
 }
 
-// atomicWrite is AtomicWrite with an owner. The number -1 does not change the
-// user or the group. The file gets its owner and its mode first, and then its
+// atomicWrite is AtomicWrite with an owner. The number noChange keeps the user or the group. The file gets its owner and its mode first, and then its
 // final name. So a different user cannot read it for a short time.
 func atomicWrite(i *RenderInput, uid, gid int) error {
 	if i.Path == "" {
@@ -170,7 +160,7 @@ func atomicWrite(i *RenderInput, uid, gid int) error {
 		return err
 	}
 	if err := setFileOwnership(name, uid, gid); err != nil {
-		return errors.Wrap(err, "failed setting file ownership")
+		return fmt.Errorf("failed setting file ownership: %w", err)
 	}
 	if err := os.Chmod(name, perms); err != nil {
 		return err
@@ -201,7 +191,7 @@ func writeTemp(dir string, contents []byte) (name string, err error) {
 	if err != nil {
 		return "", err
 	}
-	defer func() { err = stderrors.Join(err, f.Close()) }()
+	defer func() { err = errors.Join(err, f.Close()) }()
 	if _, err := f.Write(contents); err != nil {
 		return f.Name(), err
 	}
@@ -222,8 +212,12 @@ func preserveOrDefault(i *RenderInput, temp string) (os.FileMode, error) {
 	case err != nil:
 		return 0, err
 	}
-	if err := preserveFilePermissions(temp, current); err != nil {
-		log.Printf("[WARN] (runner) could not preserve file permissions for %q: %v", temp, err)
+	oldUID, oldGID, err := ownerOf(current)
+	if err == nil {
+		err = os.Chown(temp, oldUID, oldGID)
+	}
+	if err != nil {
+		log.Printf("[WARN] (runner) could not keep the owner of %q: %v", i.Path, err)
 	}
 	if perms == 0 {
 		perms = current.Mode()
@@ -245,9 +239,4 @@ func makeBackup(path string) {
 	if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
 		log.Printf("[WARN] (runner) could not remove the old backup %q: %v", old, err)
 	}
-}
-
-// intPtr returns a pointer to the given int.
-func intPtr(i int) *int {
-	return &i
 }

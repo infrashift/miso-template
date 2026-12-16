@@ -5,52 +5,88 @@ package logging
 
 import (
 	"bytes"
-
-	"github.com/hashicorp/go-syslog"
-	"github.com/hashicorp/logutils"
+	"fmt"
+	"log/syslog"
+	"strings"
 )
 
-// syslogPriorityMap is used to map a log level to a syslog priority level.
-var syslogPriorityMap = map[string]gsyslog.Priority{
-	"DEBUG": gsyslog.LOG_INFO,
-	"INFO":  gsyslog.LOG_NOTICE,
-	"WARN":  gsyslog.LOG_WARNING,
-	"ERR":   gsyslog.LOG_ERR,
+// syslogWriter sends each line to syslog with the priority of its log level.
+type syslogWriter struct {
+	out *syslog.Writer
 }
 
-// SyslogWrapper is used to cleanup log messages before writing them to a
-// Syslogger. Implements the io.Writer interface.
-type SyslogWrapper struct {
-	l    gsyslog.Syslogger
-	filt *logutils.LevelFilter
+// newSyslog connects to the syslog server of the computer.
+func newSyslog(facility, name string) (*syslogWriter, error) {
+	priority, err := parseFacility(facility)
+	if err != nil {
+		return nil, err
+	}
+	out, err := syslog.New(priority|syslog.LOG_NOTICE, name)
+	if err != nil {
+		return nil, err
+	}
+	return &syslogWriter{out: out}, nil
 }
 
-// Write is used to implement io.Writer.
-func (s *SyslogWrapper) Write(p []byte) (int, error) {
-	// Skip syslog if the log level doesn't apply
-	if !s.filt.Check(p) {
-		return 0, nil
+// parseFacility gives the syslog facility with the name.
+func parseFacility(name string) (syslog.Priority, error) {
+	facilities := map[string]syslog.Priority{
+		"KERN":     syslog.LOG_KERN,
+		"USER":     syslog.LOG_USER,
+		"MAIL":     syslog.LOG_MAIL,
+		"DAEMON":   syslog.LOG_DAEMON,
+		"AUTH":     syslog.LOG_AUTH,
+		"SYSLOG":   syslog.LOG_SYSLOG,
+		"LPR":      syslog.LOG_LPR,
+		"NEWS":     syslog.LOG_NEWS,
+		"UUCP":     syslog.LOG_UUCP,
+		"CRON":     syslog.LOG_CRON,
+		"AUTHPRIV": syslog.LOG_AUTHPRIV,
+		"FTP":      syslog.LOG_FTP,
+		"LOCAL0":   syslog.LOG_LOCAL0,
+		"LOCAL1":   syslog.LOG_LOCAL1,
+		"LOCAL2":   syslog.LOG_LOCAL2,
+		"LOCAL3":   syslog.LOG_LOCAL3,
+		"LOCAL4":   syslog.LOG_LOCAL4,
+		"LOCAL5":   syslog.LOG_LOCAL5,
+		"LOCAL6":   syslog.LOG_LOCAL6,
+		"LOCAL7":   syslog.LOG_LOCAL7,
 	}
-
-	// Extract log level
-	var level string
-	afterLevel := p
-	x := bytes.IndexByte(p, '[')
-	if x >= 0 {
-		y := bytes.IndexByte(p[x:], ']')
-		if y >= 0 {
-			level = string(p[x+1 : x+y])
-			afterLevel = p[x+y+2:]
-		}
-	}
-
-	// Each log level will be handled by a specific syslog priority.
-	priority, ok := syslogPriorityMap[level]
+	priority, ok := facilities[strings.ToUpper(name)]
 	if !ok {
-		priority = gsyslog.LOG_NOTICE
+		return 0, fmt.Errorf("invalid syslog facility: %q", name)
 	}
+	return priority, nil
+}
 
-	// Attempt the write
-	err := s.l.WriteLevel(priority, afterLevel)
-	return len(p), err
+// Write sends one line. It removes the log level from the text, because the
+// priority contains it.
+func (s *syslogWriter) Write(line []byte) (int, error) {
+	level, text := splitLevel(line)
+	var err error
+	switch level {
+	case "TRACE", "DEBUG":
+		err = s.out.Info(text)
+	case "WARN":
+		err = s.out.Warning(text)
+	case "ERR":
+		err = s.out.Err(text)
+	default:
+		err = s.out.Notice(text)
+	}
+	return len(line), err
+}
+
+// splitLevel divides a line such as "[WARN] text" into "WARN" and "text". A
+// line without a level at its start gives an empty level.
+func splitLevel(line []byte) (level, text string) {
+	rest, ok := bytes.CutPrefix(line, []byte("["))
+	if !ok {
+		return "", string(line)
+	}
+	before, after, ok := bytes.Cut(rest, []byte("]"))
+	if !ok {
+		return "", string(line)
+	}
+	return string(before), strings.TrimPrefix(string(after), " ")
 }

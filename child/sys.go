@@ -1,12 +1,11 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-//go:build !windows
-// +build !windows
-
 package child
 
 import (
+	"errors"
+	"os"
 	"os/exec"
 	"syscall"
 )
@@ -18,7 +17,7 @@ func setSysProcAttr(cmd *exec.Cmd, setpgid, setsid bool) {
 	}
 }
 
-func processNotFoundErr(err error) bool {
-	// ESRCH == no such process, ie. already exited
-	return err == syscall.ESRCH
+// isProcessGone reports that the error means "the process does not exist".
+func isProcessGone(err error) bool {
+	return errors.Is(err, syscall.ESRCH) || errors.Is(err, os.ErrProcessDone)
 }

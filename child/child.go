@@ -1,6 +1,7 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package child starts a child process, gives signals to it and stops it.
 package child
 
 import (
@@ -8,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math/rand"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
@@ -19,23 +20,25 @@ import (
 	"github.com/infrashift/miso-template/signals"
 )
 
-var (
-	// ErrMissingCommand is the error returned when no command is specified
-	// to run.
-	ErrMissingCommand = errors.New("missing command")
-
-	// ExitCodeOK is the default OK exit code.
+const (
+	// ExitCodeOK is the exit code of a correct run.
 	ExitCodeOK = 0
 
-	// ExitCodeError is the default error code returned when the child exits with
-	// an error without a more specific code.
+	// ExitCodeError is the exit code when the process gives no code of its own.
 	ExitCodeError = 127
+
+	// reapTimeout is the time that a process has to disappear after SIGKILL.
+	reapTimeout = time.Second
 )
+
+// ErrMissingCommand is the error when there is no command to run.
+var ErrMissingCommand = errors.New("missing command") // semscope: allow(NASA-P10-06) a sentinel error
 
 // Child is a wrapper around a child process which can be used to send signals
 // and manage the processes' lifecycle.
 type Child struct {
-	sync.RWMutex
+	// lock protects process.
+	lock sync.RWMutex
 
 	stdin          io.Reader
 	stdout, stderr io.Writer
@@ -52,17 +55,14 @@ type Child struct {
 
 	splay time.Duration
 
-	// cmd is the actual child process under management.
-	cmd *exec.Cmd
+	// process is the current run of the command. It is nil when there is none.
+	process *process
 
-	// exitCh is the channel where the processes exit will be returned.
+	// exitCh is the channel of the last run. It stays when the run ends.
 	exitCh chan int
 
-	// stopLock is the mutex to lock when stopping. stopCh is the circuit breaker
-	// to force-terminate any waiting splays to kill the process now. stopped is
-	// a boolean that tells us if we have previously been stopped.
+	// stopLock protects stopped. After a stop, the channel gets no exit code.
 	stopLock sync.RWMutex
-	stopCh   chan struct{}
 	stopped  bool
 
 	// whether to set process group id or not (default on)
@@ -73,6 +73,27 @@ type Child struct {
 
 	// a logger that can be used for messages pertinent to this child process
 	logger *log.Logger
+}
+
+// process is one run of the command.
+type process struct {
+	cmd *exec.Cmd
+
+	// done closes when the process ends.
+	done chan struct{}
+
+	// exitCh gets the exit code and then closes.
+	exitCh chan int
+}
+
+// ended reports that the process does not run.
+func (p *process) ended() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // NewInput is input to the NewChild function.
@@ -138,7 +159,7 @@ func New(i *NewInput) (*Child, error) {
 		i = new(NewInput)
 	}
 
-	if len(i.Command) == 0 {
+	if i.Command == "" {
 		return nil, ErrMissingCommand
 	}
 
@@ -158,7 +179,6 @@ func New(i *NewInput) (*Child, error) {
 		killSignal:   i.KillSignal,
 		killTimeout:  i.KillTimeout,
 		splay:        i.Splay,
-		stopCh:       make(chan struct{}, 1),
 		setpgid:      i.Setpgid && !i.Setsid,
 		setsid:       i.Setsid,
 		logger:       i.Logger,
@@ -172,16 +192,16 @@ func New(i *NewInput) (*Child, error) {
 // value. To prevent a potential race condition, this function must be invoked
 // strictly after child.Start().
 func (c *Child) ExitCh() <-chan int {
-	c.RLock()
-	defer c.RUnlock()
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 	return c.exitCh
 }
 
 // Pid returns the pid of the child process. If no child process exists, 0 is
 // returned.
 func (c *Child) Pid() int {
-	c.RLock()
-	defer c.RUnlock()
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 	return c.pid()
 }
 
@@ -198,8 +218,8 @@ func (c *Child) Command() string {
 // execution will be returned as a non-zero value over the exit code channel.
 func (c *Child) Start() error {
 	c.logger.Printf("[INFO] (child) spawning: %s", c.Command())
-	c.Lock()
-	defer c.Unlock()
+	c.lock.Lock()
+	defer c.lock.Unlock()
 	return c.start()
 }
 
@@ -207,17 +227,18 @@ func (c *Child) Start() error {
 // occur.
 func (c *Child) Signal(s os.Signal) error {
 	c.logger.Printf("[INFO] (child) receiving signal %q", s.String())
-	c.RLock()
-	defer c.RUnlock()
-	switch s {
-	case c.reloadSignal:
-		return c.reload()
-	case c.killSignal:
+	if s == c.killSignal && s != c.reloadSignal {
+		c.lock.Lock()
+		defer c.lock.Unlock()
 		c.kill(true)
 		return nil
-	default:
-		return c.signal(s)
 	}
+	c.lock.RLock()
+	defer c.lock.RUnlock()
+	if s == c.reloadSignal {
+		return c.reload()
+	}
+	return c.signal(s)
 }
 
 // Reload sends the reload signal to the child process and does not wait for a
@@ -230,8 +251,8 @@ func (c *Child) Reload() error {
 		// Take a full lock because start is going to replace the process. We also
 		// want to make sure that no other routines attempt to send reload signals
 		// during this transition.
-		c.Lock()
-		defer c.Unlock()
+		c.lock.Lock()
+		defer c.lock.Unlock()
 
 		c.kill(false)
 		return c.start()
@@ -240,8 +261,8 @@ func (c *Child) Reload() error {
 
 	// We only need a read lock here because neither the process nor the exit
 	// channel are changing.
-	c.RLock()
-	defer c.RUnlock()
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 
 	return c.reload()
 }
@@ -256,8 +277,8 @@ func (c *Child) Reload() error {
 // the return of the function call.
 func (c *Child) Kill() {
 	c.logger.Printf("[INFO] (child) killing process")
-	c.Lock()
-	defer c.Unlock()
+	c.lock.Lock()
+	defer c.lock.Unlock()
 	c.kill(false)
 }
 
@@ -279,8 +300,8 @@ func (c *Child) StopImmediately() {
 func (c *Child) internalStop(immediately bool) {
 	c.logger.Printf("[INFO] (child) stopping process")
 
-	c.Lock()
-	defer c.Unlock()
+	c.lock.Lock()
+	defer c.lock.Unlock()
 
 	c.stopLock.Lock()
 	defer c.stopLock.Unlock()
@@ -289,12 +310,13 @@ func (c *Child) internalStop(immediately bool) {
 		return
 	}
 	c.kill(immediately)
-	close(c.stopCh)
 	c.stopped = true
 }
 
+// start starts a new run of the command. With a timeout, it waits until the run
+// ends.
 func (c *Child) start() error {
-	cmd := exec.Command(c.command, c.args...)
+	cmd := exec.Command(c.command, c.args...) //nolint:gosec,noctx // G204: the configuration gives the command. Stop ends it.
 	cmd.Stdin = c.stdin
 	cmd.Stdout = c.stdout
 	cmd.Stderr = c.stderr
@@ -303,182 +325,164 @@ func (c *Child) start() error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	c.cmd = cmd
 
-	// Create a new exitCh so that previously invoked commands (if any) don't
-	// cause us to exit, and start a goroutine to wait for that process to end.
-	exitCh := make(chan int, 1)
-	go func() {
-		var code int
-		err := cmd.Wait()
-		if err == nil {
-			code = ExitCodeOK
-		} else {
-			code = ExitCodeError
-			if exiterr, ok := err.(*exec.ExitError); ok {
-				if status, ok := exiterr.Sys().(syscall.WaitStatus); ok {
-					code = status.ExitStatus()
-				}
-			}
-		}
+	// Each run has its own channels. So the end of an earlier run does not look
+	// like the end of this run.
+	run := &process{cmd: cmd, done: make(chan struct{}), exitCh: make(chan int, 1)}
+	c.process = run
+	c.exitCh = run.exitCh
+	go c.wait(run)
 
-		// If the child is in the process of killing, do not send a response back
-		// down the exit channel.
-		c.stopLock.RLock()
-		defer c.stopLock.RUnlock()
-		if !c.stopped {
-			select {
-			case <-c.stopCh:
-			case exitCh <- code:
-			}
-		}
-
-		close(exitCh)
-	}()
-
-	c.exitCh = exitCh
-
-	// If a timeout was given, start the timer to wait for the child to exit
-	if c.timeout != 0 {
-		select {
-		case code := <-exitCh:
-			if code != 0 {
-				return fmt.Errorf(
-					"command exited with a non-zero exit status:\n"+
-						"\n    %s\n\n"+
-						"Please ensure the command exits with a zero (0) "+
-						"exit status to indicate success",
-					c.Command(),
-				)
-			}
-		case <-time.After(c.timeout):
-			// Force-kill the process
-			c.stopLock.Lock()
-			defer c.stopLock.Unlock()
-			if c.cmd != nil && c.cmd.Process != nil {
-				c.signal(os.Kill)
-			}
-
-			return fmt.Errorf(
-				"command did not exit within time limit (%q):\n    %s",
-				c.timeout, c.Command())
-		}
+	if c.timeout == 0 {
+		return nil
 	}
+	return c.waitTimeout(run)
+}
 
-	return nil
+// wait waits for the end of the run and sends the exit code. After a stop, it
+// sends no code.
+func (c *Child) wait(run *process) {
+	code := exitCode(run.cmd.Wait())
+	close(run.done)
+
+	c.stopLock.RLock()
+	defer c.stopLock.RUnlock()
+	if !c.stopped {
+		run.exitCh <- code // The channel has room for this one code.
+	}
+	close(run.exitCh)
+}
+
+// exitCode gives the exit code of a process. A process that a signal stopped has
+// the code -1.
+func exitCode(err error) int {
+	if err == nil {
+		return ExitCodeOK
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitErr.ExitCode()
+	}
+	return ExitCodeError
+}
+
+// waitTimeout waits for the end of the run. After the timeout, it stops the
+// process. An exit code that is not zero is an error.
+func (c *Child) waitTimeout(run *process) error {
+	timer := time.NewTimer(c.timeout)
+	defer timer.Stop()
+	select {
+	case code := <-run.exitCh:
+		if code == ExitCodeOK {
+			return nil
+		}
+		return fmt.Errorf(
+			"command exited with a non-zero exit status:\n"+
+				"\n    %s\n\n"+
+				"Please ensure the command exits with a zero (0) "+
+				"exit status to indicate success",
+			c.Command())
+	case <-timer.C:
+		c.forceKill()
+		return fmt.Errorf("command did not exit within time limit (%q):\n    %s", c.timeout, c.Command())
+	}
 }
 
 func (c *Child) pid() int {
 	if !c.running() {
 		return 0
 	}
-	return c.cmd.Process.Pid
+	return c.process.cmd.Process.Pid
 }
 
+// signal sends the signal to the process, or to its process group. It does
+// nothing when the process does not run.
 func (c *Child) signal(s os.Signal) error {
 	if !c.running() {
 		return nil
 	}
-
 	sig, ok := s.(syscall.Signal)
 	switch {
 	case !ok:
 		return fmt.Errorf("bad signal: %s", s)
 	case sig == signals.SIGNULL:
-		// skip on SIGNULL (ie. no signal)
 		return nil
-	}
-
-	pid := c.cmd.Process.Pid
-	if c.setpgid {
-		// kill takes negative pid to indicate that you want to use gpid
-		pid = -(pid)
-	}
-	// cross platform way to signal process/process group
-	if p, err := os.FindProcess(pid); err != nil {
-		return err
-	} else {
-		return p.Signal(sig)
+	case c.setpgid:
+		// A negative number selects the process group.
+		return syscall.Kill(-c.process.cmd.Process.Pid, sig)
+	default:
+		return c.process.cmd.Process.Signal(sig)
 	}
 }
 
 func (c *Child) reload() error {
-	select {
-	case <-c.stopCh:
-	case <-c.randomSplay():
-	}
-
+	c.waitSplay()
 	return c.signal(c.reloadSignal)
 }
 
-// kill sends the signal to kill the process using the configured signal
-// if set, else the default system signal
+// kill sends the kill signal and waits for the end of the process. It sends
+// SIGKILL when there is no kill signal or when the process does not stop.
 func (c *Child) kill(immediately bool) {
 	if !c.running() {
 		c.logger.Printf("[DEBUG] (child) Kill() called but process dead; not waiting for splay.")
 		return
-	} else if immediately {
+	}
+	if immediately {
 		c.logger.Printf("[DEBUG] (child) Kill() called but performing immediate shutdown; not waiting for splay.")
 	} else {
-		select {
-		case <-c.stopCh:
-		case <-c.randomSplay():
-		}
+		c.waitSplay()
 	}
+	if !c.requestEnd() {
+		c.forceKill()
+	}
+	c.process = nil
+}
 
-	var exited bool
-	defer func() {
-		if !exited {
-			c.signal(os.Kill)
-		}
-		c.cmd = nil
-	}()
-
+// requestEnd sends the kill signal. It reports that the process ended in time.
+func (c *Child) requestEnd() bool {
 	if c.killSignal == nil {
-		return
+		return false
 	}
-
 	if err := c.signal(c.killSignal); err != nil {
 		c.logger.Printf("[ERR] (child) Kill failed: %s", err)
-		if processNotFoundErr(err) {
-			exited = true // checked in defer
-		}
+		return isProcessGone(err)
+	}
+	return c.waitEnd(c.killTimeout)
+}
+
+// forceKill sends SIGKILL and waits a short time for the end of the process.
+func (c *Child) forceKill() {
+	if err := c.signal(syscall.SIGKILL); err != nil && !isProcessGone(err) {
+		c.logger.Printf("[ERR] (child) SIGKILL failed: %s", err)
 		return
 	}
+	if !c.waitEnd(reapTimeout) {
+		c.logger.Printf("[WARN] (child) the process or its output did not end after SIGKILL")
+	}
+}
 
-	killCh := make(chan struct{}, 1)
-	go func() {
-		defer close(killCh)
-		c.cmd.Process.Wait()
-	}()
-
+// waitEnd waits for the end of the process, and reports it.
+func (c *Child) waitEnd(limit time.Duration) bool {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
 	select {
-	case <-c.stopCh:
-	case <-killCh:
-		exited = true
-	case <-time.After(c.killTimeout):
+	case <-c.process.done:
+		return true
+	case <-timer.C:
+		return c.process.ended()
 	}
 }
 
 func (c *Child) running() bool {
-	select {
-	case <-c.exitCh:
-		return false
-	default:
-	}
-	return c.cmd != nil && c.cmd.Process != nil
+	return c.process != nil && !c.process.ended()
 }
 
-func (c *Child) randomSplay() <-chan time.Time {
-	if c.splay == 0 {
-		return time.After(0)
+// waitSplay waits for a random time up to the splay. So many instances do not
+// do the same work at the same time.
+func (c *Child) waitSplay() {
+	if c.splay <= 0 {
+		return
 	}
-
-	ns := c.splay.Nanoseconds()
-	offset := rand.Int63n(ns)
-	t := time.Duration(offset)
-
-	c.logger.Printf("[DEBUG] (child) waiting %.2fs for random splay", t.Seconds())
-
-	return time.After(t)
+	wait := rand.N(c.splay) //nolint:gosec // G404: this number has no effect on security.
+	c.logger.Printf("[DEBUG] (child) waiting %.2fs for random splay", wait.Seconds())
+	time.Sleep(wait)
 }

@@ -1,0 +1,9 @@
+# Paths with clean Go code. The gates lint-go and lint-code scan each path in
+# full, so a finding on an old line also fails. The gate lint-docs examines only
+# the comments that changed. When the comments of a path are also clean, move the
+# path to .lint-clean.
+version
+signals
+child
+logging
+renderer
