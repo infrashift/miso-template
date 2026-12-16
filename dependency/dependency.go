@@ -39,7 +39,7 @@ const (
 	TypeLocal
 )
 
-// Dependency is an interface for a dependency that Consul Template is capable
+// Dependency is an interface for a dependency that Miso Template is capable
 // of watching.
 type Dependency interface {
 	Fetch(*ClientSet, *QueryOptions) (interface{}, *ResponseMetadata, error)

@@ -19,7 +19,7 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | `writeToFile` can write each file that the process can write. `sandbox_path` applies only to `file`. | `template/funcs.go` | 2 | open, phase 4 |
 | `plugin` can start each program. A configuration must block it by name. | `template/funcs.go` | 2 | open, phase 4 |
 | With deduplication, the values of Nomad variables go to the Consul KV store. | `dependency/nomad_var_get.go`, `manager/dedup.go` | 2 | closed in phase 3: the Nomad functions are gone |
-| Each command that the program starts gets the Consul token in its environment. | `manager/runner.go` | 3 | open, phase 4 |
+| Each command that the program starts gets the OpenMiso token in its environment. The settings `pristine` and `denylist` do not prevent this. | `manager/runner.go` | 3 | open, phase 4 |
 | The owner of a rendered file changes after the file is in place. For a short time, the file has the wrong owner. | `renderer/renderer.go` | 4 | open, phase 4 |
 | The file query opens its path again after the sandbox check. A symbolic link can replace the file between the two steps. | `dependency/file.go` | 4 | open, phase 4 |
 | The PID file has the mode 0666 before the umask applies. | `manager/runner.go` | 5 | open, phase 4 |
@@ -28,6 +28,7 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | After a reload, the program ignores the new `default_lease_duration` and `lease_renewal_threshold`. | `dependency/openbao_common.go` | 3 | closed in phase 3: each client set has its settings |
 | The renewal time of a certificate has no random part, because an integer division gives 0. All clients renew at the same time. | `dependency/openbao_pki.go` | 4 | closed in phase 3 |
 | The debug log contains the Kubernetes service account token. | `config/openbao.go` | 2 | closed in phase 3 |
+| `writeToFile` and `plugin` run in each render, also before the program has the data, and also with `-parse-only`. So `writeToFile` first writes an empty file, and `append` adds an empty line or the same text again. A test on 2026-12-16 showed this. | `template/funcs.go`, `manager/runner.go` | 2 | open, phase 4 |
 | The program does not stop after `SIGTERM`, and systemd sends this signal by default. Only `SIGINT` stops it. | `cli.go` | 3 | open, phase 4 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |

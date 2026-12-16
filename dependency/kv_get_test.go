@@ -5,9 +5,10 @@ package dependency
 
 import (
 	"fmt"
-	"github.com/hashicorp/consul-template/test"
 	"testing"
 	"time"
+
+	"github.com/infrashift/miso-template/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -197,7 +198,6 @@ func TestNewKVGetQuery(t *testing.T) {
 }
 
 func TestKVGetQuery_Fetch(t *testing.T) {
-
 	for _, tenancy := range tenancyHelper.TestTenancies() {
 		key := "test-kv-get/key"
 		key += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)

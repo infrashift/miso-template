@@ -30,5 +30,5 @@ description: "zmake with Make parity runs the same gates as OpenMiso, and one CI
 
 ## Consequences
 
-- The inherited `docs/` directory is not in STE. Phase 3 changes these documents.
-- The `Dockerfile` and `.release/docker-entrypoint.sh` stay, but no target builds the image. Phase 3 must decide if they go.
+- `README.md`, `docs/` and `examples/` are in STE. They are in `.lint-clean`, so each finding in them fails the gate.
+- Phase 3 removed the `Dockerfile` and `.release/docker-entrypoint.sh`. The HashiCorp pipeline built the image, and that pipeline is gone. OpenMiso also makes no container images.

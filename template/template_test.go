@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	dep "github.com/hashicorp/consul-template/dependency"
+	dep "github.com/infrashift/miso-template/dependency"
 	"github.com/infrashift/openmiso/api"
 	"github.com/stretchr/testify/require"
 )

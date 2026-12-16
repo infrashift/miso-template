@@ -31,6 +31,14 @@ CalVer number.
 
 ### Changed
 
+- The name is Miso Template, and the command is `miso-template`. The version
+  numbers start at 0.1.0. The Go module path is
+  `github.com/infrashift/miso-template`.
+- The default log file, the syslog name and the default deduplication prefix
+  contain `miso-template`. The default prefix is `miso-template/dedup/`.
+- The variables `MISO_TEMPLATE_LOG` and `MISO_TEMPLATE_LOG_LEVEL` replace
+  `CONSUL_TEMPLATE_LOG` and `CONSUL_TEMPLATE_LOG_LEVEL`. `CT_LOG` has no
+  change.
 - OpenMiso replaces Consul. Change the `consul` block to `miso`, the options
   `-consul-*` to `-miso-*`, and the variables `CONSUL_*` to `MISO_*`. For
   `CONSUL_TOKEN`, use `MISO_HTTP_TOKEN`. For `CONSUL_TOKEN_FILE`, use
@@ -49,6 +57,11 @@ CalVer number.
 
 ### Fixed
 
+- `-h` shows the options `-log-file`, `-log-rotate-*` and
+  `-openbao-client-user-agent`.
+- The documents are new. They correct some errors of the old documents, for
+  example the result of `maximum`. Two example scripts that deleted files with
+  `git clean` are gone.
 - After a reload, the program uses the new `default_lease_duration` and
   `lease_renewal_threshold`.
 - The renewal time of a certificate has a random part. Many clients then do not
@@ -75,6 +88,7 @@ CalVer number.
   `nomadVarExists`, `nomadVarList` and `nomadVarListSafe`, and the `nomad`
   configuration block. A template or a configuration that uses them gives an
   error.
-- The HashiCorp release pipeline and the HashiCorp GitHub workflows.
+- The HashiCorp release pipeline, the HashiCorp GitHub workflows and the
+  `Dockerfile`. The project does not make container images.
 
 [Unreleased]: https://github.com/infrashift/miso-template/commits/miso-template

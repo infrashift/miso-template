@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/consul-template/config"
-	"github.com/hashicorp/consul-template/signals"
-	"github.com/hashicorp/consul-template/test"
 	gatedio "github.com/hashicorp/go-gatedio"
+	"github.com/infrashift/miso-template/config"
+	"github.com/infrashift/miso-template/signals"
+	"github.com/infrashift/miso-template/test"
 )
 
 func TestCLI_ParseFlags(t *testing.T) {
@@ -969,7 +969,7 @@ func TestCLI_Run(t *testing.T) {
 			out := gatedio.NewByteBuffer()
 			cli := NewCLI(out, out)
 
-			tc.args = append([]string{"consul-template"}, tc.args...)
+			tc.args = append([]string{"miso-template"}, tc.args...)
 			exit := cli.Run(tc.args)
 			tc.f(t, exit, out.String())
 		})
@@ -999,7 +999,7 @@ func TestCLI_Run(t *testing.T) {
 		ch := make(chan int, 1)
 		go func() {
 			ch <- cli.Run([]string{
-				"consul-template",
+				"miso-template",
 				"-once",
 				"-wait", "30s", // should not wait
 				"-miso-addr", testMiso.HTTPAddr,
@@ -1043,7 +1043,7 @@ func TestCLI_Run(t *testing.T) {
 		ch := make(chan int, 1)
 		go func() {
 			ch <- cli.Run([]string{
-				"consul-template",
+				"miso-template",
 				"-dry",
 				"-miso-addr", testMiso.HTTPAddr,
 				"-template", f.Name(),

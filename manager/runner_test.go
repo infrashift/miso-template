@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/consul-template/child"
-	"github.com/hashicorp/consul-template/config"
-	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/consul-template/template"
+	"github.com/infrashift/miso-template/child"
+	"github.com/infrashift/miso-template/config"
+	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/template"
 )
 
 func TestRunner_initTemplates(t *testing.T) {

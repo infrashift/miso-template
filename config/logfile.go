@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hashicorp/consul-template/version"
+	"github.com/infrashift/miso-template/version"
 )
 
 var (

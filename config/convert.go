@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/hashicorp/consul-template/signals"
+	"github.com/infrashift/miso-template/signals"
 )
 
 // Bool returns a pointer to the given bool.

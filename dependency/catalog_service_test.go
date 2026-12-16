@@ -5,8 +5,9 @@ package dependency
 
 import (
 	"fmt"
-	"github.com/hashicorp/consul-template/test"
 	"testing"
+
+	"github.com/infrashift/miso-template/test"
 
 	"github.com/stretchr/testify/assert"
 )

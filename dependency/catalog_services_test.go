@@ -5,8 +5,9 @@ package dependency
 
 import (
 	"fmt"
-	"github.com/hashicorp/consul-template/test"
 	"testing"
+
+	"github.com/infrashift/miso-template/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -202,7 +203,6 @@ func TestCatalogServicesQuery_Fetch(t *testing.T) {
 	for i, test := range cases {
 		tc := test.(testCase)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-
 			d, err := NewCatalogServicesQuery(tc.i)
 			if err != nil {
 				t.Fatal(err)

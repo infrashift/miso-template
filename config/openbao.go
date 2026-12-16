@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hashicorp/consul-template/dependency"
+	"github.com/infrashift/miso-template/dependency"
 	"github.com/openbao/openbao/api/v2"
 )
 

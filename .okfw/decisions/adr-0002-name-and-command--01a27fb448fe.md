@@ -23,9 +23,10 @@ description: "The project is OpenMiso Template, and the command is miso-template
 
 - The full name is OpenMiso Template. The short name is Miso Template. The command is `miso-template`.
 - The Go module path is `github.com/infrashift/miso-template`.
-- Phase 3 does the change. Until then, the program and the main module keep their old names.
+- Phase 3 did the change.
 
 ## Consequences
 
-- The default log file, the syslog name and the deduplication path change with the name.
+- The default log file, the syslog name and the deduplication path changed with the name.
+- The variables `MISO_TEMPLATE_LOG` and `MISO_TEMPLATE_LOG_LEVEL` set the log level. `CT_LOG` and `CT_LOCAL_CONFIG` keep their names, because they have no HashiCorp name.
 - OpenRonin must change its imports in phase 6.

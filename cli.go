@@ -15,12 +15,12 @@ import (
 	"time"
 
 	"github.com/coreos/go-systemd/v22/daemon"
-	"github.com/hashicorp/consul-template/config"
-	"github.com/hashicorp/consul-template/logging"
-	"github.com/hashicorp/consul-template/manager"
-	"github.com/hashicorp/consul-template/service_os"
-	"github.com/hashicorp/consul-template/signals"
-	"github.com/hashicorp/consul-template/version"
+	"github.com/infrashift/miso-template/config"
+	"github.com/infrashift/miso-template/logging"
+	"github.com/infrashift/miso-template/manager"
+	"github.com/infrashift/miso-template/service_os"
+	"github.com/infrashift/miso-template/signals"
+	"github.com/infrashift/miso-template/version"
 )
 
 // Exit codes are int values that represent an exit code for a particular error.
@@ -801,7 +801,7 @@ Options:
 
   -dedup
       Enable de-duplication mode - reduces load on Miso when many instances of
-      Consul Template are rendering a common template
+      Miso Template are rendering a common template
 
   -default-left-delimiter
       The default left delimiter for templating
@@ -856,6 +856,19 @@ Options:
   -log-level=<level>
       Set the logging level - values are "debug", "info", "warn", and "err"
 
+  -log-file=<path>
+      Write the log to this file. The program adds the time to the name
+
+  -log-rotate-bytes=<int>
+      The maximum size of a log file. Default is 0, which means no limit
+
+  -log-rotate-duration=<duration>
+      The maximum time that the program writes to one log file. Default is 24h
+
+  -log-rotate-max-files=<int>
+      The number of old log files to keep. Default is 0, which means all of
+      them. With -1, the program keeps no old files
+
   -max-stale=<duration>
       Set the maximum staleness and allow stale queries to Miso which will
       distribute work among all servers instead of just the leader
@@ -893,7 +906,7 @@ Options:
       Adds a new template to watch on disk in the format 'in:out(:command)'
 
   -template-error-fatal=<bool>
-      Control whether template errors cause consul-template to immediately exit.
+      Control whether template errors cause miso-template to immediately exit.
       This overrides the per-template setting.
 
   -openbao-addr=<address>
@@ -966,9 +979,12 @@ Options:
       Unwrap the provided OpenBao API token (see OpenBao documentation for more
       information on this feature)
 
+  -openbao-client-user-agent=<string>
+      Sets the User-Agent header of the requests to OpenBao
+
   -openbao-default-lease-duration=<duration>
-	  configures the default lease duration when not explicitly
-	  set by openbao
+      The time after which the program reads a secret again, if the secret has
+      no lease
 
   -wait=<duration>
       Sets the 'min(:max)' amount of time to wait before writing a template (and

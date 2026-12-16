@@ -16,12 +16,12 @@ import (
 
 	"github.com/pkg/errors"
 
-	"github.com/hashicorp/consul-template/child"
-	"github.com/hashicorp/consul-template/config"
-	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/consul-template/renderer"
-	"github.com/hashicorp/consul-template/template"
-	"github.com/hashicorp/consul-template/watch"
+	"github.com/infrashift/miso-template/child"
+	"github.com/infrashift/miso-template/config"
+	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/renderer"
+	"github.com/infrashift/miso-template/template"
+	"github.com/infrashift/miso-template/watch"
 
 	"github.com/hashicorp/go-multierror"
 )
@@ -122,14 +122,12 @@ type Runner struct {
 	// stopped is a boolean of whether the runner is stopped
 	stopped bool
 
-	// rendererFn is called whenever the template needs to be written, and will
-	// default to renderer.Render. This is intended for use when embedding
-	// Consul Template in another application
+	// rendererFn writes a template. The default is renderer.Render. Only a
+	// program that contains this package sets it.
 	rendererFn renderer.Renderer
 
-	// readerFn is called whenever the template source is read, and will default
-	// to os.ReadFile. This is intended for use when embedding Consul Template
-	// in another application.
+	// readerFn reads the source of a template. The default is os.ReadFile. Only a
+	// program that contains this package sets it.
 	readerFn config.Reader
 
 	// finalConfigCopy provides access to a static copy of the finalized
@@ -1119,8 +1117,8 @@ func (r *Runner) templateConfigFor(tmpl *template.Template) *config.TemplateConf
 // TemplateConfigMapping returns a mapping between the template ID and the set
 // of TemplateConfig represented by the template ID
 func (r *Runner) TemplateConfigMapping() map[string][]*config.TemplateConfig {
-	// this method is primarily used to support embedding consul-template
-	// in other applications (for example, OpenRonin)
+	// A program that contains this package calls this method, for example
+	// OpenRonin.
 	m := make(map[string][]*config.TemplateConfig)
 
 	for _, tmpl := range r.templates {
@@ -1164,7 +1162,7 @@ func (r *Runner) allTemplatesRendered() bool {
 }
 
 // childEnv creates a map of environment variables for child processes to have
-// access to configurations in Consul Template's configuration.
+// access to configurations in Miso Template's configuration.
 func (r *Runner) childEnv() []string {
 	m := make(map[string]string)
 

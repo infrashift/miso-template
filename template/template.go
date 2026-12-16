@@ -17,8 +17,8 @@ import (
 	"github.com/ryanuber/go-glob"
 	"golang.org/x/exp/maps"
 
-	"github.com/hashicorp/consul-template/config"
-	dep "github.com/hashicorp/consul-template/dependency"
+	"github.com/infrashift/miso-template/config"
+	dep "github.com/infrashift/miso-template/dependency"
 )
 
 var (
@@ -141,7 +141,7 @@ type NewTemplateInput struct {
 	ReaderFunc config.Reader
 }
 
-// NewTemplate creates and parses a new Consul Template template at the given
+// NewTemplate creates and parses a new Miso Template template at the given
 // path. If the template does not exist, an error is returned. During
 // initialization, the template is read and is parsed for dependencies. Any
 // errors that occur are returned.
@@ -231,9 +231,8 @@ type ExecuteInput struct {
 	// environment when using the `env` function.
 	Env []string
 
-	// Config is a copy of the Runner's consul-template configuration. It is
-	// provided to allow for functions that might need to adapt based on certain
-	// configuration values
+	// Config is a copy of the configuration of the Runner. Some functions read
+	// values from it.
 	Config *config.Config
 }
 

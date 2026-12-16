@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	dep "github.com/hashicorp/consul-template/dependency"
+	dep "github.com/infrashift/miso-template/dependency"
 )
 
 var errLookup = fmt.Errorf("lookup error")
@@ -213,15 +213,8 @@ func (v *View) fetch(doneCh, successCh chan<- struct{}, errCh chan<- error) {
 	}
 
 	firstLoop := true // to disable rate limiting on first pass
-	for {
-		// If the view was stopped, short-circuit this loop. This prevents a bug
-		// where a view can get "lost" in the event Consul Template is reloaded.
-		select {
-		case <-v.stopCh:
-			return
-		default:
-		}
-
+	// A reload of Miso Template stops the view, and then this loop must stop.
+	for v.active() {
 		start := time.Now() // for rateLimiter below
 
 		data, rm, err := v.dependency.Fetch(v.clients, &dep.QueryOptions{

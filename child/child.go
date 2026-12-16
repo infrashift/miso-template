@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hashicorp/consul-template/signals"
+	"github.com/infrashift/miso-template/signals"
 )
 
 var (
@@ -270,8 +270,8 @@ func (c *Child) Stop() {
 }
 
 // StopImmediately behaves almost identical to Stop except it does not wait
-// for any random splay if configured. This is used for performing a fast
-// shutdown of consul-template and its children when a kill signal is received.
+// for any random splay if configured. The program calls it to stop quickly after
+// a kill signal. It also stops the child processes.
 func (c *Child) StopImmediately() {
 	c.internalStop(true)
 }

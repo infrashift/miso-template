@@ -15,10 +15,10 @@ import (
 
 	"github.com/mitchellh/hashstructure"
 
-	"github.com/hashicorp/consul-template/config"
-	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/consul-template/template"
-	"github.com/hashicorp/consul-template/version"
+	"github.com/infrashift/miso-template/config"
+	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/template"
+	"github.com/infrashift/miso-template/version"
 	misoapi "github.com/infrashift/openmiso/api"
 )
 
@@ -44,7 +44,7 @@ const (
 
 // templateData is GOB encoded share the dependency values
 type templateData struct {
-	// Version is the version of Consul Template which created this template data.
+	// Version is the version of Miso Template which created this template data.
 	// This is important because users may be running multiple versions of CT
 	// with the same templates. This provides a nicer upgrade path.
 	Version string
@@ -57,10 +57,9 @@ func templateNoData() []byte {
 	return []byte(templateNoDataStr)
 }
 
-// DedupManager is used to de-duplicate which instance of Consul-Template
-// is handling each template. For each template, a lock path is determined
-// using the MD5 of the template. This path is used to elect a "leader"
-// instance.
+// DedupManager selects the instance of Miso Template that does the work for
+// each template. The MD5 sum of the template gives a lock path. The instance
+// that holds the lock is the leader.
 //
 // The leader gets the data of the template and renders the template. It also
 // writes the data to the OpenMiso KV store, below the lock path.
@@ -157,7 +156,7 @@ START:
 	sessionCh := make(chan struct{})
 	ttl := fmt.Sprintf("%.6fs", float64(*d.config.TTL)/float64(time.Second))
 	se := &misoapi.SessionEntry{
-		Name:      "Consul-Template de-duplication",
+		Name:      "Miso Template de-duplication",
 		Behavior:  "delete",
 		TTL:       ttl,
 		LockDelay: 1 * time.Millisecond,

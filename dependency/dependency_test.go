@@ -21,7 +21,7 @@ import (
 	"github.com/infrashift/openmiso/sdk/testutil"
 	vapi "github.com/openbao/openbao/api/v2"
 
-	"github.com/hashicorp/consul-template/test"
+	"github.com/infrashift/miso-template/test"
 )
 
 const (

@@ -11,13 +11,13 @@ import (
 	"path"
 	"text/template"
 
-	"github.com/hashicorp/consul-template/config"
-	"github.com/hashicorp/consul-template/manager"
+	"github.com/infrashift/miso-template/config"
+	"github.com/infrashift/miso-template/manager"
 )
 
-// ExampleCustomFuncMap demonstrates a minimum [consul-template/manager]
-// configuration and supply custom templates to consul-template's internal
-// [text/template] based renderer.
+// ExampleCustomFuncMap demonstrates a minimum [miso-template/manager]
+// configuration. It gives custom functions to the renderer of Miso Template,
+// which uses [text/template].
 //
 // It is not comprehensive and does not demonstrate the dependencies, polling,
 // and rerendering features available in the manager
@@ -43,11 +43,11 @@ func Example_customFuncMap() {
 	tc1.Destination = &outPath            // Set the output destination
 	tc1.Finalize()                        // Finalize the template config
 
-	// Create the (consul-template) Config
+	// Create the (miso-template) Config
 	cfg := config.DefaultConfig()                // Start with default configuration
 	cfg.Once = true                              // Perform a one-shot render
 	cfg.Templates = &config.TemplateConfigs{tc1} // Add the template created earlier
-	cfg.Finalize()                               // Finalize the consul-template configuration
+	cfg.Finalize()                               // Finalize the miso-template configuration
 
 	// Instantiate a runner with the config and with `dry` == false
 	runner, err := manager.NewRunner(cfg, false)

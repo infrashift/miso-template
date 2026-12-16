@@ -86,7 +86,8 @@ func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (int
 	return respWithMetadata(resp)
 }
 
-// CanShare returns if this dependency is shareable when consul-template is running in de-duplication mode.
+// CanShare reports that instances of Miso Template can share this dependency in
+// the deduplication mode.
 func (c *ListPartitionsQuery) CanShare() bool {
 	return true
 }

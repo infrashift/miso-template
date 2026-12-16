@@ -50,7 +50,7 @@ type TemplateConfig struct {
 	// must be specified, but not both.
 	Contents *string `mapstructure:"contents"`
 
-	// CreateDestDirs tells Consul Template to create the parent directories of
+	// CreateDestDirs tells Miso Template to create the parent directories of
 	// the destination path if they do not exist. The default value is true.
 	CreateDestDirs *bool `mapstructure:"create_dest_dirs"`
 

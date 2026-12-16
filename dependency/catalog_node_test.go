@@ -5,8 +5,9 @@ package dependency
 
 import (
 	"fmt"
-	"github.com/hashicorp/consul-template/test"
 	"testing"
+
+	"github.com/infrashift/miso-template/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -194,7 +195,6 @@ func TestCatalogNodeQuery_Fetch(t *testing.T) {
 							Port:    21999,
 						},
 						{
-
 							ID:      fmt.Sprintf("service-meta-%s-%s", tenancy.Partition, tenancy.Namespace),
 							Service: fmt.Sprintf("service-meta-%s-%s", tenancy.Partition, tenancy.Namespace),
 							Tags:    ServiceTags([]string{"tag1"}),

@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	dep "github.com/hashicorp/consul-template/dependency"
+	dep "github.com/infrashift/miso-template/dependency"
 )
 
 func TestNewBrain(t *testing.T) {

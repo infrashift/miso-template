@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	dep "github.com/hashicorp/consul-template/dependency"
+	dep "github.com/infrashift/miso-template/dependency"
 	"github.com/pkg/errors"
 )
 
@@ -126,7 +126,7 @@ func (w *Watcher) ErrCh() <-chan error {
 }
 
 // ServerErrCh returns a read-only channel of errors returned by the server
-// as a response to each consul-template instance
+// as a response to each miso-template instance
 func (w *Watcher) ServerErrCh() <-chan error {
 	if w == nil {
 		return nil

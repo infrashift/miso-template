@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/consul-template/signals"
+	"github.com/infrashift/miso-template/signals"
 	"github.com/openbao/openbao/api/v2"
 )
 
@@ -2431,7 +2431,7 @@ func TestDefaultConfig(t *testing.T) {
 			false,
 		},
 		{
-			"CONSUL_TEMPLATE_LOG_LEVEL",
+			"MISO_TEMPLATE_LOG_LEVEL",
 			"DEBUG",
 			&Config{
 				LogLevel: String("DEBUG"),

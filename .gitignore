@@ -2,7 +2,7 @@
 /bin
 /pkg
 /vendor
-consul-template
+/miso-template
 
 ### Build artifacts that can make git status dirty
 dist/LICENSE

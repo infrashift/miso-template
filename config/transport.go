@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hashicorp/consul-template/dependency"
+	"github.com/infrashift/miso-template/dependency"
 )
 
 const (

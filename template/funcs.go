@@ -35,7 +35,7 @@ import (
 	"golang.org/x/text/language"
 	"gopkg.in/yaml.v2"
 
-	dep "github.com/hashicorp/consul-template/dependency"
+	dep "github.com/infrashift/miso-template/dependency"
 )
 
 // now is function that represents the current time in UTC. This is here

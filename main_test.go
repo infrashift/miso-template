@@ -10,8 +10,8 @@ import (
 	"os"
 	"testing"
 
-	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/consul-template/test"
+	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/test"
 	"github.com/infrashift/openmiso/sdk/testutil"
 )
 

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hashicorp/consul-template/test"
 	"github.com/hashicorp/go-rootcerts"
+	"github.com/infrashift/miso-template/test"
 	"github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

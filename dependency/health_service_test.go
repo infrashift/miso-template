@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/hashicorp/consul-template/test"
+	"github.com/infrashift/miso-template/test"
 
 	"github.com/infrashift/openmiso/api"
 	"github.com/stretchr/testify/assert"

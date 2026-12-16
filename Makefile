@@ -19,10 +19,9 @@ GOTESTSUM ?= $(TOOLS)/bin/gotestsum
 export PATH := $(TOOLS)/go/bin:$(TOOLS)/bin:$(PATH)
 export GOTOOLCHAIN := local
 
-# BINARY is the name of the program. Phase 3 changes it to miso-template
-# (ADR-0002).
-BINARY := consul-template
-GO_MODULE := github.com/hashicorp/consul-template
+# BINARY is the name of the program (ADR-0002).
+BINARY := miso-template
+GO_MODULE := github.com/infrashift/miso-template
 GIT_COMMIT := $(shell git rev-parse HEAD)
 GIT_DIRTY := $(if $(shell git status --porcelain),+CHANGES)
 # CALVER is the CalVer number of a release (YYYYMM.N). The default is the

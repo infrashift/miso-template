@@ -1,4 +1,4 @@
-module github.com/hashicorp/consul-template
+module github.com/infrashift/miso-template
 
 go 1.27
 

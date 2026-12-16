@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/consul-template/template"
+	"github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/template"
 )
 
 func TestDedup_StartStop(t *testing.T) {

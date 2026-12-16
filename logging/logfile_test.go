@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/consul-template/config"
 	"github.com/hashicorp/logutils"
+	"github.com/infrashift/miso-template/config"
 	"github.com/stretchr/testify/require"
 )
 

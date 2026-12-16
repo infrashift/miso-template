@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hashicorp/consul-template/renderer"
-	"github.com/hashicorp/consul-template/signals"
 	"github.com/hashicorp/hcl"
+	"github.com/infrashift/miso-template/renderer"
+	"github.com/infrashift/miso-template/signals"
 	homedir "github.com/mitchellh/go-homedir"
 	"github.com/mitchellh/mapstructure"
 
@@ -44,7 +44,7 @@ const (
 // homePath is the location to the user's home directory.
 var homePath, _ = homedir.Dir()
 
-// Config is used to configure Consul Template
+// Config is the configuration of Miso Template.
 type Config struct {
 	// Miso is the configuration of the connection to OpenMiso.
 	Miso *MisoConfig `mapstructure:"miso"`
@@ -67,9 +67,9 @@ type Config struct {
 	// FileLog is the configuration for file logging.
 	FileLog *LogFileConfig `mapstructure:"log_file"`
 
-	// MaxStale is the maximum amount of time for staleness from OpenMiso as given
-	// by LastContact. If supplied, Consul Template will query all servers instead
-	// of just the leader.
+	// MaxStale is the maximum age of data from an OpenMiso server that is not the
+	// leader. The server gives the age in LastContact. When MaxStale is not zero,
+	// Miso Template can ask each server, not only the leader.
 	MaxStale *time.Duration `mapstructure:"max_stale"`
 
 	// PidFile is the path on disk where a PID file should be written containing
@@ -110,9 +110,8 @@ type Config struct {
 	// fails to return a value.
 	ErrOnFailedLookup bool `mapstructure:"err_on_failed_lookup"`
 
-	// RendererFunc is called whenever the template needs to be written, and
-	// will default to renderer.Render. This is intended for use when embedding
-	// Consul Template in another application
+	// RendererFunc writes a template. The default is renderer.Render. Only a
+	// program that contains this package sets it.
 	RendererFunc renderer.Renderer `mapstructure:"-" json:"-"`
 
 	// ReaderFunc reads the source of a template. The default is os.ReadFile. Only
@@ -120,10 +119,9 @@ type Config struct {
 	ReaderFunc Reader `mapstructure:"-" json:"-"`
 }
 
-// Reader is an interface that is implemented by os.OpenFile. The
-// Config.ReaderFunc requires this interface so that applications that embed
-// Consul Template can have an alternative implementation of os.OpenFile
-// (ex. virtual file, sandboxed reads)
+// Reader reads a file, as os.ReadFile does. A program that contains Miso
+// Template can give a different function in Config.ReaderFunc, for example to
+// read a virtual file.
 type Reader func(src string) ([]byte, error)
 
 // Copy returns a deep copy of the current configuration. This is useful because
@@ -586,8 +584,8 @@ func (c *Config) Finalize() {
 	if c.LogLevel == nil {
 		c.LogLevel = stringFromEnv([]string{
 			"CT_LOG",
-			"CONSUL_TEMPLATE_LOG",
-			"CONSUL_TEMPLATE_LOG_LEVEL",
+			"MISO_TEMPLATE_LOG",
+			"MISO_TEMPLATE_LOG_LEVEL",
 		}, DefaultLogLevel)
 	}
 
