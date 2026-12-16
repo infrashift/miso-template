@@ -5,6 +5,7 @@ package renderer
 
 import (
 	"bytes"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"log"
@@ -101,12 +102,8 @@ func Render(i *RenderInput) (*RenderResult, error) {
 	if i.Dry {
 		fmt.Fprintf(i.DryStream, "> %s\n%s", i.Path, i.Contents)
 	} else {
-		if err := AtomicWrite(i.Path, i.CreateDestDirs, i.Contents, i.Perms, i.Backup); err != nil {
+		if err := atomicWrite(i, uid, gid); err != nil {
 			return nil, errors.Wrap(err, "failed writing file")
-		}
-
-		if err = setFileOwnership(i.Path, uid, gid); err != nil {
-			return nil, errors.Wrap(err, "failed setting file ownership")
 		}
 	}
 
@@ -135,83 +132,119 @@ func Render(i *RenderInput) (*RenderResult, error) {
 // Windows and it is impossible to rename atomically on Windows. For more on
 // this see: https://github.com/golang/go/issues/22397#issuecomment-498856679
 func AtomicWrite(path string, createDestDirs bool, contents []byte, perms os.FileMode, backup bool) error {
-	if path == "" {
+	return atomicWrite(&RenderInput{
+		Path:           path,
+		CreateDestDirs: createDestDirs,
+		Contents:       contents,
+		Perms:          perms,
+		Backup:         backup,
+	}, -1, -1)
+}
+
+// atomicWrite is AtomicWrite with an owner. The number -1 does not change the
+// user or the group. The file gets its owner and its mode first, and then its
+// final name. So a different user cannot read it for a short time.
+func atomicWrite(i *RenderInput, uid, gid int) error {
+	if i.Path == "" {
 		return ErrMissingDest
 	}
-
-	parent := filepath.Dir(path)
-	if _, err := os.Stat(parent); os.IsNotExist(err) {
-		if createDestDirs {
-			if err := os.MkdirAll(parent, 0o755); err != nil {
-				return err
+	parent := filepath.Dir(i.Path)
+	if err := ensureParent(parent, i.CreateDestDirs); err != nil {
+		return err
+	}
+	name, err := writeTemp(parent, i.Contents)
+	if name != "" {
+		// After the rename, the temporary file does not exist.
+		defer func() {
+			if rmErr := os.Remove(name); rmErr != nil && !os.IsNotExist(rmErr) {
+				log.Printf("[WARN] (runner) could not remove %q: %v", name, rmErr)
 			}
-		} else {
-			return ErrNoParentDir
-		}
+		}()
 	}
-
-	f, err := os.CreateTemp(parent, "")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
 
+	perms, err := preserveOrDefault(i, name)
+	if err != nil {
+		return err
+	}
+	if err := setFileOwnership(name, uid, gid); err != nil {
+		return errors.Wrap(err, "failed setting file ownership")
+	}
+	if err := os.Chmod(name, perms); err != nil {
+		return err
+	}
+	if i.Backup {
+		makeBackup(i.Path)
+	}
+	return os.Rename(name, i.Path)
+}
+
+// ensureParent makes sure that the directory of the destination exists.
+func ensureParent(parent string, create bool) error {
+	_, err := os.Stat(parent)
+	if !os.IsNotExist(err) {
+		return nil
+	}
+	if !create {
+		return ErrNoParentDir
+	}
+	//nolint:gosec // G301: other users must reach a file that has the mode 0644.
+	return os.MkdirAll(parent, 0o755)
+}
+
+// writeTemp writes the contents to a new file in the directory. Only the owner
+// of the process can read the file. The name is empty when there is no file.
+func writeTemp(dir string, contents []byte) (name string, err error) {
+	f, err := os.CreateTemp(dir, "")
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = stderrors.Join(err, f.Close()) }()
 	if _, err := f.Write(contents); err != nil {
-		return err
+		return f.Name(), err
 	}
+	return f.Name(), f.Sync()
+}
 
-	if err := f.Sync(); err != nil {
-		return err
-	}
-
-	if err := f.Close(); err != nil {
-		return err
-	}
-
-	// If the user did not explicitly set permissions, attempt to lookup the
-	// current permissions on the file. If the file does not exist, fall back to
-	// the default. Otherwise, inherit the current permissions.
-	var existingPerms os.FileMode = DefaultFilePerms
-	currentInfo, err := os.Stat(path)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			return err
+// preserveOrDefault gives the mode of the new file. If the destination exists,
+// the temporary file also gets the owner of the destination.
+func preserveOrDefault(i *RenderInput, temp string) (os.FileMode, error) {
+	perms := i.Perms
+	current, err := os.Stat(i.Path)
+	switch {
+	case os.IsNotExist(err):
+		if perms == 0 {
+			perms = DefaultFilePerms
 		}
-	} else {
-		existingPerms = currentInfo.Mode()
-
-		// The file exists, so try to preserve the ownership as well.
-		if err := preserveFilePermissions(f.Name(), currentInfo); err != nil {
-			log.Printf("[WARN] (runner) could not preserve file permissions for %q: %v",
-				f.Name(), err)
-		}
+		return perms, nil
+	case err != nil:
+		return 0, err
 	}
-
+	if err := preserveFilePermissions(temp, current); err != nil {
+		log.Printf("[WARN] (runner) could not preserve file permissions for %q: %v", temp, err)
+	}
 	if perms == 0 {
-		perms = existingPerms
+		perms = current.Mode()
 	}
+	return perms, nil
+}
 
-	if err := os.Chmod(f.Name(), perms); err != nil {
-		return err
+// makeBackup makes a link to the current file, so the backup has the same mode.
+// A failure does not stop the render.
+func makeBackup(path string) {
+	bak, old := path+".bak", path+".old.bak"
+	if err := os.Rename(bak, old); err != nil && !os.IsNotExist(err) {
+		log.Printf("[WARN] (runner) could not move the backup %q: %v", bak, err)
 	}
-
-	// If we got this far, it means we are about to save the file. Copy the
-	// current file so we have a backup. Note that os.Link preserves the Mode.
-	if backup {
-		bak, old := path+".bak", path+".old.bak"
-		os.Rename(bak, old) // ignore error
-		if err := os.Link(path, bak); err != nil {
-			log.Printf("[WARN] (runner) could not backup %q: %v", path, err)
-		} else {
-			os.Remove(old) // ignore error
-		}
+	if err := os.Link(path, bak); err != nil {
+		log.Printf("[WARN] (runner) could not backup %q: %v", path, err)
+		return
 	}
-
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
+	if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
+		log.Printf("[WARN] (runner) could not remove the old backup %q: %v", old, err)
 	}
-
-	return nil
 }
 
 // intPtr returns a pointer to the given int.

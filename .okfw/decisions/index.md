@@ -11,4 +11,5 @@
 * [ADR-0005: Build system, quality gates and releases](adr-0005-build-system-quality-gates-and-releases--01a27fb4490e.md) - zmake with Make parity runs the same gates as OpenMiso, and one CI workflow runs them.
 * [ADR-0006: CUE replaces HCL](adr-0006-cue-replaces-hcl--01a27fb44913.md) - The configuration files use CUE, as in OpenMiso and OpenRonin.
 * [ADR-0007: The OpenMiso client replaces the Consul client](adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md) - The program speaks to OpenMiso only, so the functions that OpenMiso does not have go away.
+* [ADR-0008: sandbox_path limits each function that uses files](adr-0008-sandbox-path-limits-each-function-that-uses-files--01a280396ee1.md) - sandbox_path limits file and writeToFile to one directory, and a template with it cannot start a plugin.
 

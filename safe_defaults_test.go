@@ -250,3 +250,24 @@ func TestSafe_stopSignals(t *testing.T) {
 		waitExit(t, ExitCodeInterrupt, exit, out)
 	})
 }
+
+// A change of one file must not add the text to a different file again.
+func TestSafe_writeToFile_twoFiles(t *testing.T) {
+	testMiso.SetKVString(t, "safe/first", "1")
+	dir := t.TempDir()
+	logFile, other, dest := filepath.Join(dir, "log"), filepath.Join(dir, "other"), filepath.Join(dir, "out")
+	cfg := `template {
+  contents = <<EOT
+{{ "line" | writeToFile "` + logFile + `" "" "" "0600" "append,newline" }}{{ key "safe/first" | writeToFile "` + other + `" "" "" "0600" }}{{ key "safe/first" }}
+EOT
+  destination = "` + dest + `"
+}`
+	cli, exit, out := startCLI(t, cfg)
+	waitFor(t, dest, "1")
+	testMiso.SetKVString(t, "safe/first", "2")
+	waitFor(t, dest, "2")
+	require.Equal(t, "2", readFile(t, other))
+	require.Equal(t, "line\n", readFile(t, logFile))
+	cli.stop()
+	waitExit(t, ExitCodeOK, exit, out)
+}

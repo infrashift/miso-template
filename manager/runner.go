@@ -131,7 +131,7 @@ type Runner struct {
 	// program that contains this package sets it.
 	readerFn config.Reader
 
-	// fileWrites has the sum of the last writes of each template ID: see
+	// fileWrites has the sum of the last writes for each template and file: see
 	// writeFiles.
 	fileWrites map[string]string
 
@@ -975,28 +975,29 @@ func (r *Runner) renderTemplate(event *RenderEvent, result *template.ExecuteResu
 }
 
 // writeFiles writes the files of the template function writeToFile. It does not
-// write them again when the writes are the same as the last time and the files
-// exist. So the flag "append" adds each text one time.
+// write a file again when its writes are the same as the last time and the file
+// exists. So the flag "append" adds each text one time.
 func (r *Runner) writeFiles(id string, writes []template.FileWrite) error {
-	if len(writes) == 0 {
-		return nil
-	}
-	if r.dry {
-		for _, w := range writes {
-			if _, err := fmt.Fprintf(r.outStream, "> %s\n%s\n", w.Path, w.Contents); err != nil {
-				return err
+	for _, group := range template.GroupWrites(writes) {
+		path := group[0].Path
+		if r.dry {
+			for _, w := range group {
+				if _, err := fmt.Fprintf(r.outStream, "> %s\n%s\n", path, w.Contents); err != nil {
+					return err
+				}
 			}
+			continue
 		}
-		return nil
+
+		key, digest := id+" "+path, template.DigestWrites(group)
+		if _, err := os.Lstat(path); err == nil && r.fileWrites[key] == digest {
+			continue
+		}
+		if err := template.WriteFiles(group); err != nil {
+			return err
+		}
+		r.fileWrites[key] = digest
 	}
-	digest := template.DigestWrites(writes)
-	if r.fileWrites[id] == digest && template.FilesExist(writes) {
-		return nil
-	}
-	if err := template.WriteFiles(writes); err != nil {
-		return err
-	}
-	r.fileWrites[id] = digest
 	return nil
 }
 
@@ -1225,16 +1226,9 @@ func (r *Runner) storePid() error {
 
 	log.Printf("[INFO] creating pid file at %q", path)
 
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o666)
-	if err != nil {
-		return fmt.Errorf("runner: could not open pid file: %s", err)
-	}
-	defer f.Close()
-
-	pid := os.Getpid()
-	_, err = fmt.Fprintf(f, "%d", pid)
-	if err != nil {
-		return fmt.Errorf("runner: could not write to pid file: %s", err)
+	// Other users and tools read the PID file, but only the owner can change it.
+	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil { //nolint:gosec // G306: see above.
+		return fmt.Errorf("runner: could not write pid file: %w", err)
 	}
 	return nil
 }

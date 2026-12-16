@@ -336,7 +336,8 @@ template {
   # The functions that the template cannot use. You can use "*" in a name.
   function_denylist = ["plugin", "writeToFile", "sprig_*"]
 
-  # The function "file" can read only below this directory.
+  # The functions "file" and "writeToFile" can use only the files below this
+  # directory. The function "plugin" gives an error.
   sandbox_path = "/etc/miso-template/files"
 
   # The delimiters of this template.

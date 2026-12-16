@@ -123,9 +123,8 @@ type TemplateConfig struct {
 	// this are combined to FunctionDenylist in Finalize().
 	FunctionDenylistDeprecated []string `mapstructure:"function_blacklist" json:"-"`
 
-	// SandboxPath adds a prefix to any path provided to the `file` function
-	// and causes an error if a relative path tries to traverse outside that
-	// prefix.
+	// SandboxPath is the only directory that the functions file and writeToFile
+	// can use. The template cannot start a plugin.
 	SandboxPath *string `mapstructure:"sandbox_path"`
 
 	// MapToEnvironmentVariable is the name of the environment variable this

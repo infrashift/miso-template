@@ -65,8 +65,18 @@ CalVer number.
   for example `BAO_MAX_RETRIES` and `BAO_CLIENT_TIMEOUT`, have no effect.
 - The build needs Go 1.27. The Go modules have new versions.
 
+- `sandbox_path` also applies to `writeToFile`: the function writes only below
+  that directory. A template with a `sandbox_path` cannot start a plugin.
+- If the program cannot set the owner of a rendered file, it does not change the
+  file. Before, it wrote the file with the wrong owner.
+- The PID file has the mode `0644`, not `0666` without the umask.
+
 ### Fixed
 
+- The function `file` could read a file outside of the `sandbox_path` when a
+  symbolic link replaced the file after the check.
+- After a reload, the program continued to examine the files of the old
+  configuration until it stopped.
 - `writeToFile` writes a file only when the template has all its data. Before, it
   first wrote an empty file, and `append` added the same text many times. With
   `-dry` and `-parse-only`, it writes no file.

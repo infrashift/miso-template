@@ -388,11 +388,13 @@ between them.
 ```
 
 The program writes the files when it has all the data of the template, before it
-writes the destination. It writes them again only when one of the texts changes
-or when a file does not exist. So `append` does not add the same text again.
+writes the destination. It writes a file again only when one of its texts changes
+or when the file does not exist. So `append` does not add the same text again.
+After a restart or a reload, the program writes each file again.
 
 The function does not write to a symbolic link, or to a directory that is a
-symbolic link.
+symbolic link. With `sandbox_path` in the configuration, the function writes only
+below that directory.
 
 ### `plugin`
 
@@ -405,6 +407,9 @@ symbolic link.
 
 The plugin runs only when the program has the data of all the functions before it
 in the template. Until then, `plugin` gives an empty text.
+
+A plugin can read and write each file. So a template with a `sandbox_path` cannot
+start a plugin, and the function gives an error.
 
 ### `env`, `mustEnv` and `envOrDefault`
 

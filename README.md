@@ -117,6 +117,8 @@ other than `SIGINT` and `SIGTERM`, only that signal stops it.
 - A template can start programs with `plugin` and can write files with
   `writeToFile`. Use only templates that you trust, or block these functions
   with `function_denylist`.
+- Set `sandbox_path` for a template to limit its files to one directory. Then the
+  template cannot start a plugin.
 - Do not write a token in a configuration file or on a command line. Use an
   environment variable or a token file.
 

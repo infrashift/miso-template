@@ -16,13 +16,13 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | Problem | Place | Severity | State |
 |---|---|---|---|
 | A new rendered file has the mode 0644, so each user of the computer can read its secrets. | `renderer/renderer.go` | 2 | closed in phase 4: the mode is 0600 |
-| `writeToFile` can write each file that the process can write. `sandbox_path` applies only to `file`. | `template/funcs.go` | 2 | open, phase 4 |
-| `plugin` can start each program. A configuration must block it by name. | `template/funcs.go` | 2 | open, phase 4 |
+| `writeToFile` can write each file that the process can write. `sandbox_path` applies only to `file`. | `template/funcs.go` | 2 | closed in phase 4: `sandbox_path` applies to the function ([ADR-0008](/decisions/adr-0008-sandbox-path-limits-each-function-that-uses-files--01a280396ee1.md)) |
+| `plugin` can start each program. A configuration must block it by name. | `template/funcs.go` | 2 | closed in phase 4: not possible with `sandbox_path` ([ADR-0008](/decisions/adr-0008-sandbox-path-limits-each-function-that-uses-files--01a280396ee1.md)) |
 | With deduplication, the values of Nomad variables go to the Consul KV store. | `dependency/nomad_var_get.go`, `manager/dedup.go` | 2 | closed in phase 3: the Nomad functions are gone |
 | Each command that the program starts gets the OpenMiso token in its environment. The settings `pristine` and `denylist` do not prevent this. | `manager/runner.go` | 3 | closed in phase 4: the program gives no credentials from its configuration, and the settings apply to all its variables |
-| The owner of a rendered file changes after the file is in place. For a short time, the file has the wrong owner. | `renderer/renderer.go` | 4 | open, phase 4 |
-| The file query opens its path again after the sandbox check. A symbolic link can replace the file between the two steps. | `dependency/file.go` | 4 | open, phase 4 |
-| The PID file has the mode 0666 before the umask applies. | `manager/runner.go` | 5 | open, phase 4 |
+| The owner of a rendered file changes after the file is in place. For a short time, the file has the wrong owner. | `renderer/renderer.go` | 4 | closed in phase 4: the owner and the mode are set before the rename |
+| The file query opens its path again after the sandbox check. A symbolic link can replace the file between the two steps. | `dependency/file.go` | 4 | closed in phase 4: `os.Root` limits the read to the sandbox |
+| The PID file has the mode 0666 before the umask applies. | `manager/runner.go` | 5 | closed in phase 4: the mode is 0644 |
 | GO-2026-7051 in `golang.org/x/net` v0.60.0 is reachable. Version v0.64.0 corrects it. | `go.mod` | 2 | closed in phase 2: v0.65.0 |
 | When two packages run their tests at the same time, the test servers can fail to start, because the packages use the same ports. | `scripts/test.sh` | 5 | closed: one package at a time |
 | After a reload, the program ignores the new `default_lease_duration` and `lease_renewal_threshold`. | `dependency/openbao_common.go` | 3 | closed in phase 3: each client set has its settings |
@@ -30,6 +30,7 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | The debug log contains the Kubernetes service account token. | `config/openbao.go` | 2 | closed in phase 3 |
 | `writeToFile` and `plugin` run in each render, also before the program has the data, and also with `-parse-only`. So `writeToFile` first writes an empty file, and `append` adds an empty line or the same text again. A test on 2026-12-16 showed this. | `template/funcs.go`, `manager/runner.go` | 2 | closed in phase 4: the program writes the files after it has all the data |
 | The program does not stop after `SIGTERM`, and systemd sends this signal by default. Only `SIGINT` stops it. | `cli.go` | 3 | closed in phase 4 |
+| After a stop, the file query continued to examine an unchanged file without end. Each reload added one such goroutine for each file. | `dependency/file.go` | 4 | closed in phase 4 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

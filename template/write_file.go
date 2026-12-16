@@ -29,6 +29,10 @@ type FileWrite struct {
 	// Contents is the text to write, without the flags.
 	Contents string
 
+	// sandbox is the directory that contains the file, and name is the file in
+	// it. Without a sandbox, name is the clean path.
+	sandbox, name string
+
 	user, group string
 	perm        os.FileMode
 	appendText  bool
@@ -46,6 +50,12 @@ func (i *funcMapInput) writeToFile(path, username, group, permissions string, ar
 	if err != nil {
 		return "", err
 	}
+	name := filepath.Clean(path)
+	if i.sandboxPath != "" {
+		if name, err = relativeToSandbox(i.sandboxPath, path); err != nil {
+			return "", fmt.Errorf("writeToFile: %w", err)
+		}
+	}
 	flags := ""
 	if len(args) == maxWriteArgs {
 		flags = args[0]
@@ -53,6 +63,8 @@ func (i *funcMapInput) writeToFile(path, username, group, permissions string, ar
 	*i.writes = append(*i.writes, FileWrite{
 		Path:        path,
 		Contents:    args[len(args)-1],
+		sandbox:     i.sandboxPath,
+		name:        name,
 		user:        username,
 		group:       group,
 		perm:        os.FileMode(perm),
@@ -70,20 +82,27 @@ func DigestWrites(writes []FileWrite) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// FilesExist reports that each file of the writes exists.
-func FilesExist(writes []FileWrite) bool {
+// GroupWrites gives one list for each file. The lists and the writes in them
+// keep their order.
+func GroupWrites(writes []FileWrite) [][]FileWrite {
+	groups := make([][]FileWrite, 0, len(writes))
+	index := make(map[string]int, len(writes))
 	for _, w := range writes {
-		if _, err := os.Lstat(w.Path); err != nil {
-			return false
+		i, ok := index[w.name]
+		if !ok {
+			i = len(groups)
+			index[w.name] = i
+			groups = append(groups, nil)
 		}
+		groups[i] = append(groups[i], w)
 	}
-	return true
+	return groups
 }
 
 // WriteFiles does the writes in their order. It stops at the first error.
 func WriteFiles(writes []FileWrite) error {
-	for _, w := range writes {
-		if err := w.write(); err != nil {
+	for i := range writes {
+		if err := writes[i].write(); err != nil {
 			return fmt.Errorf("writeToFile: %w", err)
 		}
 	}
@@ -91,12 +110,17 @@ func WriteFiles(writes []FileWrite) error {
 }
 
 // write writes the text and sets the owner and the mode.
-func (w FileWrite) write() (err error) {
-	path, err := w.safePath()
+func (w *FileWrite) write() (err error) {
+	files, err := openFileSystem(w.sandbox)
 	if err != nil {
 		return err
 	}
-	f, keep, err := w.open(path)
+	defer func() { err = errors.Join(err, files.Close()) }()
+	err = w.prepare(files)
+	if err != nil {
+		return err
+	}
+	f, keep, err := w.open(files)
 	if err != nil {
 		return err
 	}
@@ -126,41 +150,39 @@ func (w FileWrite) write() (err error) {
 	return f.Chmod(w.perm)
 }
 
-// safePath makes the directory of the file and gives the clean path. It gives an
-// error if the file or its directory is a symbolic link, because a link can
-// send the text to a different place. It does not examine the directories above
-// that directory. Some systems have links there, for example /var/run.
-func (w FileWrite) safePath() (string, error) {
-	path := filepath.Clean(w.Path)
-	dir := filepath.Dir(path)
-	//nolint:gosec // G301: other users must reach a file that has the mode 0644.
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+// prepare makes the directory of the file. It gives an error if the file or its
+// directory is a symbolic link, because a link can send the text to a different
+// place. It does not examine the directories above that directory. Some systems
+// have links there, for example /var/run.
+func (w *FileWrite) prepare(files fileSystem) error {
+	dir := filepath.Dir(w.name)
+	if err := files.MkdirAll(dir, 0o755); err != nil {
+		return err
 	}
-	info, err := os.Lstat(dir)
+	info, err := files.Lstat(dir)
 	if err != nil {
-		return "", fmt.Errorf("failed to stat directory %q: %w", dir, err)
+		return fmt.Errorf("failed to stat directory %q: %w", dir, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("refusing to write through symlinked directory in path %q", w.Path)
+		return fmt.Errorf("refusing to write through symlinked directory in path %q", w.Path)
 	}
 
-	info, err = os.Lstat(path)
+	info, err = files.Lstat(w.name)
 	if err != nil && !os.IsNotExist(err) {
-		return "", fmt.Errorf("failed to stat %q: %w", path, err)
+		return fmt.Errorf("failed to stat %q: %w", w.Path, err)
 	}
 	if err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("refusing to write to symlink %q", w.Path)
+		return fmt.Errorf("refusing to write to symlink %q", w.Path)
 	}
-	return path, nil
+	return nil
 }
 
 // open opens the file. It reports keep when the flag preserve_on_empty applies:
 // the new text is empty and the file has contents (VAULT-38287). The flag
-// O_NOFOLLOW gives an error if a link replaced the file after safePath.
-func (w FileWrite) open(path string) (f *os.File, keep bool, err error) {
+// O_NOFOLLOW gives an error if a link replaced the file after prepare.
+func (w *FileWrite) open(files fileSystem) (f *os.File, keep bool, err error) {
 	if w.keepOnEmpty && w.Contents == "" {
-		info, statErr := os.Lstat(path)
+		info, statErr := files.Lstat(w.name)
 		keep = statErr == nil && info.Size() > 0
 	}
 	flags := os.O_RDWR | os.O_CREATE | openNoFollow
@@ -170,14 +192,13 @@ func (w FileWrite) open(path string) (f *os.File, keep bool, err error) {
 	case !keep:
 		flags |= os.O_TRUNC
 	}
-	//nolint:gosec // G304: the template gives the path. That is the purpose of writeToFile.
-	f, err = os.OpenFile(path, flags, w.perm)
+	f, err = files.OpenFile(w.name, flags, w.perm)
 	return f, keep, err
 }
 
 // owner gives the numbers of the user and the group. An empty name gives the
 // user and the group of the process.
-func (w FileWrite) owner() (uid, gid int, err error) {
+func (w *FileWrite) owner() (uid, gid int, err error) {
 	uid, gid = os.Getuid(), os.Getgid()
 	if w.user != "" {
 		id := w.user

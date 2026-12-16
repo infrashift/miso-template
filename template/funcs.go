@@ -15,7 +15,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"sort"
@@ -189,11 +188,11 @@ func fileFunc(b *Brain, used, missing *dep.Set, sandboxPath string) func(string)
 			return "", nil
 		}
 
-		resolvedPath, err := resolveSandboxedPath(sandboxPath, strings.TrimSpace(s))
+		sandbox, path, err := resolveInSandbox(sandboxPath, strings.TrimSpace(s))
 		if err != nil {
 			return "", err
 		}
-		d, err := dep.NewFileQuery(resolvedPath)
+		d, err := dep.NewSandboxFileQuery(sandbox, path)
 		if err != nil {
 			return "", err
 		}
@@ -1184,7 +1183,12 @@ func parseYAML(s string) (interface{}, error) {
 // plugin is the template function plugin. The plugin runs only when the queries
 // before it have data. Without the data, its arguments are not correct. Then the
 // function gives an empty text, and the program renders the template again later.
+// A plugin can read and write each file, so a template with a sandbox cannot
+// start one.
 func (i *funcMapInput) plugin(name string, args ...string) (string, error) {
+	if i.sandboxPath != "" {
+		return "", errors.New("plugin: a template with a sandbox_path cannot start a plugin")
+	}
 	if i.parseOnly || i.missing.Len() > 0 {
 		return "", nil
 	}
@@ -1745,40 +1749,6 @@ func maximum(b, a interface{}) (interface{}, error) {
 // denied always returns an error, to be used in place of denied template functions
 func denied(...string) (string, error) {
 	return "", errors.New("function is disabled")
-}
-
-// pathInSandbox returns an error if the provided path doesn't fall within the
-// sandbox or if the file can't be evaluated (missing, invalid symlink, etc.)
-func pathInSandbox(sandbox, path string) error {
-	_, err := resolveSandboxedPath(sandbox, path)
-	return err
-}
-
-func resolveSandboxedPath(sandbox, path string) (string, error) {
-	if sandbox == "" {
-		return filepath.Clean(path), nil
-	}
-
-	// Clean and resolve symlinks for both paths
-	sandboxResolved, err := filepath.EvalSymlinks(filepath.Clean(sandbox))
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve sandbox path: %w", err)
-	}
-	targetResolved, err := filepath.EvalSymlinks(filepath.Clean(path))
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve target path: %w", err)
-	}
-
-	// Check containment
-	rel, err := filepath.Rel(sandboxResolved, targetResolved)
-	if err != nil {
-		return "", fmt.Errorf("failed to get relative path: %w", err)
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("'%s' is outside of sandbox", path)
-	}
-
-	return targetResolved, nil
 }
 
 // sockaddr wraps go-sockaddr templating

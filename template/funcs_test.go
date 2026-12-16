@@ -96,7 +96,7 @@ func TestFileSandbox(t *testing.T) {
 			if _, err := os.Stat(tc.path); err != nil && tc.expected == nil {
 				t.Skipf("skipping %s: %v", tc.name, err)
 			}
-			err := pathInSandbox(tc.sandbox, tc.path)
+			_, _, err := resolveInSandbox(tc.sandbox, tc.path)
 			if err != nil && tc.expected != nil {
 				if err.Error() != tc.expected.Error() {
 					t.Fatalf("expected %v got %v", tc.expected, err)
@@ -436,7 +436,8 @@ func TestFileFunc_SandboxSymlinkRestoreShouldNotReuseCachedDependencyOutsideCont
 
 	require.NoError(t, os.Remove(linkPath))
 	require.NoError(t, os.Symlink(safePath, linkPath))
-	require.NoError(t, pathInSandbox(sandboxDir, linkPath))
+	_, _, err = resolveInSandbox(sandboxDir, linkPath)
+	require.NoError(t, err)
 
 	value, err := file(linkPath)
 	require.NoError(t, err)
