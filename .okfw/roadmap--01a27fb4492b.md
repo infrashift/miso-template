@@ -20,7 +20,7 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 | 3 | Done (2026-12-16) | Change the name ([ADR-0002](/decisions/adr-0002-name-and-command--01a27fb448fe.md)). Use OpenBao ([ADR-0003](/decisions/adr-0003-openbao-replaces-vault--01a27fb44903.md)) and OpenMiso ([ADR-0007](/decisions/adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md)). Remove the Nomad functions ([ADR-0004](/decisions/adr-0004-remove-the-nomad-functions--01a27fb44909.md)). Write the documents in STE. |
 | 4 | Done (2026-12-16) | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
 | 5 | Done (2026-12-16) | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
-| 6 | Next | Use the fork in OpenRonin. |
+| 6 | In progress | Use the fork in OpenRonin. |
 
 [ADR-0001](/decisions/adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) has the license policy.
 
@@ -48,3 +48,10 @@ When the code of a package is clean, its path goes in `.lint-clean-code`. Then t
 4. Done: `config`.
 5. Done: `template`.
 6. Done: `manager` and the main package. The strict linters find no issue in the main module.
+
+## Steps of phase 6
+
+The work is in the OpenRonin repository, on the branch `phase-10-openmiso`. ADR-0040 of OpenRonin has the plan.
+
+1. Done: `DisableEnvironment`. OpenRonin takes its settings only from its files, so its templates must not get a token from the environment.
+2. Next: OpenRonin uses the packages `config`, `manager`, `renderer`, `signals` and `template`.

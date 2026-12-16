@@ -108,3 +108,21 @@ func TestDedup_data(t *testing.T) {
 	_, err = decodeData(raw[:len(raw)/2])
 	require.Error(t, err)
 }
+
+// TestRunner_TemplateConfigMapping checks that the runner keeps the template
+// configurations of its caller. OpenRonin finds its own data by their pointers.
+func TestRunner_TemplateConfigMapping(t *testing.T) {
+	one := &config.TemplateConfig{Contents: config.String("same")}
+	two := &config.TemplateConfig{Contents: config.String("same")}
+	r, err := NewRunner(&config.Config{Templates: &config.TemplateConfigs{one, two}}, false)
+	require.NoError(t, err)
+	defer r.Stop()
+
+	mapping := r.TemplateConfigMapping()
+	require.Len(t, mapping, 1)
+	for _, configs := range mapping {
+		require.Len(t, configs, 2)
+		require.Same(t, one, configs[0])
+		require.Same(t, two, configs[1])
+	}
+}

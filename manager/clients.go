@@ -32,6 +32,7 @@ func misoInput(c *config.MisoConfig) *dep.CreateMisoClientInput {
 		Namespace:                    config.StringVal(c.Namespace),
 		Token:                        config.StringVal(c.Token),
 		TokenFile:                    config.StringVal(c.TokenFile),
+		DisableEnvironment:           c.DisableEnvironment,
 		AuthEnabled:                  config.BoolVal(c.Auth.Enabled),
 		AuthUsername:                 config.StringVal(c.Auth.Username),
 		AuthPassword:                 config.StringVal(c.Auth.Password),

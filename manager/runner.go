@@ -188,9 +188,13 @@ type RenderEvent struct {
 }
 
 // NewRunner makes a runner for the configuration. With dry, the runner writes the
-// templates to its output and not to files.
+// templates to its output and not to files. NewRunner gives a value to each empty
+// field of conf, and the runner keeps conf. So the caller can find its template
+// configurations in TemplateConfigMapping.
 func NewRunner(conf *config.Config, dry bool) (*Runner, error) {
-	conf = config.DefaultConfig().Merge(conf)
+	if conf == nil {
+		conf = config.DefaultConfig()
+	}
 	conf.Finalize()
 	log.Printf("[INFO] (runner) creating new runner (dry: %v, once: %v)", dry, conf.Once)
 

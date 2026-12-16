@@ -68,6 +68,9 @@ type CreateMisoClientInput struct {
 	SSLCAPath    string
 	ServerName   string
 
+	// DisableEnvironment makes the client ignore the MISO_* variables.
+	DisableEnvironment bool
+
 	TransportDialKeepAlive       time.Duration
 	TransportDialTimeout         time.Duration
 	TransportDisableKeepAlives   bool
@@ -127,6 +130,9 @@ func NewClientSet() *ClientSet {
 // CreateMisoClient creates a new OpenMiso API client from the given input.
 func (c *ClientSet) CreateMisoClient(i *CreateMisoClientInput) error {
 	misoConfig := misoapi.DefaultConfig()
+	if i.DisableEnvironment {
+		misoConfig = misoapi.NewConfig()
+	}
 
 	if i.Address != "" {
 		misoConfig.Address = i.Address

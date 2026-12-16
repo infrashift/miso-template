@@ -28,6 +28,9 @@ CalVer number.
 
 - The configuration blocks `miso` and `openbao`, the options `-miso-*` and
   `-openbao-*`, and the environment variables `MISO_*` and `BAO_*`.
+- A program that contains the Go packages can set `Config.DisableEnvironment`.
+  Then the configuration and the clients ignore the `MISO_*` and `BAO_*`
+  variables and the file `~/.vault-token`.
 
 ### Changed
 
@@ -144,6 +147,8 @@ CalVer number.
   removes its PID file. In consul-template, the child process continued.
 - With deduplication, an instance that waits for a lock stops immediately. The
   next leader can start sooner.
+- A configuration file can set `client_user_agent`. The merge with the command
+  line removed the value.
 
 ### Security
 

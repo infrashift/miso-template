@@ -71,6 +71,8 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | With deduplication, an instance that waited for a lock stopped only after a maximum of 15 seconds. | `manager/dedup.go` | 3 | closed in phase 5 |
 | The deduplication ignored an error at the end of the compression. Then the other instances could get incomplete data. | `manager/dedup.go` | 4 | closed in phase 5 |
 | The tests of the runner and of the command read the token file of the user. | `manager/manager_test.go`, `main_test.go` | 3 | closed in phase 5 |
+| A program that contains the Go packages could not turn off the environment. So its templates got the token of the user who started the program, if the program gave an empty token. | `config/openbao.go`, `dependency/client_set.go` | 1 | closed in phase 6: `DisableEnvironment` |
+| A merge of two configurations removed `client_user_agent`. | `config/openbao.go` | 4 | closed in phase 6 |
 | After `SIGHUP`, an error in the configuration file stops the program and its child process. The old configuration does not stay in use. | `cli.go` | 3 | open |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |

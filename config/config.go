@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/user"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -109,6 +107,12 @@ type Config struct {
 	// ReaderFunc reads the source of a template. The default is os.ReadFile. Only
 	// a program that contains this package sets it.
 	ReaderFunc Reader `mapstructure:"-" json:"-"`
+
+	// DisableEnvironment makes the configuration and the clients ignore the
+	// environment and the file .vault-token of the user. Then a program that
+	// contains this package gives all the settings. A configuration file cannot set
+	// it.
+	DisableEnvironment bool `mapstructure:"-" json:"-"`
 }
 
 // Reader reads a file, as os.ReadFile does. A program that contains Miso
@@ -171,6 +175,7 @@ func (c *Config) Merge(o *Config) *Config {
 	r.Once = r.Once || o.Once
 	r.ParseOnly = r.ParseOnly || o.ParseOnly
 	r.ErrOnFailedLookup = r.ErrOnFailedLookup || o.ErrOnFailedLookup
+	r.DisableEnvironment = r.DisableEnvironment || o.DisableEnvironment
 
 	if o.RendererFunc != nil {
 		r.RendererFunc = o.RendererFunc
@@ -338,7 +343,7 @@ func (c *Config) Finalize() {
 	if c == nil {
 		return
 	}
-	logLevel := stringFromEnv([]string{"CT_LOG", "MISO_TEMPLATE_LOG", "MISO_TEMPLATE_LOG_LEVEL"}, DefaultLogLevel)
+	logLevel := environment{c.DisableEnvironment}.text(DefaultLogLevel, "CT_LOG", "MISO_TEMPLATE_LOG", "MISO_TEMPLATE_LOG_LEVEL")
 	c.LogLevel = override(logLevel, c.LogLevel)
 	c.KillSignal = override(Signal(DefaultKillSignal), c.KillSignal)
 	c.ReloadSignal = override(Signal(DefaultReloadSignal), c.ReloadSignal)
@@ -365,6 +370,7 @@ func (c *Config) Finalize() {
 // finalizeSections gives the default values to the sections.
 func (c *Config) finalizeSections() {
 	c.Miso = override(DefaultMisoConfig(), c.Miso)
+	c.Miso.DisableEnvironment = c.Miso.DisableEnvironment || c.DisableEnvironment
 	c.Miso.Finalize()
 	c.Dedup = override(DefaultDedupConfig(), c.Dedup)
 	c.Dedup.Finalize()
@@ -377,64 +383,8 @@ func (c *Config) finalizeSections() {
 	c.Syslog.Finalize()
 	c.Templates.Finalize()
 	c.OpenBao = override(DefaultOpenBaoConfig(), c.OpenBao)
+	c.OpenBao.DisableEnvironment = c.OpenBao.DisableEnvironment || c.DisableEnvironment
 	c.OpenBao.Finalize()
 	c.Wait = override(DefaultWaitConfig(), c.Wait)
 	c.Wait.Finalize()
-}
-
-// homeDir gives the home directory of the user. The result is empty if the user
-// has none. A service can have no variable HOME.
-func homeDir() string {
-	if home := os.Getenv("HOME"); home != "" {
-		return home
-	}
-	current, err := user.Current()
-	if err != nil {
-		log.Printf("[DEBUG] (config) the user has no home directory: %s", err)
-		return ""
-	}
-	return current.HomeDir
-}
-
-func stringFromEnv(list []string, def string) *string {
-	for _, s := range list {
-		if v := os.Getenv(s); v != "" {
-			return String(strings.TrimSpace(v))
-		}
-	}
-	return String(def)
-}
-
-func stringFromFile(list []string, def string) *string {
-	for _, s := range list {
-		c, err := os.ReadFile(s) //nolint:gosec // G304: the configuration gives the path.
-		if err == nil {
-			return String(strings.TrimSpace(string(c)))
-		}
-	}
-	return String(def)
-}
-
-func antiboolFromEnv(list []string, def bool) *bool {
-	for _, s := range list {
-		if v := os.Getenv(s); v != "" {
-			b, err := strconv.ParseBool(v)
-			if err == nil {
-				return Bool(!b)
-			}
-		}
-	}
-	return Bool(def)
-}
-
-func boolFromEnv(list []string, def bool) *bool {
-	for _, s := range list {
-		if v := os.Getenv(s); v != "" {
-			b, err := strconv.ParseBool(v)
-			if err == nil {
-				return Bool(b)
-			}
-		}
-	}
-	return Bool(def)
 }

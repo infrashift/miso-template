@@ -32,6 +32,10 @@ type MisoConfig struct {
 
 	// Transport configures the low-level network connection details.
 	Transport *TransportConfig `mapstructure:"transport"`
+
+	// DisableEnvironment makes the client ignore the MISO_* variables. See
+	// Config.DisableEnvironment.
+	DisableEnvironment bool `mapstructure:"-" json:"-"`
 }
 
 // DefaultMisoConfig returns a configuration with the default values.
@@ -50,11 +54,7 @@ func (c *MisoConfig) Copy() *MisoConfig {
 		return nil
 	}
 
-	var o MisoConfig
-
-	o.Address = c.Address
-
-	o.Namespace = c.Namespace
+	o := *c
 
 	if c.Auth != nil {
 		o.Auth = c.Auth.Copy()
@@ -67,9 +67,6 @@ func (c *MisoConfig) Copy() *MisoConfig {
 	if c.SSL != nil {
 		o.SSL = c.SSL.Copy()
 	}
-
-	o.Token = c.Token
-	o.TokenFile = c.TokenFile
 
 	if c.Transport != nil {
 		o.Transport = c.Transport.Copy()
@@ -127,52 +124,26 @@ func (c *MisoConfig) Merge(o *MisoConfig) *MisoConfig {
 	if o.Transport != nil {
 		r.Transport = r.Transport.Merge(o.Transport)
 	}
+	r.DisableEnvironment = r.DisableEnvironment || o.DisableEnvironment
 
 	return r
 }
 
 // Finalize ensures there no nil pointers.
 func (c *MisoConfig) Finalize() {
-	if c.Address == nil {
-		c.Address = stringFromEnv([]string{
-			"MISO_HTTP_ADDR",
-		}, "")
-	}
+	env := environment{c.DisableEnvironment}
+	c.Address = override(env.text("", "MISO_HTTP_ADDR"), c.Address)
+	c.Namespace = override(env.text("", "MISO_NAMESPACE"), c.Namespace)
+	c.Token = override(env.text("", "MISO_HTTP_TOKEN"), c.Token)
+	c.TokenFile = override(env.text("", "MISO_HTTP_TOKEN_FILE"), c.TokenFile)
 
-	if c.Namespace == nil {
-		c.Namespace = stringFromEnv([]string{"MISO_NAMESPACE"}, "")
-	}
-
-	if c.Auth == nil {
-		c.Auth = DefaultAuthConfig()
-	}
+	c.Auth = override(DefaultAuthConfig(), c.Auth)
 	c.Auth.Finalize()
-
-	if c.Retry == nil {
-		c.Retry = DefaultRetryConfig()
-	}
+	c.Retry = override(DefaultRetryConfig(), c.Retry)
 	c.Retry.Finalize()
-
-	if c.SSL == nil {
-		c.SSL = DefaultSSLConfig()
-	}
+	c.SSL = override(DefaultSSLConfig(), c.SSL)
 	c.SSL.Finalize()
-
-	if c.Token == nil {
-		c.Token = stringFromEnv([]string{
-			"MISO_HTTP_TOKEN",
-		}, "")
-	}
-
-	if c.TokenFile == nil {
-		c.TokenFile = stringFromEnv([]string{
-			"MISO_HTTP_TOKEN_FILE",
-		}, "")
-	}
-
-	if c.Transport == nil {
-		c.Transport = DefaultTransportConfig()
-	}
+	c.Transport = override(DefaultTransportConfig(), c.Transport)
 	c.Transport.Finalize()
 }
 

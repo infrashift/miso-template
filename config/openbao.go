@@ -6,7 +6,6 @@ package config
 import (
 	"crypto/tls"
 	"fmt"
-	"path/filepath"
 	"time"
 
 	"github.com/infrashift/miso-template/dependency"
@@ -121,6 +120,10 @@ type OpenBaoConfig struct {
 	//
 	// The environment variable BAO_K8S_SERVICE_MOUNT_PATH can also set it.
 	K8SServiceMountPath *string `mapstructure:"k8s_service_mount_path"`
+
+	// DisableEnvironment ignores the BAO_* variables and the file .vault-token of
+	// the user. See Config.DisableEnvironment.
+	DisableEnvironment bool `mapstructure:"-" json:"-"`
 }
 
 // DefaultOpenBaoConfig returns a configuration with the default values.
@@ -143,44 +146,13 @@ func (c *OpenBaoConfig) Copy() *OpenBaoConfig {
 		return nil
 	}
 
-	var o OpenBaoConfig
-	o.Address = c.Address
-
-	o.Enabled = c.Enabled
-
-	o.Namespace = c.Namespace
-
-	o.RenewToken = c.RenewToken
-
-	if c.Retry != nil {
-		o.Retry = c.Retry.Copy()
-	}
-
-	if c.SSL != nil {
-		o.SSL = c.SSL.Copy()
-	}
-
+	o := *c
+	o.Retry = c.Retry.Copy()
+	o.SSL = c.SSL.Copy()
+	o.Transport = c.Transport.Copy()
 	if c.TLSConfig != nil {
 		o.TLSConfig = c.TLSConfig.Clone()
 	}
-	o.Token = c.Token
-
-	o.OpenBaoAgentTokenFile = c.OpenBaoAgentTokenFile
-
-	if c.Transport != nil {
-		o.Transport = c.Transport.Copy()
-	}
-
-	o.UnwrapToken = c.UnwrapToken
-
-	o.DefaultLeaseDuration = c.DefaultLeaseDuration
-	o.LeaseRenewalThreshold = c.LeaseRenewalThreshold
-
-	o.K8SAuthRoleName = c.K8SAuthRoleName
-	o.K8SServiceAccountToken = c.K8SServiceAccountToken
-	o.K8SServiceAccountTokenPath = c.K8SServiceAccountTokenPath
-	o.K8SServiceMountPath = c.K8SServiceMountPath
-
 	return &o
 }
 
@@ -219,6 +191,7 @@ func (c *OpenBaoConfig) Merge(o *OpenBaoConfig) *OpenBaoConfig {
 	r.K8SServiceAccountToken = override(r.K8SServiceAccountToken, o.K8SServiceAccountToken)
 	r.K8SServiceAccountTokenPath = override(r.K8SServiceAccountTokenPath, o.K8SServiceAccountTokenPath)
 	r.K8SServiceMountPath = override(r.K8SServiceMountPath, o.K8SServiceMountPath)
+	r.DisableEnvironment = r.DisableEnvironment || o.DisableEnvironment
 	return r
 }
 
@@ -230,47 +203,43 @@ func override[T any](value, other *T) *T {
 	return value
 }
 
-// envOr returns the value of an environment variable, or def if it is empty.
-func envOr(name, def string) *string {
-	return stringFromEnv([]string{name}, def)
-}
-
 // Finalize gives a value to each field that is nil.
 func (c *OpenBaoConfig) Finalize() {
-	c.Address = override(envOr(api.EnvVaultAddress, ""), c.Address)
+	env := environment{c.DisableEnvironment}
+	c.Address = override(env.text("", api.EnvVaultAddress), c.Address)
 	c.Enabled = override(Bool(StringPresent(c.Address)), c.Enabled)
-	c.Namespace = override(envOr("BAO_NAMESPACE", ""), c.Namespace)
+	c.Namespace = override(env.text("", "BAO_NAMESPACE"), c.Namespace)
 
 	c.Retry = override(DefaultRetryConfig(), c.Retry)
 	c.Retry.Finalize()
 	c.Transport = override(DefaultTransportConfig(), c.Transport)
 	c.Transport.Finalize()
-	c.finalizeSSL()
-	c.finalizeToken()
+	c.finalizeSSL(env)
+	c.finalizeToken(env)
 
 	c.DefaultLeaseDuration = override(TimeDuration(DefaultOpenBaoLeaseDuration), c.DefaultLeaseDuration)
 	c.LeaseRenewalThreshold = override(Float64(DefaultLeaseRenewalThreshold), c.LeaseRenewalThreshold)
 
-	c.K8SAuthRoleName = override(envOr("BAO_K8S_AUTH_ROLE_NAME", ""), c.K8SAuthRoleName)
-	c.K8SServiceAccountToken = override(envOr("BAO_K8S_SERVICE_ACCOUNT_TOKEN", ""), c.K8SServiceAccountToken)
+	c.K8SAuthRoleName = override(env.text("", "BAO_K8S_AUTH_ROLE_NAME"), c.K8SAuthRoleName)
+	c.K8SServiceAccountToken = override(env.text("", "BAO_K8S_SERVICE_ACCOUNT_TOKEN"), c.K8SServiceAccountToken)
 	c.K8SServiceAccountTokenPath = override(
-		envOr("BAO_K8S_SERVICE_ACCOUNT_TOKEN_PATH", DefaultK8SServiceAccountTokenPath), c.K8SServiceAccountTokenPath)
+		env.text(DefaultK8SServiceAccountTokenPath, "BAO_K8S_SERVICE_ACCOUNT_TOKEN_PATH"), c.K8SServiceAccountTokenPath)
 	c.K8SServiceMountPath = override(
-		envOr("BAO_K8S_SERVICE_MOUNT_PATH", DefaultK8SServiceMountPath), c.K8SServiceMountPath)
+		env.text(DefaultK8SServiceMountPath, "BAO_K8S_SERVICE_MOUNT_PATH"), c.K8SServiceMountPath)
 }
 
 // finalizeSSL gives a value to each SSL field that is nil. The connection uses
 // SSL if the configuration does not turn it off.
-func (c *OpenBaoConfig) finalizeSSL() {
+func (c *OpenBaoConfig) finalizeSSL(env environment) {
 	c.SSL = override(DefaultSSLConfig(), c.SSL)
 	c.SSL.Enabled = override(Bool(true), c.SSL.Enabled)
-	c.SSL.CaCert = override(envOr(api.EnvVaultCACert, ""), c.SSL.CaCert)
-	c.SSL.CaCertBytes = override(envOr(api.EnvVaultCACertBytes, ""), c.SSL.CaCertBytes)
-	c.SSL.CaPath = override(envOr(api.EnvVaultCAPath, ""), c.SSL.CaPath)
-	c.SSL.Cert = override(envOr(api.EnvVaultClientCert, ""), c.SSL.Cert)
-	c.SSL.Key = override(envOr(api.EnvVaultClientKey, ""), c.SSL.Key)
-	c.SSL.ServerName = override(envOr(api.EnvVaultTLSServerName, ""), c.SSL.ServerName)
-	c.SSL.Verify = override(antiboolFromEnv([]string{api.EnvVaultSkipVerify}, true), c.SSL.Verify)
+	c.SSL.CaCert = override(env.text("", api.EnvVaultCACert), c.SSL.CaCert)
+	c.SSL.CaCertBytes = override(env.text("", api.EnvVaultCACertBytes), c.SSL.CaCertBytes)
+	c.SSL.CaPath = override(env.text("", api.EnvVaultCAPath), c.SSL.CaPath)
+	c.SSL.Cert = override(env.text("", api.EnvVaultClientCert), c.SSL.Cert)
+	c.SSL.Key = override(env.text("", api.EnvVaultClientKey), c.SSL.Key)
+	c.SSL.ServerName = override(env.text("", api.EnvVaultTLSServerName), c.SSL.ServerName)
+	c.SSL.Verify = override(Bool(!*env.boolean(api.EnvVaultSkipVerify, false)), c.SSL.Verify)
 	c.SSL.Finalize()
 }
 
@@ -281,19 +250,19 @@ func (c *OpenBaoConfig) finalizeSSL() {
 //  3. The environment variable BAO_TOKEN.
 //  4. The file .vault-token in the home directory. The command "bao login"
 //     writes this file and keeps its old name.
-func (c *OpenBaoConfig) finalizeToken() {
-	c.Token = override(stringFromEnv([]string{"BAO_TOKEN"}, ""), c.Token)
+func (c *OpenBaoConfig) finalizeToken(env environment) {
+	c.Token = override(env.text("", "BAO_TOKEN"), c.Token)
 	switch {
 	case c.OpenBaoAgentTokenFile != nil:
-		c.Token = stringFromFile([]string{*c.OpenBaoAgentTokenFile}, "")
-	case StringVal(c.Token) == "" && homeDir() != "":
-		c.Token = stringFromFile([]string{filepath.Join(homeDir(), ".vault-token")}, "")
+		c.Token = stringFromFile(*c.OpenBaoAgentTokenFile)
+	case StringVal(c.Token) == "":
+		c.Token = env.tokenFile()
 	}
 
 	// An agent renews the token in its file. An empty token needs no renewal.
 	renew := DefaultOpenBaoRenewToken && c.OpenBaoAgentTokenFile == nil && StringVal(c.Token) != ""
-	c.RenewToken = override(boolFromEnv([]string{"BAO_RENEW_TOKEN"}, renew), c.RenewToken)
-	c.UnwrapToken = override(boolFromEnv([]string{"BAO_UNWRAP_TOKEN"}, DefaultOpenBaoUnwrapToken), c.UnwrapToken)
+	c.RenewToken = override(env.boolean("BAO_RENEW_TOKEN", renew), c.RenewToken)
+	c.UnwrapToken = override(env.boolean("BAO_UNWRAP_TOKEN", DefaultOpenBaoUnwrapToken), c.UnwrapToken)
 }
 
 // GoString defines the printable version of this struct.
