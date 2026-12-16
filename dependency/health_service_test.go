@@ -5,15 +5,13 @@ package dependency
 
 import (
 	"fmt"
-	"github.com/stretchr/testify/require"
 	"reflect"
 	"testing"
-	"time"
 	"unsafe"
 
 	"github.com/hashicorp/consul-template/test"
 
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -60,7 +58,7 @@ func TestNewHealthServiceQuery(t *testing.T) {
 				tenancyHelper.AppendTenancyInfo("invalid query param (unsupported key)", tenancy),
 				"name?unsupported=test",
 				nil,
-				fmt.Errorf(`health.service: invalid query parameter key "unsupported" in query "unsupported=test": supported keys: ns,peer,partition,sameness-group`),
+				fmt.Errorf(`health.service: invalid query parameter key "unsupported" in query "unsupported=test": supported keys: ns,peer,partition`),
 			},
 			testCase{
 				tenancyHelper.AppendTenancyInfo("name", tenancy),
@@ -189,22 +187,6 @@ func TestNewHealthServiceQuery(t *testing.T) {
 				nil,
 			},
 			testCase{
-				tenancyHelper.AppendTenancyInfo("name_samenessgroup", tenancy),
-				"name?sameness-group=sg1",
-				&HealthServiceQuery{
-					filters:       []string{"passing"},
-					name:          "name",
-					samenessGroup: "sg1",
-				},
-				nil,
-			},
-			testCase{
-				tenancyHelper.AppendTenancyInfo("samenessgroup and peer should return error if both set", tenancy),
-				"name?sameness-group=sg1&peer=peer1",
-				nil,
-				fmt.Errorf("health.service: cannot specify both peer and sameness-group"),
-			},
-			testCase{
 				tenancyHelper.AppendTenancyInfo("namespace set twice should use first", tenancy),
 				fmt.Sprintf("name?ns=%s&ns=random", tenancy.Namespace),
 				&HealthServiceQuery{
@@ -298,7 +280,7 @@ func TestHealthConnectServiceQuery_Fetch(t *testing.T) {
 						NodeAddress: "127.0.0.1",
 						Tags:        ServiceTags([]string{}),
 						NodeMeta:    map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						Weights: api.AgentWeights{
 							Passing: 1,
@@ -320,7 +302,7 @@ func TestHealthConnectServiceQuery_Fetch(t *testing.T) {
 						NodeAddress: "127.0.0.1",
 						Tags:        ServiceTags([]string{}),
 						NodeMeta:    map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						Weights: api.AgentWeights{
 							Passing: 1,
@@ -347,7 +329,7 @@ func TestHealthConnectServiceQuery_Fetch(t *testing.T) {
 						NodeAddress: "127.0.0.1",
 						Tags:        ServiceTags([]string{}),
 						NodeMeta:    map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						Weights: api.AgentWeights{
 							Passing: 1,
@@ -399,26 +381,26 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 	cases := tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
 		return []interface{}{
 			testCase{
-				tenancyHelper.AppendTenancyInfo("consul", tenancy),
-				"consul",
+				tenancyHelper.AppendTenancyInfo("miso", tenancy),
+				"miso",
 				[]*HealthService{
 					{
-						Node:                testConsul.Config.NodeName,
-						NodeAddress:         testConsul.Config.Bind,
+						Node:                testMiso.Config.NodeName,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{},
-						Address:     testConsul.Config.Bind,
-						ID:          "consul",
-						Name:        "consul",
+						Address:     testMiso.Config.Bind,
+						ID:          "miso",
+						Name:        "miso",
 						Tags:        []string{},
 						Status:      "passing",
-						Port:        testConsul.Config.Ports.Server,
+						Port:        testMiso.Config.Ports.Server,
 						Weights: api.AgentWeights{
 							Passing: 1,
 							Warning: 1,
@@ -428,30 +410,30 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 			},
 			testCase{
 				tenancyHelper.AppendTenancyInfo("filters", tenancy),
-				"consul|warning",
+				"miso|warning",
 				[]*HealthService{},
 			},
 			testCase{
 				tenancyHelper.AppendTenancyInfo("multifilter", tenancy),
-				"consul|warning,passing",
+				"miso|warning,passing",
 				[]*HealthService{
 					{
-						Node:                testConsul.Config.NodeName,
-						NodeAddress:         testConsul.Config.Bind,
+						Node:                testMiso.Config.NodeName,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{},
-						Address:     testConsul.Config.Bind,
-						ID:          "consul",
-						Name:        "consul",
+						Address:     testMiso.Config.Bind,
+						ID:          "miso",
+						Name:        "miso",
 						Tags:        []string{},
 						Status:      "passing",
-						Port:        testConsul.Config.Ports.Server,
+						Port:        testMiso.Config.Ports.Server,
 						Weights: api.AgentWeights{
 							Passing: 1,
 							Warning: 1,
@@ -465,18 +447,18 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 				[]*HealthService{
 					{
 						Node:                "node" + tenancy.Partition,
-						NodeAddress:         testConsul.Config.Bind,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{
 							"meta1": "value1",
 						},
-						Address: testConsul.Config.Bind,
+						Address: testMiso.Config.Bind,
 						ID:      "service-meta-default-default",
 						Name:    "service-meta-default-default",
 						Tags:    []string{"tag1"},
@@ -494,16 +476,16 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 				[]*HealthService{
 					{
 						Node:                "node" + tenancy.Partition,
-						NodeAddress:         testConsul.Config.Bind,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{},
-						Address:     testConsul.Config.Bind,
+						Address:     testMiso.Config.Bind,
 						ServiceTaggedAddresses: map[string]api.ServiceAddress{
 							"lan": {
 								Address: "192.0.2.1",
@@ -531,26 +513,26 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 	cases = append(cases, tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
 		return []interface{}{
 			testCase{
-				tenancyHelper.AppendTenancyInfo("consul", tenancy),
-				"consul",
+				tenancyHelper.AppendTenancyInfo("miso", tenancy),
+				"miso",
 				[]*HealthService{
 					{
-						Node:                testConsul.Config.NodeName,
-						NodeAddress:         testConsul.Config.Bind,
+						Node:                testMiso.Config.NodeName,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{},
-						Address:     testConsul.Config.Bind,
-						ID:          "consul",
-						Name:        "consul",
+						Address:     testMiso.Config.Bind,
+						ID:          "miso",
+						Name:        "miso",
 						Tags:        []string{},
 						Status:      "passing",
-						Port:        testConsul.Config.Ports.Server,
+						Port:        testMiso.Config.Ports.Server,
 						Weights: api.AgentWeights{
 							Passing: 1,
 							Warning: 1,
@@ -560,30 +542,30 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 			},
 			testCase{
 				tenancyHelper.AppendTenancyInfo("filters", tenancy),
-				"consul|warning",
+				"miso|warning",
 				[]*HealthService{},
 			},
 			testCase{
 				tenancyHelper.AppendTenancyInfo("multifilter", tenancy),
-				"consul|warning,passing",
+				"miso|warning,passing",
 				[]*HealthService{
 					{
-						Node:                testConsul.Config.NodeName,
-						NodeAddress:         testConsul.Config.Bind,
+						Node:                testMiso.Config.NodeName,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{},
-						Address:     testConsul.Config.Bind,
-						ID:          "consul",
-						Name:        "consul",
+						Address:     testMiso.Config.Bind,
+						ID:          "miso",
+						Name:        "miso",
 						Tags:        []string{},
 						Status:      "passing",
-						Port:        testConsul.Config.Ports.Server,
+						Port:        testMiso.Config.Ports.Server,
 						Weights: api.AgentWeights{
 							Passing: 1,
 							Warning: 1,
@@ -597,18 +579,18 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 				[]*HealthService{
 					{
 						Node:                "node" + tenancy.Partition,
-						NodeAddress:         testConsul.Config.Bind,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{
 							"meta1": "value1",
 						},
-						Address: testConsul.Config.Bind,
+						Address: testMiso.Config.Bind,
 						ID:      fmt.Sprintf("service-meta-%s-%s", tenancy.Partition, tenancy.Namespace),
 						Name:    fmt.Sprintf("service-meta-%s-%s", tenancy.Partition, tenancy.Namespace),
 						Tags:    []string{"tag1"},
@@ -626,16 +608,16 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 				[]*HealthService{
 					{
 						Node:                "node" + tenancy.Partition,
-						NodeAddress:         testConsul.Config.Bind,
+						NodeAddress:         testMiso.Config.Bind,
 						NodeTaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceMeta: map[string]string{},
-						Address:     testConsul.Config.Bind,
+						Address:     testMiso.Config.Bind,
 						ServiceTaggedAddresses: map[string]api.ServiceAddress{
 							"lan": {
 								Address: "192.0.2.1",
@@ -688,143 +670,6 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 
 			assert.Equal(t, tc.exp, act)
 		})
-	}
-}
-
-// TestHealthServiceQuery_Fetch_SamenessGroup ensures that consul-template re-runs when the blocking query updates.
-// The different behaviors of the blocking query, e.g. "when a service becomes unhealthy it should failover,
-// when it becomes healthy again it should fail back", are tested in the Consul codebase.
-func TestHealthServiceQuery_Fetch_SamenessGroup(t *testing.T) {
-	if !tenancyHelper.IsConsulEnterprise() {
-		t.Skip("Enterprise only test")
-	}
-	// Arrange - set up test data
-	catalog := testClients.Consul().Catalog()
-
-	partitionOne := "sg-partition-1"
-	partitionTwo := "sg-partition-2"
-	nodeOne := "node" + partitionOne
-	nodeTwo := "node" + partitionTwo
-	samenessGroup := "test-sameness-group"
-
-	require.NoError(t, testClients.createConsulPartition(partitionOne))
-	require.NoError(t, testClients.createConsulPartition(partitionTwo))
-	require.NoError(t, testClients.createConsulSamenessGroups(samenessGroup, partitionOne, partitionTwo))
-
-	// Register services with the same name in partionOne and partitionTwo and them to a sameness group so that we can test failover.
-	svcName := "sameness-group-service"
-	registerSvc := func(service, node, partition, status string) {
-		checkName := fmt.Sprintf("%s:%s", service, node)
-		svcRegistration := &api.CatalogRegistration{
-			Service: &api.AgentService{
-				ID:        service,
-				Service:   service,
-				Port:      12345,
-				Partition: partition,
-				Namespace: "default",
-				Connect:   &api.AgentServiceConnect{},
-			},
-			Partition: partition,
-			Node:      node,
-			Address:   "127.0.0.1",
-			Checks: api.HealthChecks{
-				&api.HealthCheck{
-					Node:        node,
-					CheckID:     checkName,
-					Name:        checkName,
-					Status:      status,
-					ServiceID:   svcName,
-					ServiceName: svcName,
-				},
-			},
-		}
-
-		_, err := catalog.Register(svcRegistration, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// set up service in each partition
-	registerSvc(svcName, nodeOne, partitionOne, "passing")
-	registerSvc(svcName, nodeTwo, partitionTwo, "passing")
-
-	// Act - fetch the service
-	query := fmt.Sprintf("%s?sameness-group=%s&partition=%s", svcName, samenessGroup, partitionOne)
-	d, err := NewHealthServiceQuery(query)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	svcs, meta, err := d.Fetch(testClients, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Assert that the service instance returned is from the first listed partition.
-	// This is expected because the service is healthy so it shouldn't failover
-	// to other partitions.
-	healthServices := svcs.([]*HealthService)
-	require.True(t, len(healthServices) == 1)
-	require.Equal(t, "node"+partitionOne, healthServices[0].Node)
-
-	// set up blocking query with last index
-	dataCh := make(chan interface{}, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		data, _, err := d.Fetch(testClients, &QueryOptions{WaitIndex: meta.LastIndex})
-		if err != nil {
-			errCh <- err
-			return
-		}
-		dataCh <- data
-	}()
-
-	// update partition one to initiate failover
-	registerSvc(svcName, nodeOne, partitionOne, "critical")
-
-	select {
-	case err := <-errCh:
-		if err != ErrStopped {
-			t.Fatal(err)
-		}
-	case <-time.After(1 * time.Minute):
-		t.Errorf("did not stop")
-	case val := <-dataCh:
-		if val != nil {
-			for _, v := range val.([]*HealthService) {
-				v.NodeID = ""
-				v.Checks = nil
-				// delete any version data from ServiceMeta
-				v.ServiceMeta = filterVersionMeta(v.ServiceMeta)
-				v.NodeTaggedAddresses = filterAddresses(
-					v.NodeTaggedAddresses)
-				v.NodeMeta = filterVersionMeta(v.NodeMeta)
-			}
-		}
-
-		// Assert - verify the results
-		expectedResult := []*HealthService{
-			{
-				// The instance should now be from the failover partition.
-				Node:                nodeTwo,
-				NodeAddress:         testConsul.Config.Bind,
-				ServiceMeta:         map[string]string{},
-				Address:             testConsul.Config.Bind,
-				NodeTaggedAddresses: map[string]string{},
-				NodeMeta:            map[string]string{},
-				Port:                12345,
-				ID:                  svcName,
-				Name:                svcName,
-				Tags:                []string{},
-				Status:              HealthPassing,
-				Weights: api.AgentWeights{
-					Passing: 1,
-					Warning: 1,
-				},
-			},
-		}
-		assert.Equal(t, expectedResult, val)
 	}
 }
 
@@ -1015,7 +860,7 @@ func TestHealthServiceQuery_String_Reflection(t *testing.T) {
 		if setField && prev == query.String() {
 			t.Fatalf("Expected output of String() to change after setting field %q, but got same value as before: %q."+
 				" This likely means you've added a field but haven't updated String(). If the field should change the query, "+
-				"e.g. you add namespace to query a specific Consul namespace, but you don't update String() then other queries"+
+				"e.g. you add namespace to query a specific Miso namespace, but you don't update String() then other queries"+
 				" using the same function will return the same data because String() is used as the cache key. To fix, update"+
 				" String() to change based on your new field.", fieldName, prev)
 		}

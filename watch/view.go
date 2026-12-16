@@ -18,7 +18,7 @@ import (
 var errLookup = fmt.Errorf("lookup error")
 
 // View is a representation of a Dependency and the most recent data it has
-// received from Consul.
+// received from Miso.
 type View struct {
 	// dependency is the dependency that is associated with this View
 	dependency dep.Dependency
@@ -27,8 +27,8 @@ type View struct {
 	// directly to the dependency.
 	clients *dep.ClientSet
 
-	// data is the most-recently-received data from Consul for this View. It is
-	// accompanied by a series of locks and booleans to ensure consistency.
+	// data is the newest data from OpenMiso for this View. The fields below
+	// protect it and give its state.
 	dataLock     sync.RWMutex
 	data         interface{}
 	receivedData bool
@@ -101,14 +101,14 @@ func (v *View) Dependency() dep.Dependency {
 	return v.dependency
 }
 
-// Data returns the most-recently-received data from Consul for this View.
+// Data returns the most-recently-received data from OpenMiso for this View.
 func (v *View) Data() interface{} {
 	v.dataLock.RLock()
 	defer v.dataLock.RUnlock()
 	return v.data
 }
 
-// DataAndLastIndex returns the most-recently-received data from Consul for
+// DataAndLastIndex returns the most-recently-received data from OpenMiso for
 // this view, along with the last index. This is atomic so you will get the
 // index that goes with the data you are fetching.
 func (v *View) DataAndLastIndex() (interface{}, uint64) {
@@ -117,14 +117,22 @@ func (v *View) DataAndLastIndex() (interface{}, uint64) {
 	return v.data, v.lastIndex
 }
 
-// poll queries the Consul instance for data using the fetch function, but also
-// accounts for interrupts on the interrupt channel. This allows the poll
-// function to be fired in a goroutine, but then halted even if the fetch
-// function is in the middle of a blocking query.
+// active returns false after the view stops.
+func (v *View) active() bool {
+	select {
+	case <-v.stopCh:
+		return false
+	default:
+		return true
+	}
+}
+
+// poll gets data from OpenMiso with the fetch function until the view stops. It
+// stops immediately, also while fetch waits for a response.
 func (v *View) poll(viewCh chan<- *View, errCh chan<- error, serverErrCh chan<- error) {
 	var retries int
 
-	for {
+	for v.active() {
 		doneCh := make(chan struct{}, 1)
 		successCh := make(chan struct{}, 1)
 		fetchErrCh := make(chan error, 1)
@@ -153,7 +161,7 @@ func (v *View) poll(viewCh chan<- *View, errCh chan<- error, serverErrCh chan<- 
 			// We successfully received a non-error response from the server. This
 			// does not mean we have data (that's dataCh's job), but rather this
 			// just resets the counter indicating we communicated successfully. For
-			// example, Consul make have an outage, but when it returns, the view
+			// example, OpenMiso make have an outage, but when it returns, the view
 			// is unchanged. We have to reset the counter retries, but not update the
 			// actual template.
 			log.Printf("[TRACE] (view) %s successful contact, resetting retries", v.dependency)
@@ -191,7 +199,7 @@ func (v *View) poll(viewCh chan<- *View, errCh chan<- error, serverErrCh chan<- 
 	}
 }
 
-// fetch queries the Consul instance for the attached dependency. This API
+// fetch queries the OpenMiso instance for the attached dependency. This API
 // promises that either data will be written to doneCh or an error will be
 // written to errCh. It is designed to be run in a goroutine that selects the
 // result of doneCh and errCh. It is assumed that only one instance of fetch

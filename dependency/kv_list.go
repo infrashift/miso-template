@@ -57,7 +57,7 @@ func NewKVListQuery(s string) (*KVListQuery, error) {
 	}
 
 	m := regexpMatch(KVListQueryRe, s)
-	queryParams, err := GetConsulQueryOpts(m, "kv.list")
+	queryParams, err := GetMisoQueryOpts(m, "kv.list")
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func NewKVListQuery(s string) (*KVListQuery, error) {
 	}, nil
 }
 
-// Fetch queries the Consul API defined by the given client.
+// Fetch queries the OpenMiso API defined by the given client.
 func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
@@ -80,9 +80,9 @@ func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}
 	}
 
 	opts = opts.Merge(&QueryOptions{
-		Datacenter:      d.dc,
-		ConsulPartition: d.partition,
-		ConsulNamespace: d.namespace,
+		Datacenter:    d.dc,
+		MisoPartition: d.partition,
+		MisoNamespace: d.namespace,
 	})
 
 	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
@@ -90,7 +90,7 @@ func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}
 		RawQuery: opts.String(),
 	})
 
-	list, qm, err := clients.Consul().KV().List(d.prefix, opts.ToConsulOpts())
+	list, qm, err := clients.Miso().KV().List(d.prefix, opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -149,5 +149,5 @@ func (d *KVListQuery) Stop() {
 
 // Type returns the type of this dependency.
 func (d *KVListQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }

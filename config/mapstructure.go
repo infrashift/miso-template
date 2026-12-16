@@ -58,20 +58,19 @@ func StringToWaitDurationHookFunc() mapstructure.DecodeHookFunc {
 	}
 }
 
-// ConsulStringToStructFunc checks if the value set for the key should actually
-// be a struct and sets the appropriate value in the struct. This is for
-// backwards-compatability with older versions of Consul Template.
-func ConsulStringToStructFunc() mapstructure.DecodeHookFunc {
+// MisoStringToStructFunc accepts a string in the place of a structure. The
+// string is then the address in the structure.
+func MisoStringToStructFunc() mapstructure.DecodeHookFunc {
 	return func(
 		f reflect.Type,
 		t reflect.Type,
 		data interface{},
 	) (interface{}, error) {
-		if t == reflect.TypeOf(ConsulConfig{}) && f.Kind() == reflect.String {
-			log.Println("[WARN] consul now accepts a stanza instead of a string. " +
-				"Update your configuration files and change consul = \"\" to " +
-				"consul { } instead.")
-			return &ConsulConfig{
+		if t == reflect.TypeOf(MisoConfig{}) && f.Kind() == reflect.String {
+			log.Println("[WARN] miso now accepts a stanza instead of a string. " +
+				"Update your configuration files and change miso = \"\" to " +
+				"miso { } instead.")
+			return &MisoConfig{
 				Address: String(data.(string)),
 			}, nil
 		}

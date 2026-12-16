@@ -19,8 +19,7 @@ import (
 // demonstrate the dependencies, polling, and rerendering features available in
 // the manager
 func Example() {
-	// Consul-template uses the standard logger, which needs to be silenced
-	// in this example
+	// The program uses the standard logger. This example does not show the log.
 	log.SetOutput(io.Discard)
 
 	// Define a template

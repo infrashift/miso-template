@@ -28,7 +28,7 @@ import (
 
 const (
 	// viewLimit is the number of views that we consider reasonable before we
-	// warn the user that they might be DDoSing their Consul cluster.
+	// warn the user that they might be DDoSing their OpenMiso cluster.
 	viewLimit = 128
 )
 
@@ -1168,24 +1168,24 @@ func (r *Runner) allTemplatesRendered() bool {
 func (r *Runner) childEnv() []string {
 	m := make(map[string]string)
 
-	if config.StringPresent(r.config.Consul.Address) {
-		m["CONSUL_HTTP_ADDR"] = config.StringVal(r.config.Consul.Address)
+	if config.StringPresent(r.config.Miso.Address) {
+		m["MISO_HTTP_ADDR"] = config.StringVal(r.config.Miso.Address)
 	}
 
-	if config.BoolVal(r.config.Consul.Auth.Enabled) {
-		m["CONSUL_HTTP_AUTH"] = r.config.Consul.Auth.String()
+	if config.BoolVal(r.config.Miso.Auth.Enabled) {
+		m["MISO_HTTP_AUTH"] = r.config.Miso.Auth.String()
 	}
 
-	if config.StringPresent(r.config.Consul.Token) {
-		m["CONSUL_HTTP_TOKEN"] = config.StringVal(r.config.Consul.Token)
+	if config.StringPresent(r.config.Miso.Token) {
+		m["MISO_HTTP_TOKEN"] = config.StringVal(r.config.Miso.Token)
 	}
 
-	if config.StringPresent(r.config.Consul.TokenFile) {
-		m["CONSUL_HTTP_TOKEN_FILE"] = config.StringVal(r.config.Consul.TokenFile)
+	if config.StringPresent(r.config.Miso.TokenFile) {
+		m["MISO_HTTP_TOKEN_FILE"] = config.StringVal(r.config.Miso.TokenFile)
 	}
 
-	m["CONSUL_HTTP_SSL"] = strconv.FormatBool(config.BoolVal(r.config.Consul.SSL.Enabled))
-	m["CONSUL_HTTP_SSL_VERIFY"] = strconv.FormatBool(config.BoolVal(r.config.Consul.SSL.Verify))
+	m["MISO_HTTP_SSL"] = strconv.FormatBool(config.BoolVal(r.config.Miso.SSL.Enabled))
+	m["MISO_HTTP_SSL_VERIFY"] = strconv.FormatBool(config.BoolVal(r.config.Miso.SSL.Verify))
 
 	if config.StringPresent(r.config.OpenBao.Address) {
 		m["BAO_ADDR"] = config.StringVal(r.config.OpenBao.Address)
@@ -1399,29 +1399,29 @@ func findCommand(c *config.TemplateConfig, templates []*config.TemplateConfig) *
 func NewClientSet(c *config.Config) (*dep.ClientSet, error) {
 	clients := dep.NewClientSet()
 
-	if err := clients.CreateConsulClient(&dep.CreateConsulClientInput{
-		Address:                      config.StringVal(c.Consul.Address),
-		Namespace:                    config.StringVal(c.Consul.Namespace),
-		Token:                        config.StringVal(c.Consul.Token),
-		TokenFile:                    config.StringVal(c.Consul.TokenFile),
-		AuthEnabled:                  config.BoolVal(c.Consul.Auth.Enabled),
-		AuthUsername:                 config.StringVal(c.Consul.Auth.Username),
-		AuthPassword:                 config.StringVal(c.Consul.Auth.Password),
-		SSLEnabled:                   config.BoolVal(c.Consul.SSL.Enabled),
-		SSLVerify:                    config.BoolVal(c.Consul.SSL.Verify),
-		SSLCert:                      config.StringVal(c.Consul.SSL.Cert),
-		SSLKey:                       config.StringVal(c.Consul.SSL.Key),
-		SSLCACert:                    config.StringVal(c.Consul.SSL.CaCert),
-		SSLCAPath:                    config.StringVal(c.Consul.SSL.CaPath),
-		ServerName:                   config.StringVal(c.Consul.SSL.ServerName),
-		TransportDialKeepAlive:       config.TimeDurationVal(c.Consul.Transport.DialKeepAlive),
-		TransportDialTimeout:         config.TimeDurationVal(c.Consul.Transport.DialTimeout),
-		TransportDisableKeepAlives:   config.BoolVal(c.Consul.Transport.DisableKeepAlives),
-		TransportIdleConnTimeout:     config.TimeDurationVal(c.Consul.Transport.IdleConnTimeout),
-		TransportMaxIdleConns:        config.IntVal(c.Consul.Transport.MaxIdleConns),
-		TransportMaxIdleConnsPerHost: config.IntVal(c.Consul.Transport.MaxIdleConnsPerHost),
-		TransportMaxConnsPerHost:     config.IntVal(c.Consul.Transport.MaxConnsPerHost),
-		TransportTLSHandshakeTimeout: config.TimeDurationVal(c.Consul.Transport.TLSHandshakeTimeout),
+	if err := clients.CreateMisoClient(&dep.CreateMisoClientInput{
+		Address:                      config.StringVal(c.Miso.Address),
+		Namespace:                    config.StringVal(c.Miso.Namespace),
+		Token:                        config.StringVal(c.Miso.Token),
+		TokenFile:                    config.StringVal(c.Miso.TokenFile),
+		AuthEnabled:                  config.BoolVal(c.Miso.Auth.Enabled),
+		AuthUsername:                 config.StringVal(c.Miso.Auth.Username),
+		AuthPassword:                 config.StringVal(c.Miso.Auth.Password),
+		SSLEnabled:                   config.BoolVal(c.Miso.SSL.Enabled),
+		SSLVerify:                    config.BoolVal(c.Miso.SSL.Verify),
+		SSLCert:                      config.StringVal(c.Miso.SSL.Cert),
+		SSLKey:                       config.StringVal(c.Miso.SSL.Key),
+		SSLCACert:                    config.StringVal(c.Miso.SSL.CaCert),
+		SSLCAPath:                    config.StringVal(c.Miso.SSL.CaPath),
+		ServerName:                   config.StringVal(c.Miso.SSL.ServerName),
+		TransportDialKeepAlive:       config.TimeDurationVal(c.Miso.Transport.DialKeepAlive),
+		TransportDialTimeout:         config.TimeDurationVal(c.Miso.Transport.DialTimeout),
+		TransportDisableKeepAlives:   config.BoolVal(c.Miso.Transport.DisableKeepAlives),
+		TransportIdleConnTimeout:     config.TimeDurationVal(c.Miso.Transport.IdleConnTimeout),
+		TransportMaxIdleConns:        config.IntVal(c.Miso.Transport.MaxIdleConns),
+		TransportMaxIdleConnsPerHost: config.IntVal(c.Miso.Transport.MaxIdleConnsPerHost),
+		TransportMaxConnsPerHost:     config.IntVal(c.Miso.Transport.MaxConnsPerHost),
+		TransportTLSHandshakeTimeout: config.TimeDurationVal(c.Miso.Transport.TLSHandshakeTimeout),
 	}); err != nil {
 		return nil, fmt.Errorf("runner: %s", err)
 	}
@@ -1472,7 +1472,7 @@ func newWatcher(c *config.Config, clients *dep.ClientSet) *watch.Watcher {
 		BlockQueryWaitTime:    config.TimeDurationVal(c.BlockQueryWaitTime),
 		RenewOpenBao:          clients.OpenBao().Token() != "" && config.BoolVal(c.OpenBao.RenewToken),
 		OpenBaoAgentTokenFile: config.StringVal(c.OpenBao.OpenBaoAgentTokenFile),
-		RetryFuncConsul:       watch.RetryFunc(c.Consul.Retry.RetryFunc()),
+		RetryFuncMiso:         watch.RetryFunc(c.Miso.Retry.RetryFunc()),
 		FailLookupErrors:      c.ErrOnFailedLookup,
 		// TODO: Add a reasonable default retry - right now this only affects
 		// "local" dependencies like reading a file from disk.

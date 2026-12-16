@@ -200,16 +200,12 @@ func TestKVGetQuery_Fetch(t *testing.T) {
 
 	for _, tenancy := range tenancyHelper.TestTenancies() {
 		key := "test-kv-get/key"
-		if tenancyHelper.IsConsulEnterprise() {
-			key += fmt.Sprintf("?partition=%s&namespace=%s", tenancy.Partition, tenancy.Namespace)
-		}
-		testConsul.SetKVString(t, key, fmt.Sprintf("value-%s-%s", tenancy.Partition, tenancy.Namespace))
+		key += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
+		testMiso.SetKVString(t, key, fmt.Sprintf("value-%s-%s", tenancy.Partition, tenancy.Namespace))
 
 		emptyKey := "test-kv-get/key_empty"
-		if tenancyHelper.IsConsulEnterprise() {
-			emptyKey += fmt.Sprintf("?partition=%s&namespace=%s", tenancy.Partition, tenancy.Namespace)
-		}
-		testConsul.SetKVString(t, emptyKey, "")
+		emptyKey += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
+		testMiso.SetKVString(t, emptyKey, "")
 	}
 
 	type testCase struct {
@@ -277,9 +273,7 @@ func TestKVGetQuery_Fetch(t *testing.T) {
 
 	tenancyHelper.RunWithTenancies(func(tenancy *test.Tenancy) {
 		kvQuery := "test-kv-get/key"
-		if tenancyHelper.IsConsulEnterprise() {
-			kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
-		}
+		kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
 		d, err := NewKVGetQuery(kvQuery)
 		if err != nil {
 			t.Fatal(err)
@@ -318,9 +312,7 @@ func TestKVGetQuery_Fetch(t *testing.T) {
 
 	tenancyHelper.RunWithTenancies(func(tenancy *test.Tenancy) {
 		kvQuery := "test-kv-get/key"
-		if tenancyHelper.IsConsulEnterprise() {
-			kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
-		}
+		kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
 		d, err := NewKVGetQuery(kvQuery)
 		if err != nil {
 			t.Fatal(err)
@@ -342,7 +334,7 @@ func TestKVGetQuery_Fetch(t *testing.T) {
 			dataCh <- data
 		}()
 
-		testConsul.SetKVString(t, kvQuery, "new-value")
+		testMiso.SetKVString(t, kvQuery, "new-value")
 
 		select {
 		case err := <-errCh:

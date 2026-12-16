@@ -14,7 +14,7 @@
 #   TOOLS_DIR         install root (default: .tools in the repository)
 #   TOOLS_GITHUB_URL  base URL for GitHub release files (default: https://github.com)
 #   TOOLS_GO_URL      base URL for Go release files (default: https://go.dev/dl)
-#   TOOLS_HASHICORP_URL  base URL for the test servers (default: https://releases.hashicorp.com)
+#   MISO_DIR          OpenMiso repository for the test server (default: ../consul)
 # A mirror that serves the same paths can stand in for each base URL; the
 # SHA-256 checks stay the same.
 set -euo pipefail
@@ -24,7 +24,6 @@ repo="$(cd "$here/.." && pwd)"
 tools_dir="${TOOLS_DIR:-$repo/.tools}"
 gh_url="${TOOLS_GITHUB_URL:-https://github.com}"
 go_url="${TOOLS_GO_URL:-https://go.dev/dl}"
-hc_url="${TOOLS_HASHICORP_URL:-https://releases.hashicorp.com}"
 bin_dir="$tools_dir/bin"
 stamps="$tools_dir/.stamps"
 lock() { "$here/lock-value.sh" "$1" "$repo/tools.lock"; }
@@ -106,6 +105,26 @@ go_tool() {
   echo "Installed $name"
 }
 
+# install_miso builds the miso command from the pinned commit of OpenMiso.
+# MISO_DIR is the OpenMiso repository.
+install_miso() {
+  local want source_dir="${MISO_DIR:-$repo/../consul}" pkg=github.com/infrashift/openmiso
+  want="$(lock MISO_COMMIT)"
+  if current miso "$want" && [[ -x "$bin_dir/miso" ]]; then
+    echo "Found miso"
+    return 0
+  fi
+  if ! git -C "$source_dir" cat-file -e "$want^{commit}" 2>/dev/null; then
+    echo "FAIL  $source_dir does not have the OpenMiso commit $want" >&2
+    exit 1
+  fi
+  mkdir -p "$work/openmiso"
+  git -C "$source_dir" archive "$want" | tar -xf - -C "$work/openmiso"
+  (cd "$work/openmiso" && CGO_ENABLED=0 GOTOOLCHAIN=local "$tools_dir/go/bin/go" build -trimpath \
+    -ldflags "-s -w -X $pkg/version.GitCommit=$want" -o "$work/miso" .)
+  put "$work/miso" miso "$want"
+}
+
 install_one() {
   local v
   case "$1" in
@@ -137,9 +156,7 @@ install_one() {
       v="$(lock WHAC_VERSION)"
       release whac WHAC_SHA256 "$gh_url/infrashift/whac-a-leak/releases/download/$v/whac_${v#v}_linux_amd64.tar.gz" \
         whac.tgz "whac_${v#v}_linux_amd64/whac" ;;
-    consul)
-      v="$(lock CONSUL_VERSION)"
-      release consul CONSUL_SHA256 "$hc_url/consul/$v/consul_${v}_linux_amd64.zip" consul.zip consul ;;
+    miso) install_miso ;;
     bao)
       v="$(lock BAO_VERSION)"
       release bao BAO_SHA256 "$gh_url/openbao/openbao/releases/download/v$v/openbao_${v}_linux_amd64.tar.gz" \
@@ -153,7 +170,7 @@ install_one() {
 }
 
 all=(zmake go golangci-lint shellcheck okfw semscope lexiscope whac govulncheck gotestsum
-  consul bao)
+  miso bao)
 if [[ $# -eq 0 ]]; then
   set -- "${all[@]}"
 fi

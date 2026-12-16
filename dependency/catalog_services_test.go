@@ -125,7 +125,7 @@ func TestCatalogServicesQuery_Fetch(t *testing.T) {
 						Tags: ServiceTags([]string{}),
 					},
 					{
-						Name: "consul",
+						Name: "miso",
 						Tags: ServiceTags([]string{}),
 					},
 					{
@@ -158,7 +158,7 @@ func TestCatalogServicesQuery_Fetch(t *testing.T) {
 						Tags: ServiceTags([]string{}),
 					},
 					{
-						Name: "consul",
+						Name: "miso",
 						Tags: ServiceTags([]string{}),
 					},
 					{

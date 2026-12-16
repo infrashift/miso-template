@@ -14,18 +14,14 @@ tools="${TOOLS:-$root/.tools}"
 gotestsum_cmd="${GOTESTSUM:-$tools/bin/gotestsum}"
 [[ $# -gt 0 ]] || set -- ./...
 
-# The tests start the consul and bao binaries that they find on PATH.
+# The tests start the miso and bao binaries that they find on PATH.
 # Put the pinned test servers first, so that the tests never run other ones.
-for srv in consul bao; do
+for srv in miso bao; do
   [[ -x "$tools/bin/$srv" ]] || { echo "$srv is missing: run 'zmake tools-install' first" >&2; exit 2; }
 done
 export PATH="$tools/bin:$PATH"
 export CGO_ENABLED=1
 umask 0022
-
-# These two tests need Consul 1.17, which has no open-source license. Phase 3
-# removes the two template functions and these tests.
-skip='^(TestListExportedServicesQuery_Fetch|TestListImportedServicesQuery_Fetch)$'
 
 # A test that passes on a second run is flaky. The rerun report lists each
 # flaky test. Add each one to the bug register in the OKF wiki. The packages
@@ -47,7 +43,7 @@ run_once() {
     --junitfile="$reports/junit-$name.xml" \
     --jsonfile="$reports/test-$name.json" \
     --packages="$*" -- \
-    -race -count=1 -p 1 -timeout=10m -skip "$skip" -tags "${GO_TAGS:-}" || rc=$?
+    -race -count=1 -p 1 -timeout=10m -tags "${GO_TAGS:-}" || rc=$?
   if [[ "$rc" -eq 0 && -s "$rerun_report" ]]; then
     echo "NOTE  flaky tests passed on a rerun. See $rerun_report:" >&2
     cat "$rerun_report" >&2

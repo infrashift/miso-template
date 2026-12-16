@@ -7,13 +7,13 @@ import (
 	"context"
 	"encoding/gob"
 	"fmt"
-	"github.com/hashicorp/consul/api"
-	"github.com/pkg/errors"
 	"log"
 	"net/url"
 	"regexp"
 	"sort"
 	"time"
+
+	"github.com/infrashift/openmiso/api"
 )
 
 var (
@@ -30,15 +30,15 @@ func init() {
 	gob.Register([]*PeeringRemoteInfo{})
 }
 
-// ListPeeringQuery fetches all peering for a Consul cluster.
-// https://developer.hashicorp.com/consul/api-docs/peering#list-all-peerings
+// ListPeeringQuery fetches all peering for a OpenMiso cluster.
+// https://developer.hashicorp.com/miso/api-docs/peering#list-all-peerings
 type ListPeeringQuery struct {
 	stopCh chan struct{}
 
 	partition string
 }
 
-// Peering represent the response of the Consul peering API.
+// Peering represent the response of the OpenMiso peering API.
 type Peering struct {
 	ID                  string
 	Name                string
@@ -72,7 +72,7 @@ func NewListPeeringQuery(s string) (*ListPeeringQuery, error) {
 
 	m := regexpMatch(ListPeeringQueryRe, s)
 
-	queryParams, err := GetConsulQueryOpts(m, "list.peering")
+	queryParams, err := GetMisoQueryOpts(m, "list.peering")
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (l *ListPeeringQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 	}
 
 	opts = opts.Merge(&QueryOptions{
-		ConsulPartition: l.partition,
+		MisoPartition: l.partition,
 	})
 
 	log.Printf("[TRACE] %s: GET %s", l, &url.URL{
@@ -99,9 +99,9 @@ func (l *ListPeeringQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 		RawQuery: opts.String(),
 	})
 
-	p, meta, err := clients.Consul().Peerings().List(context.Background(), opts.ToConsulOpts())
+	p, meta, err := clients.Miso().Peerings().List(context.Background(), opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, l.String())
+		return nil, nil, fmt.Errorf("%s: %w", l, err)
 	}
 
 	log.Printf("[TRACE] %s: returned %d results", l, len(p))
@@ -163,7 +163,7 @@ func (l *ListPeeringQuery) Stop() {
 }
 
 func (l *ListPeeringQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }
 
 func (l *ListPeeringQuery) CanShare() bool {

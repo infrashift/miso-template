@@ -24,9 +24,13 @@ description: "The program speaks to OpenMiso only, so the functions that OpenMis
 - Phase 3 replaces the Consul modules with `github.com/infrashift/openmiso/api` and `github.com/infrashift/openmiso/sdk`.
 - Phase 3 removes the functions `exportedServices` and `importedServices`, and the sameness group option.
 - Phase 3 changes the `consul` configuration block to `miso`, and the `CONSUL_*` variables to `MISO_*`.
+- The program does not read short names for `MISO_HTTP_TOKEN` and `MISO_HTTP_TOKEN_FILE`. consul-template had the short names `CONSUL_TOKEN` and `CONSUL_TOKEN_FILE`.
+- `tools.lock` has the OpenMiso commit for the test server. The script `install-tools.sh` builds it from `../consul`, or from the directory in `MISO_DIR`.
+- The namespaces and the partitions stay, because OpenMiso has them. All the tests for them run. With the free version of Consul, they did not run.
 
 ## Consequences
 
 - The program does not work with HashiCorp Consul after phase 3.
 - The OpenMiso repository is private and has no module tags. Until it has them, `go.mod` needs a `replace` line to the local tree. The CI workflow must also get the OpenMiso modules. Ask the project owner before you push a tag.
+- The `replace` lines use the files in `../consul`, not a pinned commit. So a change in that tree can change this program.
 - The tests need the `miso` program of OpenMiso.

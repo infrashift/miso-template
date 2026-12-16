@@ -9,11 +9,12 @@ import (
 )
 
 // TestRemovedFunctions shows that a template that calls a removed function
-// gives an error (ADR-0004).
+// gives an error (ADR-0004, ADR-0007).
 func TestRemovedFunctions(t *testing.T) {
 	removed := []string{
 		"nomadService", "nomadServices",
 		"nomadVar", "nomadVarExists", "nomadVarList", "nomadVarListSafe",
+		"exportedServices", "importedServices",
 	}
 	for _, name := range removed {
 		t.Run(name, func(t *testing.T) {

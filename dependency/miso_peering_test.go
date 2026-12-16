@@ -3,11 +3,11 @@ package dependency
 import (
 	"context"
 	"fmt"
-	"github.com/hashicorp/consul-template/test"
-	"github.com/hashicorp/consul/api"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/infrashift/openmiso/api"
+	"github.com/stretchr/testify/require"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -86,52 +86,33 @@ func TestListPeeringsQuery_Fetch(t *testing.T) {
 	}
 	assert.Equal(t, expectedPeerNames, peerNames)
 
-	client := testClients.Consul()
-	th, err := test.NewTenancyHelper(client)
+	client := testClients.Miso()
+	// Start a query that waits for a change.
+	type result struct {
+		data interface{}
+		err  error
+	}
+	resultCh := make(chan result, 1)
+	go func() {
+		data, _, fetchErr := p.Fetch(testClients, &QueryOptions{WaitIndex: meta.LastIndex})
+		resultCh <- result{data: data, err: fetchErr}
+	}()
+
+	request := api.PeeringGenerateTokenRequest{PeerName: "baz"}
+	_, _, err = client.Peerings().GenerateToken(t.Context(), request, nil)
 	require.NoError(t, err)
-	if th.IsConsulEnterprise() {
-		// set up blocking query with last index
-		dataCh := make(chan interface{}, 1)
-		errCh := make(chan error, 1)
-		go func() {
-			data, _, err := p.Fetch(testClients, &QueryOptions{WaitIndex: meta.LastIndex})
-			if err != nil {
-				errCh <- err
-				return
-			}
-			dataCh <- data
-		}()
+	t.Cleanup(func() {
+		// The test context ends before this function starts.
+		_, deleteErr := client.Peerings().Delete(context.Background(), request.PeerName, nil)
+		assert.NoError(t, deleteErr)
+	})
 
-		tenancy := th.Tenancy("default.baz")
-		ap := &api.Partition{Name: tenancy.Partition}
-		partition, _, err := client.Partitions().Create(context.Background(), ap, nil)
-		defer func() {
-			_, _ = client.Partitions().Delete(context.Background(), partition.Name, nil)
-		}()
-		require.NoError(t, err)
-		generateReq := api.PeeringGenerateTokenRequest{PeerName: "baz", Partition: tenancy.Partition}
-		_, _, err = client.Peerings().GenerateToken(context.Background(), generateReq, &api.WriteOptions{})
-		require.NoError(t, err)
-		defer func() {
-			_, _ = client.Peerings().Delete(context.Background(), generateReq.PeerName, nil)
-		}()
-
-		// create another peer
-		err = testClients.createConsulPeerings(tenancy)
-		require.NoError(t, err)
-
-		select {
-		case err := <-errCh:
-			if err != ErrStopped {
-				t.Fatal(err)
-			}
-		case <-time.After(1 * time.Minute):
-			t.Errorf("did not stop")
-		case val := <-dataCh:
-			if val != nil {
-				require.Equal(t, 3, len(val.([]*Peering)))
-			}
-		}
+	select {
+	case got := <-resultCh:
+		require.NoError(t, got.err)
+		require.Len(t, got.data, 3)
+	case <-time.After(1 * time.Minute):
+		t.Error("the query did not return after the change")
 	}
 }
 

@@ -26,7 +26,7 @@ func init() {
 	gob.Register([]*CatalogSnippet{})
 }
 
-// CatalogSnippet is a catalog entry in Consul.
+// CatalogSnippet is a catalog entry in Miso.
 type CatalogSnippet struct {
 	Name string
 	Tags ServiceTags
@@ -49,7 +49,7 @@ func NewCatalogServicesQuery(s string) (*CatalogServicesQuery, error) {
 	}
 
 	m := regexpMatch(CatalogServicesQueryRe, s)
-	queryParams, err := GetConsulQueryOpts(m, "catalog.services")
+	queryParams, err := GetMisoQueryOpts(m, "catalog.services")
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func NewCatalogServicesQuery(s string) (*CatalogServicesQuery, error) {
 	}, nil
 }
 
-// Fetch queries the Consul API defined by the given client and returns a slice
+// Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of CatalogService objects.
 func (d *CatalogServicesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
@@ -74,9 +74,9 @@ func (d *CatalogServicesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (in
 	// default to the query params present while creating NewCatalogServicesQuery
 	// and then merge with the query params present in the query
 	defaultOpts := &QueryOptions{
-		Datacenter:      d.dc,
-		ConsulPartition: d.partition,
-		ConsulNamespace: d.namespace,
+		Datacenter:    d.dc,
+		MisoPartition: d.partition,
+		MisoNamespace: d.namespace,
 	}
 
 	opts = defaultOpts.Merge(opts)
@@ -86,7 +86,7 @@ func (d *CatalogServicesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (in
 		RawQuery: opts.String(),
 	})
 
-	entries, qm, err := clients.Consul().Catalog().Services(opts.ToConsulOpts())
+	entries, qm, err := clients.Miso().Catalog().Services(opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -143,7 +143,7 @@ func (d *CatalogServicesQuery) Stop() {
 
 // Type returns the type of this dependency.
 func (d *CatalogServicesQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }
 
 // ByName is a sortable slice of CatalogService structs.

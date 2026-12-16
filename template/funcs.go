@@ -28,8 +28,8 @@ import (
 	"dario.cat/mergo"
 	"github.com/BurntSushi/toml"
 	spewLib "github.com/davecgh/go-spew/spew"
-	"github.com/hashicorp/consul/api"
 	socktmpl "github.com/hashicorp/go-sockaddr/template"
+	"github.com/infrashift/openmiso/api"
 	"github.com/pkg/errors"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -89,58 +89,6 @@ func partitionsFunc(b *Brain, used, missing *dep.Set) func() ([]*dep.Partition, 
 
 		if value, ok := b.Recall(d); ok {
 			return value.([]*dep.Partition), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// exportedServicesFunc returns or accumulates partition dependencies.
-func exportedServicesFunc(b *Brain, used, missing *dep.Set) func(...string) ([]dep.ExportedService, error) {
-	return func(s ...string) ([]dep.ExportedService, error) {
-		result := []dep.ExportedService{}
-
-		if len(s) > 1 {
-			return result, errors.New("exportedServices: wrong number of arguments, expected 0 or 1")
-		}
-
-		d, err := dep.NewListExportedServicesQuery(strings.Join(s, ""))
-		if err != nil {
-			return result, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]dep.ExportedService), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// importedServicesFunc returns or accumulates imported services dependencies for a partition.
-func importedServicesFunc(b *Brain, used, missing *dep.Set) func(string) ([]dep.ImportedService, error) {
-	return func(partition string) ([]dep.ImportedService, error) {
-		result := []dep.ImportedService{}
-
-		if partition == "" {
-			return result, errors.New("importedServices: partition name is required")
-		}
-
-		d, err := dep.NewListImportedServicesQuery(partition)
-		if err != nil {
-			return result, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]dep.ImportedService), nil
 		}
 
 		missing.Add(d)
@@ -807,7 +755,7 @@ func base64URLEncode(s string) (string, error) {
 //	elasticsearch/b //=> "2"
 //	redis/a/b //=> "3"
 //
-// Passing the result from Consul through byTag would yield:
+// For this result from OpenMiso, byTag returns:
 //
 //		map[string]map[string]string{
 //	  	"elasticsearch": &dep.KeyPair{"a": "1"}, &dep.KeyPair{"b": "2"},

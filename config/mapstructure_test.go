@@ -114,9 +114,9 @@ func TestStringToWaitDurationHookFunc(t *testing.T) {
 	}
 }
 
-func TestConsulStringToStructFunc(t *testing.T) {
-	f := ConsulStringToStructFunc()
-	consulVal := reflect.ValueOf(ConsulConfig{})
+func TestMisoStringToStructFunc(t *testing.T) {
+	f := MisoStringToStructFunc()
+	misoVal := reflect.ValueOf(MisoConfig{})
 
 	cases := []struct {
 		name     string
@@ -126,20 +126,20 @@ func TestConsulStringToStructFunc(t *testing.T) {
 	}{
 		{
 			"address",
-			reflect.ValueOf("1.2.3.4"), consulVal,
-			&ConsulConfig{
+			reflect.ValueOf("1.2.3.4"), misoVal,
+			&MisoConfig{
 				Address: String("1.2.3.4"),
 			},
 			false,
 		},
 		{
 			"not_string",
-			consulVal, consulVal,
-			ConsulConfig{},
+			misoVal, misoVal,
+			MisoConfig{},
 			false,
 		},
 		{
-			"not_consul",
+			"not_miso",
 			reflect.ValueOf("test"), reflect.ValueOf(""),
 			"test",
 			false,

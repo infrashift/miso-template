@@ -38,7 +38,7 @@ func NewKVGetQuery(s string) (*KVGetQuery, error) {
 	}
 
 	m := regexpMatch(KVGetQueryRe, s)
-	queryParams, err := GetConsulQueryOpts(m, "kv.get")
+	queryParams, err := GetMisoQueryOpts(m, "kv.get")
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func NewKVGetQuery(s string) (*KVGetQuery, error) {
 	}, nil
 }
 
-// Fetch queries the Consul API defined by the given client.
+// Fetch queries the OpenMiso API defined by the given client.
 func (d *KVGetQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
@@ -60,9 +60,9 @@ func (d *KVGetQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{},
 	}
 
 	opts = opts.Merge(&QueryOptions{
-		Datacenter:      d.dc,
-		ConsulPartition: d.partition,
-		ConsulNamespace: d.namespace,
+		Datacenter:    d.dc,
+		MisoPartition: d.partition,
+		MisoNamespace: d.namespace,
 	})
 
 	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
@@ -70,10 +70,9 @@ func (d *KVGetQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{},
 		RawQuery: opts.String(),
 	})
 
-	// NOTE that the Consul HTTP KV API returns a 404 on failed gets, but the
-	// Consul Go API Package ignores those for KV Gets, returning nil data and
-	// a nil error (ie. only qm will have a value).
-	pair, qm, err := clients.Consul().KV().Get(d.key, opts.ToConsulOpts())
+	// If the key does not exist, the OpenMiso client returns no pair and no
+	// error.
+	pair, qm, err := clients.Miso().KV().Get(d.key, opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -130,5 +129,5 @@ func (d *KVGetQuery) Stop() {
 
 // Type returns the type of this dependency.
 func (d *KVGetQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }

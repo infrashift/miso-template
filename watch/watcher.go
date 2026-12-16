@@ -17,7 +17,7 @@ const dataBufferSize = 2048
 
 type RetryFunc func(int) (bool, time.Duration)
 
-// Watcher is a top-level manager for views that poll Consul for data.
+// Watcher is a top-level manager for views that poll OpenMiso for data.
 type Watcher struct {
 	sync.Mutex
 
@@ -55,7 +55,7 @@ type Watcher struct {
 	stopped bool
 
 	// retryFuncs specifies the different ways to retry based on the upstream.
-	retryFuncConsul  RetryFunc
+	retryFuncMiso    RetryFunc
 	retryFuncDefault RetryFunc
 	retryFuncOpenBao RetryFunc
 }
@@ -87,7 +87,7 @@ type NewWatcherInput struct {
 	OpenBaoAgentTokenFile string
 
 	// RetryFuncs specify the different ways to retry based on the upstream.
-	RetryFuncConsul  RetryFunc
+	RetryFuncMiso    RetryFunc
 	RetryFuncDefault RetryFunc
 	RetryFuncOpenBao RetryFunc
 }
@@ -104,7 +104,7 @@ func NewWatcher(i *NewWatcherInput) *Watcher {
 		once:               i.Once,
 		blockQueryWaitTime: i.BlockQueryWaitTime,
 		failLookupErrors:   i.FailLookupErrors,
-		retryFuncConsul:    i.RetryFuncConsul,
+		retryFuncMiso:      i.RetryFuncMiso,
 		retryFuncDefault:   i.RetryFuncDefault,
 		retryFuncOpenBao:   i.RetryFuncOpenBao,
 	}
@@ -161,8 +161,8 @@ func (w *Watcher) Add(d dep.Dependency) (bool, error) {
 	// Choose the correct retry function based off of the dependency's type.
 	var retryFunc RetryFunc
 	switch d.Type() {
-	case dep.TypeConsul:
-		retryFunc = w.retryFuncConsul
+	case dep.TypeMiso:
+		retryFunc = w.retryFuncMiso
 	case dep.TypeOpenBao:
 		retryFunc = w.retryFuncOpenBao
 	default:

@@ -26,17 +26,23 @@ CalVer number.
 
 ### Added
 
-- The configuration block `openbao`, the options `-openbao-*` and the
-  environment variables `BAO_*`.
+- The configuration blocks `miso` and `openbao`, the options `-miso-*` and
+  `-openbao-*`, and the environment variables `MISO_*` and `BAO_*`.
 
 ### Changed
 
+- OpenMiso replaces Consul. Change the `consul` block to `miso`, the options
+  `-consul-*` to `-miso-*`, and the variables `CONSUL_*` to `MISO_*`. For
+  `CONSUL_TOKEN`, use `MISO_HTTP_TOKEN`. For `CONSUL_TOKEN_FILE`, use
+  `MISO_HTTP_TOKEN_FILE`. The program gives an error for a `consul` block. It
+  does not work with a HashiCorp Consul server.
 - OpenBao replaces Vault. Change the `vault` block to `openbao`,
   `vault_agent_token_file` to `openbao_agent_token_file`, the options
   `-vault-*` to `-openbao-*`, and the variables `VAULT_*` to `BAO_*`. The
   program gives an error for a `vault` block, and it ignores the `VAULT_*`
   variables.
-- A child process gets the `BAO_*` variables, not the `VAULT_*` variables.
+- A child process gets the `MISO_*` and `BAO_*` variables, not the `CONSUL_*`
+  and `VAULT_*` variables.
 - The variables of the client library that have no setting in the configuration,
   for example `BAO_MAX_RETRIES` and `BAO_CLIENT_TIMEOUT`, have no effect.
 - The build needs Go 1.27. The Go modules have new versions.
@@ -47,22 +53,28 @@ CalVer number.
   `lease_renewal_threshold`.
 - The renewal time of a certificate has a random part. Many clients then do not
   call OpenBao at the same time.
+- With deduplication, the program ignores data that is older than `max_stale`
+  and asks the leader of the servers again.
 - An incorrect type in a response of the server does not stop the program.
 
 ### Security
 
-- The debug log does not contain the Kubernetes service account token.
+- The debug log does not contain the OpenMiso token or the Kubernetes service
+  account token.
 - `golang.org/x/net` v0.65.0 corrects GO-2026-7051.
 
 ### Removed
 
+- The template functions `exportedServices` and `importedServices`, and the
+  query parameter `sameness-group`. OpenMiso does not have them.
+- The `consul` configuration block, the `-consul-*` options and the support for
+  the `CONSUL_*` variables.
 - The `vault` configuration block, the `-vault-*` options and the support for
   the `VAULT_*` variables.
 - The template functions `nomadService`, `nomadServices`, `nomadVar`,
   `nomadVarExists`, `nomadVarList` and `nomadVarListSafe`, and the `nomad`
   configuration block. A template or a configuration that uses them gives an
   error.
-- The HashiCorp release pipeline, the HashiCorp GitHub workflows and the
-  Dependabot configuration.
+- The HashiCorp release pipeline and the HashiCorp GitHub workflows.
 
 [Unreleased]: https://github.com/infrashift/miso-template/commits/miso-template

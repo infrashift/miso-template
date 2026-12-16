@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 	"github.com/pkg/errors"
 )
 
@@ -23,10 +23,9 @@ const (
 	HealthCritical = "critical"
 	HealthMaint    = "maintenance"
 
-	QueryNamespace     = "ns"
-	QueryPartition     = "partition"
-	QueryPeer          = "peer"
-	QuerySamenessGroup = "sameness-group"
+	QueryNamespace = "ns"
+	QueryPartition = "partition"
+	QueryPeer      = "peer"
 
 	NodeMaint    = "_node_maintenance"
 	ServiceMaint = "_service_maintenance:"
@@ -44,7 +43,7 @@ func init() {
 	gob.Register([]*HealthService{})
 }
 
-// HealthService is a service entry in Consul.
+// HealthService is a service entry in Miso.
 type HealthService struct {
 	Node                   string
 	NodeID                 string
@@ -63,20 +62,19 @@ type HealthService struct {
 	Weights                api.AgentWeights
 }
 
-// HealthServiceQuery is the representation of all a service query in Consul.
+// HealthServiceQuery gets the healthy instances of a service from OpenMiso.
 type HealthServiceQuery struct {
 	stopCh chan struct{}
 
-	dc            string
-	filters       []string
-	name          string
-	near          string
-	tag           string
-	connect       bool
-	partition     string
-	peer          string
-	namespace     string
-	samenessGroup string
+	dc        string
+	filters   []string
+	name      string
+	near      string
+	tag       string
+	connect   bool
+	partition string
+	peer      string
+	namespace string
 }
 
 // NewHealthServiceQuery processes the strings to build a service dependency.
@@ -119,33 +117,28 @@ func healthServiceQuery(s string, connect bool) (*HealthServiceQuery, error) {
 		filters = []string{HealthPassing}
 	}
 
-	queryParams, err := GetConsulQueryOpts(m, "health.service")
+	queryParams, err := GetMisoQueryOpts(m, "health.service")
 	if err != nil {
 		return nil, err
 	}
 
-	if queryParams.Get(QuerySamenessGroup) != "" && queryParams.Get(QueryPeer) != "" {
-		return nil, fmt.Errorf("health.service: cannot specify both %s and %s", QueryPeer, QuerySamenessGroup)
-	}
-
 	qry := &HealthServiceQuery{
-		stopCh:        make(chan struct{}, 1),
-		dc:            m["dc"],
-		filters:       filters,
-		name:          m["name"],
-		near:          m["near"],
-		tag:           m["tag"],
-		connect:       connect,
-		namespace:     queryParams.Get(QueryNamespace),
-		peer:          queryParams.Get(QueryPeer),
-		partition:     queryParams.Get(QueryPartition),
-		samenessGroup: queryParams.Get(QuerySamenessGroup),
+		stopCh:    make(chan struct{}, 1),
+		dc:        m["dc"],
+		filters:   filters,
+		name:      m["name"],
+		near:      m["near"],
+		tag:       m["tag"],
+		connect:   connect,
+		namespace: queryParams.Get(QueryNamespace),
+		peer:      queryParams.Get(QueryPeer),
+		partition: queryParams.Get(QueryPartition),
 	}
 
 	return qry, nil
 }
 
-// Fetch queries the Consul API defined by the given client and returns a slice
+// Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of HealthService objects.
 func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
@@ -155,12 +148,11 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (inte
 	}
 
 	opts = opts.Merge(&QueryOptions{
-		Datacenter:          d.dc,
-		Near:                d.near,
-		ConsulNamespace:     d.namespace,
-		ConsulPartition:     d.partition,
-		ConsulPeer:          d.peer,
-		ConsulSamenessGroup: d.samenessGroup,
+		Datacenter:    d.dc,
+		Near:          d.near,
+		MisoNamespace: d.namespace,
+		MisoPartition: d.partition,
+		MisoPeer:      d.peer,
 	})
 
 	u := &url.URL{
@@ -179,11 +171,11 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (inte
 	// filtering.
 	passingOnly := len(d.filters) == 1 && d.filters[0] == HealthPassing
 
-	nodes := clients.Consul().Health().Service
+	nodes := clients.Miso().Health().Service
 	if d.connect {
-		nodes = clients.Consul().Health().Connect
+		nodes = clients.Miso().Health().Connect
 	}
-	entries, qm, err := nodes(d.name, d.tag, passingOnly, opts.ToConsulOpts())
+	entries, qm, err := nodes(d.name, d.tag, passingOnly, opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -271,9 +263,6 @@ func (d *HealthServiceQuery) String() string {
 	if d.peer != "" {
 		name = name + "@peer=" + d.peer
 	}
-	if d.samenessGroup != "" {
-		name = name + "@sameness-group=" + d.samenessGroup
-	}
 	if d.near != "" {
 		name = name + "~" + d.near
 	}
@@ -288,7 +277,7 @@ func (d *HealthServiceQuery) String() string {
 
 // Type returns the type of this dependency.
 func (d *HealthServiceQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }
 
 // acceptStatus allows us to check if a slice of health checks pass this filter.

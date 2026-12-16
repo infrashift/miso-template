@@ -12,33 +12,33 @@ import (
 
 	dep "github.com/hashicorp/consul-template/dependency"
 	"github.com/hashicorp/consul-template/test"
-	"github.com/hashicorp/consul/sdk/testutil"
+	"github.com/infrashift/openmiso/sdk/testutil"
 )
 
 var (
-	testConsul  *testutil.TestServer
+	testMiso    *testutil.TestServer
 	testClients *dep.ClientSet
 )
 
 func TestMain(m *testing.M) {
 	tb := &test.TestingTB{}
-	consul, err := testutil.NewTestServerConfigT(tb,
+	miso, err := testutil.NewTestServerConfigT(tb,
 		func(c *testutil.TestServerConfig) {
 			c.LogLevel = "warn"
 			c.Stdout = io.Discard
 			c.Stderr = io.Discard
 		})
 	if err != nil {
-		log.Fatal(fmt.Errorf("failed to start consul server: %v", err))
+		log.Fatal(fmt.Errorf("failed to start miso server: %w", err))
 	}
-	testConsul = consul
+	testMiso = miso
 	log.SetOutput(io.Discard)
 
 	clients := dep.NewClientSet()
-	if err := clients.CreateConsulClient(&dep.CreateConsulClientInput{
-		Address: testConsul.HTTPAddr,
+	if err := clients.CreateMisoClient(&dep.CreateMisoClientInput{
+		Address: testMiso.HTTPAddr,
 	}); err != nil {
-		testConsul.Stop()
+		test.StopMiso(testMiso)
 		log.Fatal(err)
 	}
 	testClients = clients
@@ -50,7 +50,7 @@ func TestMain(m *testing.M) {
 			// it, the panic will cause the server to remain running in the
 			// background. Here we catch the panic and the re-raise it.
 			if r := recover(); r != nil {
-				testConsul.Stop()
+				test.StopMiso(testMiso)
 				panic(r)
 			}
 		}()
@@ -61,6 +61,6 @@ func TestMain(m *testing.M) {
 	exit := <-exitCh
 
 	tb.DoCleanup()
-	testConsul.Stop()
+	test.StopMiso(testMiso)
 	os.Exit(exit)
 }

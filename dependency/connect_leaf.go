@@ -41,8 +41,8 @@ func (d *ConnectLeafQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 		RawQuery: opts.String(),
 	})
 
-	cert, md, err := clients.Consul().Agent().ConnectCALeaf(d.service,
-		opts.ToConsulOpts())
+	cert, md, err := clients.Miso().Agent().ConnectCALeaf(d.service,
+		opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -66,7 +66,7 @@ func (d *ConnectLeafQuery) CanShare() bool {
 }
 
 func (d *ConnectLeafQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }
 
 func (d *ConnectLeafQuery) String() string {

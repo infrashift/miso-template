@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 	"github.com/pkg/errors"
 )
 
@@ -37,7 +37,7 @@ func NewCatalogDatacentersQuery(ignoreFailing bool) (*CatalogDatacentersQuery, e
 	}, nil
 }
 
-// Fetch queries the Consul API defined by the given client and returns a slice
+// Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of strings representing the datacenters
 func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	opts = opts.Merge(&QueryOptions{})
@@ -47,15 +47,9 @@ func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) 
 		RawQuery: opts.String(),
 	})
 
-	// This is certainly not elegant, but the datacenters endpoint does not support
-	// blocking queries, so we are going to "fake it until we make it". When we
-	// first query, the LastIndex will be "0", meaning we should immediately
-	// return data, but future calls will include a LastIndex. If we have a
-	// LastIndex in the query metadata, sleep for 15 seconds before asking Consul
-	// again.
-	//
-	// This is probably okay given the frequency in which datacenters actually
-	// change, but is technically not edge-triggering.
+	// This endpoint cannot wait for a change. The first query has the index 0 and
+	// gets the data immediately. Each subsequent query waits first, then it gets
+	// the data again.
 	if opts.WaitIndex != 0 {
 		log.Printf("[TRACE] %s: long polling for %s", d, CatalogDatacentersQuerySleepTime)
 
@@ -66,7 +60,7 @@ func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) 
 		}
 	}
 
-	result, err := clients.Consul().Catalog().Datacenters()
+	result, err := clients.Miso().Catalog().Datacenters()
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -76,7 +70,7 @@ func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) 
 	if d.ignoreFailing {
 		dcs := make([]string, 0, len(result))
 		for _, dc := range result {
-			if _, _, err := clients.Consul().Catalog().Services(&api.QueryOptions{
+			if _, _, err := clients.Miso().Catalog().Services(&api.QueryOptions{
 				Datacenter:        dc,
 				AllowStale:        false,
 				RequireConsistent: true,
@@ -111,5 +105,5 @@ func (d *CatalogDatacentersQuery) Stop() {
 
 // Type returns the type of this dependency.
 func (d *CatalogDatacentersQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }

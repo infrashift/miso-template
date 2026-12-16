@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"

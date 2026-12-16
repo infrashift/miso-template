@@ -46,8 +46,8 @@ var homePath, _ = homedir.Dir()
 
 // Config is used to configure Consul Template
 type Config struct {
-	// Consul is the configuration for connecting to a Consul cluster.
-	Consul *ConsulConfig `mapstructure:"consul"`
+	// Miso is the configuration of the connection to OpenMiso.
+	Miso *MisoConfig `mapstructure:"miso"`
 
 	// Dedup is used to configure the dedup settings
 	Dedup *DedupConfig `mapstructure:"deduplicate"`
@@ -67,7 +67,7 @@ type Config struct {
 	// FileLog is the configuration for file logging.
 	FileLog *LogFileConfig `mapstructure:"log_file"`
 
-	// MaxStale is the maximum amount of time for staleness from Consul as given
+	// MaxStale is the maximum amount of time for staleness from OpenMiso as given
 	// by LastContact. If supplied, Consul Template will query all servers instead
 	// of just the leader.
 	MaxStale *time.Duration `mapstructure:"max_stale"`
@@ -115,9 +115,8 @@ type Config struct {
 	// Consul Template in another application
 	RendererFunc renderer.Renderer `mapstructure:"-" json:"-"`
 
-	// ReaderFunc is called whenever the template source is read, and will
-	// default to os.ReadFile. This is intended for use when embedding Consul
-	// Template in another application.
+	// ReaderFunc reads the source of a template. The default is os.ReadFile. Only
+	// a program that contains this package sets it.
 	ReaderFunc Reader `mapstructure:"-" json:"-"`
 }
 
@@ -135,10 +134,10 @@ func (c *Config) Copy() *Config {
 	}
 	var o Config
 
-	o.Consul = c.Consul
+	o.Miso = c.Miso
 
-	if c.Consul != nil {
-		o.Consul = c.Consul.Copy()
+	if c.Miso != nil {
+		o.Miso = c.Miso.Copy()
 	}
 
 	if c.Dedup != nil {
@@ -214,8 +213,8 @@ func (c *Config) Merge(o *Config) *Config {
 
 	r := c.Copy()
 
-	if o.Consul != nil {
-		r.Consul = r.Consul.Merge(o.Consul)
+	if o.Miso != nil {
+		r.Miso = r.Miso.Merge(o.Miso)
 	}
 
 	if o.Dedup != nil {
@@ -309,11 +308,11 @@ func Parse(s string) (*Config, error) {
 
 	flattenKeys(parsed, []string{
 		"auth",
-		"consul",
-		"consul.auth",
-		"consul.retry",
-		"consul.ssl",
-		"consul.transport",
+		"miso",
+		"miso.auth",
+		"miso.retry",
+		"miso.ssl",
+		"miso.transport",
 		"deduplicate",
 		"default_delimiters",
 		"env",
@@ -349,7 +348,7 @@ func Parse(s string) (*Config, error) {
 	var md mapstructure.Metadata
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
-			ConsulStringToStructFunc(),
+			MisoStringToStructFunc(),
 			StringToFileModeFunc(),
 			signals.StringToSignalFunc(),
 			StringToWaitDurationHookFunc(),
@@ -469,7 +468,7 @@ func (c *Config) GoString() string {
 	}
 
 	return fmt.Sprintf("&Config{"+
-		"Consul:%#v, "+
+		"Miso:%#v, "+
 		"Dedup:%#v, "+
 		"DefaultDelims:%#v, "+
 		"Exec:%#v, "+
@@ -488,7 +487,7 @@ func (c *Config) GoString() string {
 		"BlockQueryWaitTime:%#v, "+
 		"ErrOnFailedLookup:%#v"+
 		"}",
-		c.Consul,
+		c.Miso,
 		c.Dedup,
 		c.DefaultDelims,
 		c.Exec,
@@ -540,7 +539,7 @@ func (expected *Config) Diff(actual *Config) string {
 // variables may be set which control the values for the default configuration.
 func DefaultConfig() *Config {
 	return &Config{
-		Consul:        DefaultConsulConfig(),
+		Miso:          DefaultMisoConfig(),
 		Dedup:         DefaultDedupConfig(),
 		DefaultDelims: DefaultDefaultDelims(),
 		Exec:          DefaultExecConfig(),
@@ -561,10 +560,10 @@ func (c *Config) Finalize() {
 	if c == nil {
 		return
 	}
-	if c.Consul == nil {
-		c.Consul = DefaultConsulConfig()
+	if c.Miso == nil {
+		c.Miso = DefaultMisoConfig()
 	}
-	c.Consul.Finalize()
+	c.Miso.Finalize()
 
 	if c.Dedup == nil {
 		c.Dedup = DefaultDedupConfig()

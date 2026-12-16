@@ -5,40 +5,38 @@ package config
 
 import "fmt"
 
-// ConsulConfig contains the configurations options for connecting to a
-// Consul cluster.
-type ConsulConfig struct {
-	// Address is the address of the Consul server. It may be an IP or FQDN.
+// MisoConfig is the configuration of the connection to OpenMiso.
+type MisoConfig struct {
+	// Address is the address of the OpenMiso server. It may be an IP or FQDN.
 	Address *string
 
-	// Namespace is the Consul namespace to use for reading/writing. This can
-	// also be set via the CONSUL_NAMESPACE environment variable.
+	// Namespace is the OpenMiso namespace of the data. The environment variable
+	// MISO_NAMESPACE can also set it.
 	Namespace *string `mapstructure:"namespace"`
 
-	// Auth is the HTTP basic authentication for communicating with Consul.
+	// Auth is the HTTP basic authentication for OpenMiso.
 	Auth *AuthConfig `mapstructure:"auth"`
 
-	// Retry is the configuration for specifying how to behave on failure.
+	// Retry is the configuration of the attempts after a failure.
 	Retry *RetryConfig `mapstructure:"retry"`
 
-	// SSL indicates we should use a secure connection while talking to
-	// Consul. This requires Consul to be configured to serve HTTPS.
+	// SSL is the configuration of a secure connection. The OpenMiso server must
+	// have an HTTPS port.
 	SSL *SSLConfig `mapstructure:"ssl"`
 
-	// Token is the token to communicate with Consul securely.
-	Token *string
+	// Token is the token to communicate with OpenMiso securely.
+	Token *string `json:"-"`
 
-	// TokenFile is the path to a token to communicate with Consul securely.
+	// TokenFile is the path to a token to communicate with OpenMiso securely.
 	TokenFile *string `mapstructure:"token_file"`
 
 	// Transport configures the low-level network connection details.
 	Transport *TransportConfig `mapstructure:"transport"`
 }
 
-// DefaultConsulConfig returns a configuration that is populated with the
-// default values.
-func DefaultConsulConfig() *ConsulConfig {
-	return &ConsulConfig{
+// DefaultMisoConfig returns a configuration with the default values.
+func DefaultMisoConfig() *MisoConfig {
+	return &MisoConfig{
 		Auth:      DefaultAuthConfig(),
 		Retry:     DefaultRetryConfig(),
 		SSL:       DefaultSSLConfig(),
@@ -47,12 +45,12 @@ func DefaultConsulConfig() *ConsulConfig {
 }
 
 // Copy returns a deep copy of this configuration.
-func (c *ConsulConfig) Copy() *ConsulConfig {
+func (c *MisoConfig) Copy() *MisoConfig {
 	if c == nil {
 		return nil
 	}
 
-	var o ConsulConfig
+	var o MisoConfig
 
 	o.Address = c.Address
 
@@ -84,7 +82,7 @@ func (c *ConsulConfig) Copy() *ConsulConfig {
 // configuration, with values in the other configuration taking precedence.
 // Maps and slices are merged, most other values are overwritten. Complex
 // structs define their own merge functionality.
-func (c *ConsulConfig) Merge(o *ConsulConfig) *ConsulConfig {
+func (c *MisoConfig) Merge(o *MisoConfig) *MisoConfig {
 	if c == nil {
 		if o == nil {
 			return nil
@@ -134,15 +132,15 @@ func (c *ConsulConfig) Merge(o *ConsulConfig) *ConsulConfig {
 }
 
 // Finalize ensures there no nil pointers.
-func (c *ConsulConfig) Finalize() {
+func (c *MisoConfig) Finalize() {
 	if c.Address == nil {
 		c.Address = stringFromEnv([]string{
-			"CONSUL_HTTP_ADDR",
+			"MISO_HTTP_ADDR",
 		}, "")
 	}
 
 	if c.Namespace == nil {
-		c.Namespace = stringFromEnv([]string{"CONSUL_NAMESPACE"}, "")
+		c.Namespace = stringFromEnv([]string{"MISO_NAMESPACE"}, "")
 	}
 
 	if c.Auth == nil {
@@ -162,15 +160,13 @@ func (c *ConsulConfig) Finalize() {
 
 	if c.Token == nil {
 		c.Token = stringFromEnv([]string{
-			"CONSUL_TOKEN",
-			"CONSUL_HTTP_TOKEN",
+			"MISO_HTTP_TOKEN",
 		}, "")
 	}
 
 	if c.TokenFile == nil {
 		c.TokenFile = stringFromEnv([]string{
-			"CONSUL_TOKEN_FILE",
-			"CONSUL_HTTP_TOKEN_FILE",
+			"MISO_HTTP_TOKEN_FILE",
 		}, "")
 	}
 
@@ -181,12 +177,12 @@ func (c *ConsulConfig) Finalize() {
 }
 
 // GoString defines the printable version of this struct.
-func (c *ConsulConfig) GoString() string {
+func (c *MisoConfig) GoString() string {
 	if c == nil {
-		return "(*ConsulConfig)(nil)"
+		return "(*MisoConfig)(nil)"
 	}
 
-	return fmt.Sprintf("&ConsulConfig{"+
+	return fmt.Sprintf("&MisoConfig{"+
 		"Address:%s, "+
 		"Namespace:%s, "+
 		"Auth:%#v, "+

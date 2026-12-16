@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 package test
 
 import "testing"
@@ -5,17 +7,15 @@ import "testing"
 func TestGetUniquePartitions(t *testing.T) {
 	cases := []struct {
 		name               string
-		isConsulEnterprise bool
 		expectedPartitions int
 		err                bool
 	}{
-		{name: "CE", isConsulEnterprise: false, expectedPartitions: 1, err: false},
-		{name: "ENT", isConsulEnterprise: true, expectedPartitions: 2, err: false},
+		{name: "partitions", expectedPartitions: 2, err: false},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tenancyHelper := &TenancyHelper{isConsulEnterprise: c.isConsulEnterprise}
+			tenancyHelper := &TenancyHelper{}
 			partitions := tenancyHelper.GetUniquePartitions()
 			if len(partitions) != c.expectedPartitions && !c.err {
 				t.Fatalf("expected %d partitions, got %d", c.expectedPartitions, len(partitions))
@@ -74,17 +74,15 @@ func TestTenancy(t *testing.T) {
 
 func TestTenancies(t *testing.T) {
 	cases := []struct {
-		name               string
-		isConsulEnterprise bool
-		expectedTenancies  int
+		name              string
+		expectedTenancies int
 	}{
-		{name: "CE", isConsulEnterprise: false, expectedTenancies: 1},
-		{name: "ENT", isConsulEnterprise: true, expectedTenancies: 4},
+		{name: "tenancies", expectedTenancies: 4},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tenancyHelper := &TenancyHelper{isConsulEnterprise: c.isConsulEnterprise}
+			tenancyHelper := &TenancyHelper{}
 			tenancies := tenancyHelper.TestTenancies()
 			if len(tenancies) != c.expectedTenancies {
 				t.Fatalf("expected %d tenancies, got %d", c.expectedTenancies, len(tenancies))
@@ -98,28 +96,21 @@ func TestGenerateTenancyTests(t *testing.T) {
 		name string
 	}
 	cases := []struct {
-		name               string
-		isConsulEnterprise bool
-		expectedTests      int
-		input              func(tenancy *Tenancy) []interface{}
+		name          string
+		expectedTests int
+		input         func(tenancy *Tenancy) []interface{}
 	}{
-		{name: "CE", isConsulEnterprise: false, expectedTests: 2, input: func(tenancy *Tenancy) []interface{} {
+		{name: "two tests", expectedTests: 8, input: func(_ *Tenancy) []interface{} {
 			return []interface{}{
-				fakeTest{name: "CE1"},
-				fakeTest{name: "CE2"},
-			}
-		}},
-		{name: "ENT", isConsulEnterprise: true, expectedTests: 8, input: func(tenancy *Tenancy) []interface{} {
-			return []interface{}{
-				fakeTest{name: "ENT1"},
-				fakeTest{name: "ENT2"},
+				fakeTest{name: "first"},
+				fakeTest{name: "second"},
 			}
 		}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tenancyHelper := &TenancyHelper{isConsulEnterprise: c.isConsulEnterprise}
+			tenancyHelper := &TenancyHelper{}
 			tests := tenancyHelper.GenerateTenancyTests(c.input)
 			if len(tests) != c.expectedTests {
 				t.Fatalf("expected %d tests, got %d", c.expectedTests, len(tests))
@@ -133,28 +124,21 @@ func TestGenerateDefaultTenancyTests(t *testing.T) {
 		name string
 	}
 	cases := []struct {
-		name               string
-		isConsulEnterprise bool
-		expectedTests      int
-		input              func(tenancy *Tenancy) []interface{}
+		name          string
+		expectedTests int
+		input         func(tenancy *Tenancy) []interface{}
 	}{
-		{name: "CE", isConsulEnterprise: false, expectedTests: 2, input: func(tenancy *Tenancy) []interface{} {
+		{name: "two tests", expectedTests: 4, input: func(_ *Tenancy) []interface{} {
 			return []interface{}{
-				fakeTest{name: "CE1"},
-				fakeTest{name: "CE2"},
-			}
-		}},
-		{name: "ENT", isConsulEnterprise: true, expectedTests: 4, input: func(tenancy *Tenancy) []interface{} {
-			return []interface{}{
-				fakeTest{name: "ENT1"},
-				fakeTest{name: "ENT2"},
+				fakeTest{name: "first"},
+				fakeTest{name: "second"},
 			}
 		}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tenancyHelper := &TenancyHelper{isConsulEnterprise: c.isConsulEnterprise}
+			tenancyHelper := &TenancyHelper{}
 			tests := tenancyHelper.GenerateDefaultTenancyTests(c.input)
 			if len(tests) != c.expectedTests {
 				t.Fatalf("expected %d tests, got %d", c.expectedTests, len(tests))
@@ -168,28 +152,21 @@ func TestGenerateNonDefaultTenancyTests(t *testing.T) {
 		name string
 	}
 	cases := []struct {
-		name               string
-		isConsulEnterprise bool
-		expectedTests      int
-		input              func(tenancy *Tenancy) []interface{}
+		name          string
+		expectedTests int
+		input         func(tenancy *Tenancy) []interface{}
 	}{
-		{name: "CE", isConsulEnterprise: false, expectedTests: 0, input: func(tenancy *Tenancy) []interface{} {
+		{name: "two tests", expectedTests: 4, input: func(_ *Tenancy) []interface{} {
 			return []interface{}{
-				fakeTest{name: "CE1"},
-				fakeTest{name: "CE2"},
-			}
-		}},
-		{name: "ENT", isConsulEnterprise: true, expectedTests: 4, input: func(tenancy *Tenancy) []interface{} {
-			return []interface{}{
-				fakeTest{name: "ENT1"},
-				fakeTest{name: "ENT2"},
+				fakeTest{name: "first"},
+				fakeTest{name: "second"},
 			}
 		}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tenancyHelper := &TenancyHelper{isConsulEnterprise: c.isConsulEnterprise}
+			tenancyHelper := &TenancyHelper{}
 			tests := tenancyHelper.GenerateNonDefaultTenancyTests(c.input)
 			if len(tests) != c.expectedTests {
 				t.Fatalf("expected %d tests, got %d", c.expectedTests, len(tests))

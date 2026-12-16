@@ -12,7 +12,7 @@ import (
 	"text/template"
 
 	"github.com/Masterminds/sprig/v3"
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 	"github.com/pkg/errors"
 	"github.com/ryanuber/go-glob"
 	"golang.org/x/exp/maps"
@@ -402,29 +402,27 @@ func funcMap(i *funcMapInput) template.FuncMap {
 
 	r := template.FuncMap{
 		// API functions
-		"datacenters":      datacentersFunc(i.brain, i.used, i.missing),
-		"exportedServices": exportedServicesFunc(i.brain, i.used, i.missing),
-		"importedServices": importedServicesFunc(i.brain, i.used, i.missing),
-		"file":             fileFunc(i.brain, i.used, i.missing, i.sandboxPath),
-		"key":              keyFunc(i.brain, i.used, i.missing),
-		"keyExists":        keyExistsFunc(i.brain, i.used, i.missing),
-		"keyOrDefault":     keyWithDefaultFunc(i.brain, i.used, i.missing),
-		"ls":               lsFunc(i.brain, i.used, i.missing, true),
-		"safeLs":           safeLsFunc(i.brain, i.used, i.missing),
-		"node":             nodeFunc(i.brain, i.used, i.missing),
-		"nodes":            nodesFunc(i.brain, i.used, i.missing),
-		"partitions":       partitionsFunc(i.brain, i.used, i.missing),
-		"peerings":         peeringsFunc(i.brain, i.used, i.missing),
-		"secret":           secretFunc(i.brain, i.used, i.missing),
-		"secrets":          secretsFunc(i.brain, i.used, i.missing),
-		"service":          serviceFunc(i.brain, i.used, i.missing),
-		"connect":          connectFunc(i.brain, i.used, i.missing),
-		"services":         servicesFunc(i.brain, i.used, i.missing),
-		"tree":             treeFunc(i.brain, i.used, i.missing, true),
-		"safeTree":         safeTreeFunc(i.brain, i.used, i.missing),
-		"caRoots":          connectCARootsFunc(i.brain, i.used, i.missing),
-		"caLeaf":           connectLeafFunc(i.brain, i.used, i.missing),
-		"pkiCert":          pkiCertFunc(i.brain, i.used, i.missing, i.destination),
+		"datacenters":  datacentersFunc(i.brain, i.used, i.missing),
+		"file":         fileFunc(i.brain, i.used, i.missing, i.sandboxPath),
+		"key":          keyFunc(i.brain, i.used, i.missing),
+		"keyExists":    keyExistsFunc(i.brain, i.used, i.missing),
+		"keyOrDefault": keyWithDefaultFunc(i.brain, i.used, i.missing),
+		"ls":           lsFunc(i.brain, i.used, i.missing, true),
+		"safeLs":       safeLsFunc(i.brain, i.used, i.missing),
+		"node":         nodeFunc(i.brain, i.used, i.missing),
+		"nodes":        nodesFunc(i.brain, i.used, i.missing),
+		"partitions":   partitionsFunc(i.brain, i.used, i.missing),
+		"peerings":     peeringsFunc(i.brain, i.used, i.missing),
+		"secret":       secretFunc(i.brain, i.used, i.missing),
+		"secrets":      secretsFunc(i.brain, i.used, i.missing),
+		"service":      serviceFunc(i.brain, i.used, i.missing),
+		"connect":      connectFunc(i.brain, i.used, i.missing),
+		"services":     servicesFunc(i.brain, i.used, i.missing),
+		"tree":         treeFunc(i.brain, i.used, i.missing, true),
+		"safeTree":     safeTreeFunc(i.brain, i.used, i.missing),
+		"caRoots":      connectCARootsFunc(i.brain, i.used, i.missing),
+		"caLeaf":       connectLeafFunc(i.brain, i.used, i.missing),
+		"pkiCert":      pkiCertFunc(i.brain, i.used, i.missing, i.destination),
 
 		// Scratch
 		"scratch": func() *Scratch { return &scratch },

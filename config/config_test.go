@@ -53,27 +53,27 @@ func TestParse(t *testing.T) {
 		err  bool
 	}{
 		{
-			"consul_address",
-			`consul {
+			"miso_address",
+			`miso {
 				address = "1.2.3.4"
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Address: String("1.2.3.4"),
 				},
 			},
 			false,
 		},
 		{
-			"consul_auth",
-			`consul {
+			"miso_auth",
+			`miso {
 				auth {
 					username = "username"
 					password = "password"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Auth: &AuthConfig{
 						Username: String("username"),
 						Password: String("password"),
@@ -83,15 +83,15 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_retry",
-			`consul {
+			"miso_retry",
+			`miso {
 				retry {
 					backoff  = "2s"
 					attempts = 10
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Retry: &RetryConfig{
 						Attempts: Int(10),
 						Backoff:  TimeDuration(2 * time.Second),
@@ -101,26 +101,26 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_ssl",
-			`consul {
+			"miso_ssl",
+			`miso {
 				ssl {}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{},
 				},
 			},
 			false,
 		},
 		{
-			"consul_ssl_enabled",
-			`consul {
+			"miso_ssl_enabled",
+			`miso {
 				ssl {
 					enabled = true
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{
 						Enabled: Bool(true),
 					},
@@ -129,14 +129,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_ssl_verify",
-			`consul {
+			"miso_ssl_verify",
+			`miso {
 				ssl {
 					verify = true
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{
 						Verify: Bool(true),
 					},
@@ -145,14 +145,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_ssl_cert",
-			`consul {
+			"miso_ssl_cert",
+			`miso {
 				ssl {
 					cert = "cert"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{
 						Cert: String("cert"),
 					},
@@ -161,14 +161,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_ssl_key",
-			`consul {
+			"miso_ssl_key",
+			`miso {
 				ssl {
 					key = "key"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{
 						Key: String("key"),
 					},
@@ -177,14 +177,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_ssl_ca_cert",
-			`consul {
+			"miso_ssl_ca_cert",
+			`miso {
 				ssl {
 					ca_cert = "ca_cert"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{
 						CaCert: String("ca_cert"),
 					},
@@ -193,14 +193,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_ssl_ca_path",
-			`consul {
+			"miso_ssl_ca_path",
+			`miso {
 				ssl {
 					ca_path = "ca_path"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{
 						CaPath: String("ca_path"),
 					},
@@ -209,14 +209,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_ssl_server_name",
-			`consul {
+			"miso_ssl_server_name",
+			`miso {
 				ssl {
 					server_name = "server_name"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					SSL: &SSLConfig{
 						ServerName: String("server_name"),
 					},
@@ -225,26 +225,26 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_token",
-			`consul {
+			"miso_token",
+			`miso {
 				token = "token"
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Token: String("token"),
 				},
 			},
 			false,
 		},
 		{
-			"consul_transport_dial_keep_alive",
-			`consul {
+			"miso_transport_dial_keep_alive",
+			`miso {
 				transport {
 					dial_keep_alive = "10s"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Transport: &TransportConfig{
 						DialKeepAlive: TimeDuration(10 * time.Second),
 					},
@@ -253,14 +253,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_transport_dial_timeout",
-			`consul {
+			"miso_transport_dial_timeout",
+			`miso {
 				transport {
 					dial_timeout = "10s"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Transport: &TransportConfig{
 						DialTimeout: TimeDuration(10 * time.Second),
 					},
@@ -269,14 +269,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_transport_disable_keep_alives",
-			`consul {
+			"miso_transport_disable_keep_alives",
+			`miso {
 				transport {
 					disable_keep_alives = true
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Transport: &TransportConfig{
 						DisableKeepAlives: Bool(true),
 					},
@@ -285,14 +285,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_transport_max_idle_conns_per_host",
-			`consul {
+			"miso_transport_max_idle_conns_per_host",
+			`miso {
 				transport {
 					max_idle_conns_per_host = 100
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Transport: &TransportConfig{
 						MaxIdleConnsPerHost: Int(100),
 					},
@@ -301,14 +301,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"consul_transport_tls_handshake_timeout",
-			`consul {
+			"miso_transport_tls_handshake_timeout",
+			`miso {
 				transport {
 					tls_handshake_timeout = "30s"
 				}
 			}`,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Transport: &TransportConfig{
 						TLSHandshakeTimeout: TimeDuration(30 * time.Second),
 					},
@@ -1788,7 +1788,15 @@ func TestParse(t *testing.T) {
 		},
 		{
 			"mapstructure_error",
-			`consul = true`,
+			`miso = true`,
+			nil,
+			true,
+		},
+		{
+			"consul_removed",
+			`consul {
+              address = "http://10.10.10.2:8500"
+            }`,
 			nil,
 			true,
 		},
@@ -2048,20 +2056,20 @@ func TestConfig_Merge(t *testing.T) {
 			&Config{},
 		},
 		{
-			"consul",
+			"miso",
 			&Config{
-				Consul: &ConsulConfig{
-					Address: String("consul"),
+				Miso: &MisoConfig{
+					Address: String("miso"),
 				},
 			},
 			&Config{
-				Consul: &ConsulConfig{
-					Address: String("consul-diff"),
+				Miso: &MisoConfig{
+					Address: String("miso-diff"),
 				},
 			},
 			&Config{
-				Consul: &ConsulConfig{
-					Address: String("consul-diff"),
+				Miso: &MisoConfig{
+					Address: String("miso-diff"),
 				},
 			},
 		},
@@ -2334,7 +2342,7 @@ func TestFromPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := []byte(`
-		consul {
+		miso {
 			address = "1.2.3.4"
 		}
 	`)
@@ -2346,7 +2354,7 @@ func TestFromPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	d = []byte(`
-		consul {
+		miso {
 			token = "token"
 		}
 	`)
@@ -2382,7 +2390,7 @@ func TestFromPath(t *testing.T) {
 			"config_dir",
 			configDir,
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Address: String("1.2.3.4"),
 					Token:   String("token"),
 				},
@@ -2413,10 +2421,10 @@ func TestDefaultConfig(t *testing.T) {
 		err bool
 	}{
 		{
-			"CONSUL_HTTP_ADDR",
+			"MISO_HTTP_ADDR",
 			"1.2.3.4",
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Address: String("1.2.3.4"),
 				},
 			},
@@ -2431,10 +2439,10 @@ func TestDefaultConfig(t *testing.T) {
 			false,
 		},
 		{
-			"CONSUL_TOKEN",
+			"MISO_HTTP_TOKEN",
 			"token",
 			&Config{
-				Consul: &ConsulConfig{
+				Miso: &MisoConfig{
 					Token: String("token"),
 				},
 			},

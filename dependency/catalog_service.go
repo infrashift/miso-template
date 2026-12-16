@@ -25,7 +25,7 @@ func init() {
 	gob.Register([]*CatalogSnippet{})
 }
 
-// CatalogService is a catalog entry in Consul.
+// CatalogService is a catalog entry in Miso.
 type CatalogService struct {
 	ID              string
 	Node            string
@@ -61,7 +61,7 @@ func NewCatalogServiceQuery(s string) (*CatalogServiceQuery, error) {
 	}
 
 	m := regexpMatch(CatalogServiceQueryRe, s)
-	queryParams, err := GetConsulQueryOpts(m, "catalog.service")
+	queryParams, err := GetMisoQueryOpts(m, "catalog.service")
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func NewCatalogServiceQuery(s string) (*CatalogServiceQuery, error) {
 	}, nil
 }
 
-// Fetch queries the Consul API defined by the given client and returns a slice
+// Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of CatalogService objects.
 func (d *CatalogServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
@@ -87,10 +87,10 @@ func (d *CatalogServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (int
 	}
 
 	opts = opts.Merge(&QueryOptions{
-		Datacenter:      d.dc,
-		Near:            d.near,
-		ConsulPartition: d.partition,
-		ConsulNamespace: d.namespace,
+		Datacenter:    d.dc,
+		Near:          d.near,
+		MisoPartition: d.partition,
+		MisoNamespace: d.namespace,
 	})
 
 	u := &url.URL{
@@ -104,7 +104,7 @@ func (d *CatalogServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (int
 	}
 	log.Printf("[TRACE] %s: GET %s", d, u)
 
-	entries, qm, err := clients.Consul().Catalog().Service(d.name, d.tag, opts.ToConsulOpts())
+	entries, qm, err := clients.Miso().Catalog().Service(d.name, d.tag, opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -170,5 +170,5 @@ func (d *CatalogServiceQuery) Stop() {
 
 // Type returns the type of this dependency.
 func (d *CatalogServiceQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }

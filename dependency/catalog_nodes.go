@@ -26,7 +26,7 @@ func init() {
 	gob.Register([]*Node{})
 }
 
-// Node is a node entry in Consul
+// Node is a node entry in OpenMiso
 type Node struct {
 	ID              string
 	Node            string
@@ -36,7 +36,7 @@ type Node struct {
 	Meta            map[string]string
 }
 
-// CatalogNodesQuery is the representation of all registered nodes in Consul.
+// CatalogNodesQuery gets all the nodes in the OpenMiso catalog.
 type CatalogNodesQuery struct {
 	stopCh chan struct{}
 
@@ -54,7 +54,7 @@ func NewCatalogNodesQuery(s string) (*CatalogNodesQuery, error) {
 	}
 
 	m := regexpMatch(CatalogNodesQueryRe, s)
-	queryParams, err := GetConsulQueryOpts(m, "catalog.nodes")
+	queryParams, err := GetMisoQueryOpts(m, "catalog.nodes")
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func NewCatalogNodesQuery(s string) (*CatalogNodesQuery, error) {
 	}, nil
 }
 
-// Fetch queries the Consul API defined by the given client and returns a slice
+// Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of Node objects
 func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
@@ -78,17 +78,17 @@ func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (inter
 	}
 
 	opts = opts.Merge(&QueryOptions{
-		Datacenter:      d.dc,
-		Near:            d.near,
-		ConsulPartition: d.partition,
-		ConsulNamespace: d.namespace,
+		Datacenter:    d.dc,
+		Near:          d.near,
+		MisoPartition: d.partition,
+		MisoNamespace: d.namespace,
 	})
 
 	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
 		Path:     "/v1/catalog/nodes",
 		RawQuery: opts.String(),
 	})
-	n, qm, err := clients.Consul().Catalog().Nodes(opts.ToConsulOpts())
+	n, qm, err := clients.Miso().Catalog().Nodes(opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -154,7 +154,7 @@ func (d *CatalogNodesQuery) Stop() {
 
 // Type returns the type of this dependency.
 func (d *CatalogNodesQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }
 
 // ByNode is a sortable list of nodes by name and then IP address.

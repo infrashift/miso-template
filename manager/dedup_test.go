@@ -28,7 +28,7 @@ func TestDedup_IsLeader(t *testing.T) {
 
 	// Create a template
 	tmpl, err := template.NewTemplate(&template.NewTemplateInput{
-		Contents: `template-1 {{ range service "consul" }}{{ .Node }}{{ end }}`,
+		Contents: `template-1 {{ range service "miso" }}{{ .Node }}{{ end }}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestDedup_IsLeader(t *testing.T) {
 func TestDedup_UpdateDeps(t *testing.T) {
 	// Create a template
 	tmpl, err := template.NewTemplate(&template.NewTemplateInput{
-		Contents: `template-2 {{ range service "consul" }}{{ .Node }}{{ end }}`,
+		Contents: `template-2 {{ range service "miso" }}{{ .Node }}{{ end }}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestDedup_UpdateDeps(t *testing.T) {
 	}
 
 	// Create the dependency
-	dep, err := dependency.NewHealthServiceQuery("consul")
+	dep, err := dependency.NewHealthServiceQuery("miso")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestDedup_FollowerUpdate(t *testing.T) {
 
 	// Create a template
 	tmpl, err := template.NewTemplate(&template.NewTemplateInput{
-		Contents: `template-3 {{ range service "consul" }}{{ .Node }}{{ end }}`,
+		Contents: `template-3 {{ range service "miso" }}{{ .Node }}{{ end }}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestDedup_FollowerUpdate(t *testing.T) {
 	}
 
 	// Create the dependency
-	dep, err := dependency.NewHealthServiceQuery("consul")
+	dep, err := dependency.NewHealthServiceQuery("miso")
 	if err != nil {
 		t.Fatal(err)
 	}

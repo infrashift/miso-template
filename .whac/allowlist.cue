@@ -20,3 +20,4 @@ allowlist: fingerprints: "whac1:36d756e42612b6d41905eb6656691e3a235cdd26e2c5b040
 allowlist: fingerprints: "whac1:a42cb2508224c7d818ff47f4288f3af5abdc63d155493107757d4396b7afeac5": "template/template_test.go: the test makes sure that an error hides this token. The token is not real."
 allowlist: fingerprints: "whac1:3bdb9bc0b4987187d3100c2052329c92cbe0c21aeb520f6bd2dda4cf028815b9": "watch/openbao_token.go: tokenFile gets the path of the token file from the configuration. The value is code, not a secret."
 allowlist: fingerprints: "whac1:9477e96f8def5bc93f3b694909db6be3eb279c6dbc6dade126aa3fab48eee0b6": "watch/watch_test.go: tokenRoleId gets the result of a function call in a test. The value is code, not a secret."
+allowlist: fingerprints: "whac1:fb32ac73c87927c4d2d37a994cfe0ed5df42740f33b4dac5f94666b75944fbfc": "dependency/client_set.go: HttpAuth gets a struct with the name and the password from the configuration. The value is code, not a secret."

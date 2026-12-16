@@ -38,8 +38,8 @@ func (d *ConnectCAQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 		RawQuery: opts.String(),
 	})
 
-	certs, md, err := clients.Consul().Agent().ConnectCARoots(
-		opts.ToConsulOpts())
+	certs, md, err := clients.Miso().Agent().ConnectCARoots(
+		opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -64,7 +64,7 @@ func (d *ConnectCAQuery) CanShare() bool {
 }
 
 func (d *ConnectCAQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }
 
 func (d *ConnectCAQuery) String() string {

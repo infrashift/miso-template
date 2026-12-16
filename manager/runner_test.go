@@ -109,7 +109,7 @@ func TestRunner_Run(t *testing.T) {
 			&config.Config{
 				Templates: &config.TemplateConfigs{
 					&config.TemplateConfig{
-						Contents: config.String(`{{ service "consul@nyc1" }}`),
+						Contents: config.String(`{{ service "miso@nyc1" }}`),
 					},
 				},
 			},
@@ -451,7 +451,7 @@ func TestRunner_Run(t *testing.T) {
 			"env",
 			func(t *testing.T, r *Runner) {
 				r.dry = false
-				r.config.Consul.Address = config.String("1.2.3.4")
+				r.config.Miso.Address = config.String("1.2.3.4")
 			},
 			&config.Config{
 				Templates: &config.TemplateConfigs{
@@ -463,7 +463,7 @@ func TestRunner_Run(t *testing.T) {
 				},
 			},
 			func(t *testing.T, r *Runner, out string) {
-				exp := "CONSUL_HTTP_ADDR=1.2.3.4"
+				exp := "MISO_HTTP_ADDR=1.2.3.4"
 				if !strings.Contains(out, exp) {
 					t.Errorf("\nexp: %#v\nact: %#v", exp, out)
 				}
@@ -596,7 +596,7 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("single_dependency", func(t *testing.T) {
-		testConsul.SetKVString(t, "single-dep-foo", "bar")
+		testMiso.SetKVString(t, "single-dep-foo", "bar")
 
 		out, err := os.CreateTemp("", "")
 		if err != nil {
@@ -605,8 +605,8 @@ func TestRunner_Start(t *testing.T) {
 		defer os.Remove(out.Name())
 
 		c := config.DefaultConfig().Merge(&config.Config{
-			Consul: &config.ConsulConfig{
-				Address: config.String(testConsul.HTTPAddr),
+			Miso: &config.MisoConfig{
+				Address: config.String(testMiso.HTTPAddr),
 			},
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
@@ -643,8 +643,8 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("multipass", func(t *testing.T) {
-		testConsul.SetKVString(t, "multipass-foo", "multipass-bar")
-		testConsul.SetKVString(t, "multipass-bar", "zip")
+		testMiso.SetKVString(t, "multipass-foo", "multipass-bar")
+		testMiso.SetKVString(t, "multipass-bar", "zip")
 
 		out, err := os.CreateTemp("", "")
 		if err != nil {
@@ -653,8 +653,8 @@ func TestRunner_Start(t *testing.T) {
 		defer os.Remove(out.Name())
 
 		c := config.DefaultConfig().Merge(&config.Config{
-			Consul: &config.ConsulConfig{
-				Address: config.String(testConsul.HTTPAddr),
+			Miso: &config.MisoConfig{
+				Address: config.String(testMiso.HTTPAddr),
 			},
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
@@ -802,7 +802,7 @@ func TestRunner_Start(t *testing.T) {
 
 	// Exec would run before template rendering if Wait was defined.
 	t.Run("exec-wait", func(t *testing.T) {
-		testConsul.SetKVString(t, "exec-wait-foo", "foo")
+		testMiso.SetKVString(t, "exec-wait-foo", "foo")
 
 		firstOut, err := os.CreateTemp("", "foo")
 		if err != nil {
@@ -812,8 +812,8 @@ func TestRunner_Start(t *testing.T) {
 		defer os.Remove(firstOut.Name()) // remove template created file
 
 		c := config.DefaultConfig().Merge(&config.Config{
-			Consul: &config.ConsulConfig{
-				Address: config.String(testConsul.HTTPAddr),
+			Miso: &config.MisoConfig{
+				Address: config.String(testMiso.HTTPAddr),
 			},
 			Wait: &config.WaitConfig{
 				Min: config.TimeDuration(5 * time.Millisecond),
@@ -870,8 +870,8 @@ func TestRunner_Start(t *testing.T) {
 	// a wait parameter call an exec function
 	// https://github.com/hashicorp/consul-template/issues/1043
 	t.Run("multi-template-exec", func(t *testing.T) {
-		testConsul.SetKVString(t, "multi-exec-wait-foo", "bar")
-		testConsul.SetKVString(t, "multi-exec-wait-bar", "bat")
+		testMiso.SetKVString(t, "multi-exec-wait-foo", "bar")
+		testMiso.SetKVString(t, "multi-exec-wait-bar", "bat")
 
 		firstOut, err := os.CreateTemp("", "foo")
 		if err != nil {
@@ -885,8 +885,8 @@ func TestRunner_Start(t *testing.T) {
 		defer os.Remove(secondOut.Name())
 
 		c := config.DefaultConfig().Merge(&config.Config{
-			Consul: &config.ConsulConfig{
-				Address: config.String(testConsul.HTTPAddr),
+			Miso: &config.MisoConfig{
+				Address: config.String(testMiso.HTTPAddr),
 			},
 			Wait: &config.WaitConfig{
 				Min: config.TimeDuration(5 * time.Millisecond),
@@ -943,7 +943,7 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("multi-template-no-render-cycle", func(t *testing.T) {
-		testConsul.SetKVString(t, "multi-template-no-cycle-foo", "bar")
+		testMiso.SetKVString(t, "multi-template-no-cycle-foo", "bar")
 
 		tmpDir := t.TempDir()
 		out1 := filepath.Join(tmpDir, "out1")
@@ -957,8 +957,8 @@ func TestRunner_Start(t *testing.T) {
 				Min: &minWait,
 				Max: &maxWait,
 			},
-			Consul: &config.ConsulConfig{
-				Address: config.String(testConsul.HTTPAddr),
+			Miso: &config.MisoConfig{
+				Address: config.String(testMiso.HTTPAddr),
 			},
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
@@ -998,7 +998,7 @@ func TestRunner_Start(t *testing.T) {
 			t.Fatal("timeout")
 		}
 
-		// The consul key will finally render
+		// The template with the key renders now.
 		select {
 		case err := <-r.ErrCh:
 			t.Fatal(err)
@@ -1016,7 +1016,7 @@ func TestRunner_Start(t *testing.T) {
 		}
 
 		// Update the value we are watching, it should update after the quiescence timer fires
-		testConsul.SetKVString(t, "multi-template-no-cycle-foo", "bar_again")
+		testMiso.SetKVString(t, "multi-template-no-cycle-foo", "bar_again")
 
 		renderCount := 0
 	OUTER:
@@ -1053,11 +1053,11 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("render_in_memory", func(t *testing.T) {
-		testConsul.SetKVString(t, "render-in-memory", "foo")
+		testMiso.SetKVString(t, "render-in-memory", "foo")
 
 		c := config.DefaultConfig().Merge(&config.Config{
-			Consul: &config.ConsulConfig{
-				Address: config.String(testConsul.HTTPAddr),
+			Miso: &config.MisoConfig{
+				Address: config.String(testMiso.HTTPAddr),
 			},
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{

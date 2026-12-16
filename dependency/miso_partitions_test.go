@@ -13,10 +13,6 @@ func init() {
 }
 
 func TestListPartitionsQuery_Fetch(t *testing.T) {
-	if !tenancyHelper.IsConsulEnterprise() {
-		t.Skip("Enterprise only test")
-	}
-
 	expected := []*Partition{
 		{
 			Name:        "default",
@@ -34,16 +30,4 @@ func TestListPartitionsQuery_Fetch(t *testing.T) {
 	act, _, err := d.Fetch(testClients, nil)
 	require.NoError(t, err)
 	assert.Equal(t, expected, act)
-}
-
-func TestListPartitionsQuery_FetchError(t *testing.T) {
-	if tenancyHelper.IsConsulEnterprise() {
-		t.Skip("CE only test")
-	}
-
-	d, err := NewListPartitionsQuery()
-	require.NoError(t, err)
-
-	_, _, err = d.Fetch(testClients, nil)
-	require.Error(t, err)
 }

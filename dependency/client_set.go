@@ -13,25 +13,25 @@ import (
 	"sync"
 	"time"
 
-	consulapi "github.com/hashicorp/consul/api"
 	rootcerts "github.com/hashicorp/go-rootcerts"
+	misoapi "github.com/infrashift/openmiso/api"
 	openbaokubernetesauth "github.com/openbao/openbao/api/auth/kubernetes/v2"
 	openbaoapi "github.com/openbao/openbao/api/v2"
 )
 
 // ClientSet is a collection of clients that dependencies use to communicate
-// with remote services like Consul or OpenBao.
+// with remote services like OpenMiso or OpenBao.
 type ClientSet struct {
 	sync.RWMutex
 
 	openbao      *openbaoClient
 	openbaoLease OpenBaoLease
-	consul       *consulClient
+	miso         *misoClient
 }
 
-// consulClient is a wrapper around a real Consul API client.
-type consulClient struct {
-	client    *consulapi.Client
+// misoClient is a wrapper around a real OpenMiso API client.
+type misoClient struct {
+	client    *misoapi.Client
 	transport *http.Transport
 }
 
@@ -51,8 +51,8 @@ type TransportDialer interface {
 	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
 
-// CreateConsulClientInput is used as input to the CreateConsulClient function.
-type CreateConsulClientInput struct {
+// CreateMisoClientInput is the input of the CreateMisoClient function.
+type CreateMisoClientInput struct {
 	Address      string
 	Namespace    string
 	Token        string
@@ -124,40 +124,74 @@ func NewClientSet() *ClientSet {
 	}
 }
 
-// CreateConsulClient creates a new Consul API client from the given input.
-func (c *ClientSet) CreateConsulClient(i *CreateConsulClientInput) error {
-	consulConfig := consulapi.DefaultConfig()
+// CreateMisoClient creates a new OpenMiso API client from the given input.
+func (c *ClientSet) CreateMisoClient(i *CreateMisoClientInput) error {
+	misoConfig := misoapi.DefaultConfig()
 
 	if i.Address != "" {
-		consulConfig.Address = i.Address
+		misoConfig.Address = i.Address
 	}
 
 	if i.Namespace != "" {
-		consulConfig.Namespace = i.Namespace
+		misoConfig.Namespace = i.Namespace
 	}
 
 	if i.Token != "" {
-		consulConfig.Token = i.Token
+		misoConfig.Token = i.Token
 	}
 
 	if i.TokenFile != "" {
-		consulConfig.TokenFile = i.TokenFile
+		misoConfig.TokenFile = i.TokenFile
 	}
 
 	if i.AuthEnabled {
-		consulConfig.HttpAuth = &consulapi.HttpBasicAuth{
+		misoConfig.HttpAuth = &misoapi.HttpBasicAuth{
 			Username: i.AuthUsername,
 			Password: i.AuthPassword,
 		}
 	}
 
-	// This transport will attempt to keep connections open to the Consul server.
-	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		Dial: (&net.Dialer{
-			Timeout:   i.TransportDialTimeout,
-			KeepAlive: i.TransportDialKeepAlive,
-		}).Dial,
+	transport := newMisoTransport(i)
+	if i.SSLEnabled {
+		misoConfig.Scheme = "https"
+		tlsConfig, err := newTLSConfig("miso", &tlsSettings{
+			cert: i.SSLCert, key: i.SSLKey, caCert: i.SSLCACert, caPath: i.SSLCAPath,
+			serverName: i.ServerName, verify: i.SSLVerify,
+		})
+		if err != nil {
+			return err
+		}
+		transport.TLSClientConfig = tlsConfig
+	}
+	misoConfig.Transport = transport
+
+	// Create the API client
+	client, err := misoapi.NewClient(misoConfig)
+	if err != nil {
+		return fmt.Errorf("client set: miso: %w", err)
+	}
+
+	// Save the data on ourselves
+	c.Lock()
+	c.miso = &misoClient{
+		client:    client,
+		transport: transport,
+	}
+	c.Unlock()
+
+	return nil
+}
+
+// newMisoTransport returns a transport that keeps its connections to the
+// OpenMiso server open.
+func newMisoTransport(i *CreateMisoClientInput) *http.Transport {
+	dialer := &net.Dialer{
+		Timeout:   i.TransportDialTimeout,
+		KeepAlive: i.TransportDialKeepAlive,
+	}
+	return &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         dialer.DialContext,
 		DisableKeepAlives:   i.TransportDisableKeepAlives,
 		MaxIdleConns:        i.TransportMaxIdleConns,
 		IdleConnTimeout:     i.TransportIdleConnTimeout,
@@ -165,74 +199,6 @@ func (c *ClientSet) CreateConsulClient(i *CreateConsulClientInput) error {
 		MaxConnsPerHost:     i.TransportMaxConnsPerHost,
 		TLSHandshakeTimeout: i.TransportTLSHandshakeTimeout,
 	}
-
-	// Configure SSL
-	if i.SSLEnabled {
-		consulConfig.Scheme = "https"
-
-		var tlsConfig tls.Config
-
-		// Custom certificate or certificate and key
-		if i.SSLCert != "" && i.SSLKey != "" {
-			cert, err := tls.LoadX509KeyPair(i.SSLCert, i.SSLKey)
-			if err != nil {
-				return fmt.Errorf("client set: consul: %s", err)
-			}
-			tlsConfig.Certificates = []tls.Certificate{cert}
-		} else if i.SSLCert != "" {
-			cert, err := tls.LoadX509KeyPair(i.SSLCert, i.SSLCert)
-			if err != nil {
-				return fmt.Errorf("client set: consul: %s", err)
-			}
-			tlsConfig.Certificates = []tls.Certificate{cert}
-		}
-
-		// Custom CA certificate
-		if i.SSLCACert != "" || i.SSLCAPath != "" {
-			rootConfig := &rootcerts.Config{
-				CAFile: i.SSLCACert,
-				CAPath: i.SSLCAPath,
-			}
-			if err := rootcerts.ConfigureTLS(&tlsConfig, rootConfig); err != nil {
-				return fmt.Errorf("client set: consul configuring TLS failed: %s", err)
-			}
-		}
-
-		// Construct all the certificates now
-		tlsConfig.BuildNameToCertificate()
-
-		// SSL verification
-		if i.ServerName != "" {
-			tlsConfig.ServerName = i.ServerName
-			tlsConfig.InsecureSkipVerify = false
-		}
-		if !i.SSLVerify {
-			log.Printf("[WARN] (clients) disabling consul SSL verification")
-			tlsConfig.InsecureSkipVerify = true
-		}
-
-		// Save the TLS config on our transport
-		transport.TLSClientConfig = &tlsConfig
-	}
-
-	// Setup the new transport
-	consulConfig.Transport = transport
-
-	// Create the API client
-	client, err := consulapi.NewClient(consulConfig)
-	if err != nil {
-		return fmt.Errorf("client set: consul: %s", err)
-	}
-
-	// Save the data on ourselves
-	c.Lock()
-	c.consul = &consulClient{
-		client:    client,
-		transport: transport,
-	}
-	c.Unlock()
-
-	return nil
 }
 
 // defaultOpenBaoAddress is the address when the configuration has none.
@@ -321,7 +287,10 @@ func newOpenBaoTransport(i *CreateOpenBaoClientInput) (*http.Transport, error) {
 	case i.TLSConfig != nil:
 		transport.TLSClientConfig = i.TLSConfig
 	case i.SSLEnabled:
-		tlsConfig, err := openbaoTLSConfig(i)
+		tlsConfig, err := newTLSConfig("openbao", &tlsSettings{
+			cert: i.SSLCert, key: i.SSLKey, caCert: i.SSLCACert, caCertBytes: i.SSLCACertBytes,
+			caPath: i.SSLCAPath, serverName: i.ServerName, verify: i.SSLVerify,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -330,46 +299,55 @@ func newOpenBaoTransport(i *CreateOpenBaoClientInput) (*http.Transport, error) {
 	return transport, nil
 }
 
-// openbaoTLSConfig makes a TLS configuration from the SSL fields of the input.
-func openbaoTLSConfig(i *CreateOpenBaoClientInput) (*tls.Config, error) {
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: i.ServerName}
+// tlsSettings contains the SSL fields of the input of a client.
+type tlsSettings struct {
+	cert, key                   string
+	caCert, caCertBytes, caPath string
+	serverName                  string
+	verify                      bool
+}
 
-	if i.SSLCert != "" {
+// newTLSConfig makes a TLS configuration from the SSL fields. The service is
+// the name of the server for the messages.
+func newTLSConfig(service string, i *tlsSettings) (*tls.Config, error) {
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: i.serverName}
+
+	if i.cert != "" {
 		// One file can contain the certificate and the key.
-		key := i.SSLKey
+		key := i.key
 		if key == "" {
-			key = i.SSLCert
+			key = i.cert
 		}
-		cert, err := tls.LoadX509KeyPair(i.SSLCert, key)
+		cert, err := tls.LoadX509KeyPair(i.cert, key)
 		if err != nil {
-			return nil, fmt.Errorf("client set: openbao: %w", err)
+			return nil, fmt.Errorf("client set: %s: %w", service, err)
 		}
 		tlsConfig.Certificates = []tls.Certificate{cert}
 	}
 
-	if i.SSLCACert != "" || i.SSLCAPath != "" || i.SSLCACertBytes != "" {
+	if i.caCert != "" || i.caPath != "" || i.caCertBytes != "" {
 		rootConfig := &rootcerts.Config{
-			CAFile:        i.SSLCACert,
-			CACertificate: []byte(i.SSLCACertBytes),
-			CAPath:        i.SSLCAPath,
+			CAFile:        i.caCert,
+			CACertificate: []byte(i.caCertBytes),
+			CAPath:        i.caPath,
 		}
 		if err := rootcerts.ConfigureTLS(tlsConfig, rootConfig); err != nil {
-			return nil, fmt.Errorf("client set: openbao configuring TLS failed: %w", err)
+			return nil, fmt.Errorf("client set: %s configuring TLS failed: %w", service, err)
 		}
 	}
 
-	if !i.SSLVerify {
-		log.Printf("[WARN] (clients) disabling openbao SSL verification")
+	if !i.verify {
+		log.Printf("[WARN] (clients) disabling %s SSL verification", service)
 		tlsConfig.InsecureSkipVerify = true //nolint:gosec // G402: the user turns off the verification in the configuration.
 	}
 	return tlsConfig, nil
 }
 
-// Consul returns the Consul client for this set.
-func (c *ClientSet) Consul() *consulapi.Client {
+// Miso returns the OpenMiso client for this set.
+func (c *ClientSet) Miso() *misoapi.Client {
 	c.RLock()
 	defer c.RUnlock()
-	return c.consul.client
+	return c.miso.client
 }
 
 // OpenBao returns the OpenBao client for this set.
@@ -384,8 +362,8 @@ func (c *ClientSet) Stop() {
 	c.Lock()
 	defer c.Unlock()
 
-	if c.consul != nil {
-		c.consul.transport.CloseIdleConnections()
+	if c.miso != nil {
+		c.miso.transport.CloseIdleConnections()
 	}
 
 	if c.openbao != nil {

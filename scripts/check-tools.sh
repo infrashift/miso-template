@@ -68,10 +68,12 @@ want_gts="$(lock GOTESTSUM_VERSION)"
 have_gts="$("$gts_cmd" --version 2>/dev/null | awk '{ print $3 }' || true)"
 if [[ "$have_gts" == "$want_gts" ]]; then pass "gotestsum $have_gts"; else bad "gotestsum '${have_gts:-absent}' != '$want_gts'"; fi
 
-for srv in consul bao; do
-  want_srv="$(lock "${srv^^}_VERSION")"
-  have_srv="$("$tools/bin/$srv" version 2>/dev/null | sed -n '1s/^[A-Za-z]* v\([0-9.]*\).*/\1/p' || true)"
-  if [[ "$have_srv" == "$want_srv" ]]; then pass "$srv $have_srv"; else bad "$srv '${have_srv:-absent}' != '$want_srv'"; fi
-done
+want_bao="$(lock BAO_VERSION)"
+have_bao="$("$tools/bin/bao" version 2>/dev/null | sed -n '1s/^[A-Za-z]* v\([0-9.]*\).*/\1/p' || true)"
+if [[ "$have_bao" == "$want_bao" ]]; then pass "bao $have_bao"; else bad "bao '${have_bao:-absent}' != '$want_bao'"; fi
+
+want_miso="$(lock MISO_COMMIT)"
+have_miso="$("$tools/bin/miso" version 2>/dev/null | sed -n 's/^Revision //p' || true)"
+if [[ "$have_miso" == "$want_miso" ]]; then pass "miso $have_miso"; else bad "miso '${have_miso:-absent}' != '$want_miso'"; fi
 
 exit "$fail"

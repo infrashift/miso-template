@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 )
 
 // Ensure implements
@@ -21,7 +21,7 @@ var (
 	ListPartitionsQuerySleepTime = DefaultNonBlockingQuerySleepTime
 )
 
-// Partition is a partition in Consul.
+// Partition is a partition in Miso.
 type Partition struct {
 	Name        string
 	Description string
@@ -47,15 +47,9 @@ func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (int
 		RawQuery: opts.String(),
 	})
 
-	// This is certainly not elegant, but the partitions endpoint does not support
-	// blocking queries, so we are going to "fake it until we make it". When we
-	// first query, the LastIndex will be "0", meaning we should immediately
-	// return data, but future calls will include a LastIndex. If we have a
-	// LastIndex in the query metadata, sleep for 15 seconds before asking Consul
-	// again.
-	//
-	// This is probably okay given the frequency in which partitions actually
-	// change, but is technically not edge-triggering.
+	// This endpoint cannot wait for a change. The first query has the index 0 and
+	// gets the data immediately. Each subsequent query waits first, then it gets
+	// the data again.
 	if opts.WaitIndex != 0 {
 		log.Printf("[TRACE] %s: long polling for %s", c, ListPartitionsQuerySleepTime)
 
@@ -66,12 +60,8 @@ func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (int
 		}
 	}
 
-	partitions, _, err := clients.Consul().Partitions().List(context.Background(), opts.ToConsulOpts())
+	partitions, _, err := clients.Miso().Partitions().List(context.Background(), opts.ToMisoOpts())
 	if err != nil {
-		if strings.Contains(err.Error(), "Invalid URL path") {
-			return nil, nil, fmt.Errorf("%s: Partitions are an enterprise feature: %w", c.String(), err)
-		}
-
 		return nil, nil, fmt.Errorf("%s: %w", c.String(), err)
 	}
 
@@ -110,5 +100,5 @@ func (c *ListPartitionsQuery) Stop() {
 }
 
 func (c *ListPartitionsQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }

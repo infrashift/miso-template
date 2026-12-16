@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/consul/api"
-	"github.com/hashicorp/consul/sdk/testutil"
+	"github.com/infrashift/openmiso/api"
+	"github.com/infrashift/openmiso/sdk/testutil"
 	vapi "github.com/openbao/openbao/api/v2"
 
 	"github.com/hashicorp/consul-template/test"
@@ -32,12 +32,12 @@ const (
 )
 
 var (
-	testConsul     *testutil.TestServer
+	testMiso       *testutil.TestServer
 	testOpenBao    *test.OpenBaoServer
 	testOpenBaoTLS *test.OpenBaoServer
 	testOpenBaoCA  string
 	testClients    *ClientSet
-	tenancyHelper  *test.TenancyHelper
+	tenancyHelper  test.TenancyHelper
 )
 
 func TestMain(m *testing.M) {
@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 	runTestOpenBao()
 	runTestOpenBaoTLS()
 	tb := &test.TestingTB{}
-	runTestConsul(tb)
+	runTestMiso(tb)
 	clients := NewClientSet()
 
 	defer func() {
@@ -59,18 +59,11 @@ func TestMain(m *testing.M) {
 		}
 	}()
 
-	if err := clients.CreateConsulClient(&CreateConsulClientInput{
-		Address: testConsul.HTTPAddr,
+	if err := clients.CreateMisoClient(&CreateMisoClientInput{
+		Address: testMiso.HTTPAddr,
 	}); err != nil {
-		testConsul.Stop()
-		Fatalf("failed to create consul client: %v\n", err)
-	}
-
-	if t, err := test.NewTenancyHelper(clients.Consul()); err != nil {
 		stopTestClients()
-		Fatalf("failed to create tenancy helper: %v\n", err)
-	} else {
-		tenancyHelper = t
+		Fatalf("failed to create miso client: %v\n", err)
 	}
 
 	if err := clients.CreateOpenBaoClient(&CreateOpenBaoClientInput{
@@ -84,21 +77,21 @@ func TestMain(m *testing.M) {
 	clients.SetOpenBaoLease(testLease())
 	testClients = clients
 
-	if err := testClients.createConsulPartitions(); err != nil {
+	if err := testClients.createMisoPartitions(); err != nil {
 		stopTestClients()
-		Fatalf("failed to create consul partitions: %v\n", err)
+		Fatalf("failed to create miso partitions: %v\n", err)
 	}
 
-	if err := testClients.createConsulNs(); err != nil {
+	if err := testClients.createMisoNs(); err != nil {
 		stopTestClients()
-		Fatalf("failed to create consul namespaces: %v\n", err)
+		Fatalf("failed to create miso namespaces: %v\n", err)
 	}
 
 	setupOpenBaoPKI(clients)
 
-	if err := testClients.createConsulTestResources(); err != nil {
+	if err := testClients.createMisoTestResources(); err != nil {
 		stopTestClients()
-		Fatalf("failed to create consul test resources: %v\n", err)
+		Fatalf("failed to create miso test resources: %v\n", err)
 	}
 
 	exit := m.Run()
@@ -109,21 +102,15 @@ func TestMain(m *testing.M) {
 }
 
 func stopTestClients() {
-	testConsul.Stop()
-	if err := errors.Join(testOpenBao.Stop(), testOpenBaoTLS.Stop()); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to stop openbao: %v\n", err)
+	if err := errors.Join(testMiso.Stop(), testOpenBao.Stop(), testOpenBaoTLS.Stop()); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to stop the test servers: %v\n", err)
 	}
 }
 
-func (c *ClientSet) createConsulTestResources() error {
-	catalog := testClients.Consul().Catalog()
+func (c *ClientSet) createMisoTestResources() error {
+	catalog := testClients.Miso().Catalog()
 	for _, tenancy := range tenancyHelper.TestTenancies() {
-		partition := ""
-		namespace := ""
-		if tenancyHelper.IsConsulEnterprise() {
-			partition = tenancy.Partition
-			namespace = tenancy.Namespace
-		}
+		partition, namespace := tenancy.Partition, tenancy.Namespace
 		node := "node" + tenancy.Partition
 		// service with meta data
 		serviceMetaService := &api.AgentService{
@@ -179,8 +166,7 @@ func (c *ClientSet) createConsulTestResources() error {
 			Partition: partition,
 			Namespace: namespace,
 		}
-		// this is based on what `consul connect proxy` command does at
-		// consul/command/connect/proxy/register.go (register method)
+		// The command "miso connect proxy" registers the same service.
 		testConnect := &api.AgentService{
 			Kind:    api.ServiceKindConnectProxy,
 			ID:      fmt.Sprintf("conn-enabled-service-proxy-%s-%s", tenancy.Partition, tenancy.Namespace),
@@ -211,7 +197,7 @@ func (c *ClientSet) createConsulTestResources() error {
 			return err
 		}
 
-		if err := testClients.createConsulPeerings(tenancy); err != nil {
+		if err := testClients.createMisoPeerings(tenancy); err != nil {
 			return err
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -220,36 +206,15 @@ func (c *ClientSet) createConsulTestResources() error {
 	return nil
 }
 
-func (c *ClientSet) createConsulSamenessGroups(name, partition, failoverPartition string) error {
-	members := append([]api.SamenessGroupMember{}, api.SamenessGroupMember{
-		Partition: partition,
-	}, api.SamenessGroupMember{
-		Partition: failoverPartition,
-	})
-	sg := &api.SamenessGroupConfigEntry{
-		Kind:               api.SamenessGroup,
-		Name:               name,
-		Partition:          partition,
-		DefaultForFailover: true,
-		Members:            members,
-	}
-	_, _, err := c.consul.client.ConfigEntries().Set(sg, &api.WriteOptions{})
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (c *ClientSet) createConsulPeerings(tenancy *test.Tenancy) error {
+func (c *ClientSet) createMisoPeerings(tenancy *test.Tenancy) error {
 	generateReq := api.PeeringGenerateTokenRequest{PeerName: "foo", Partition: tenancy.Partition}
-	_, _, err := c.consul.client.Peerings().GenerateToken(context.Background(), generateReq, &api.WriteOptions{})
+	_, _, err := c.miso.client.Peerings().GenerateToken(context.Background(), generateReq, &api.WriteOptions{})
 	if err != nil {
 		return err
 	}
 
 	generateReq = api.PeeringGenerateTokenRequest{PeerName: "bar", Partition: tenancy.Partition}
-	_, _, err = c.consul.client.Peerings().GenerateToken(context.Background(), generateReq, &api.WriteOptions{})
+	_, _, err = c.miso.client.Peerings().GenerateToken(context.Background(), generateReq, &api.WriteOptions{})
 	if err != nil {
 		return err
 	}
@@ -257,7 +222,7 @@ func (c *ClientSet) createConsulPeerings(tenancy *test.Tenancy) error {
 	return nil
 }
 
-func runTestConsul(tb testutil.TestingTB) {
+func runTestMiso(tb testutil.TestingTB) {
 	cfg := func(c *testutil.TestServerConfig) {
 		c.LogLevel = "warn"
 		c.Stdout = io.Discard
@@ -266,21 +231,21 @@ func runTestConsul(tb testutil.TestingTB) {
 	// Retry up to 3 times; the SDK's waitForAPI has only a 2-second window
 	// which can be exceeded on slow CI runners.
 	var (
-		consul *testutil.TestServer
-		err    error
+		miso *testutil.TestServer
+		err  error
 	)
 	for attempt := 1; attempt <= 3; attempt++ {
-		consul, err = testutil.NewTestServerConfigT(tb, cfg)
+		miso, err = testutil.NewTestServerConfigT(tb, cfg)
 		if err == nil {
 			break
 		}
-		fmt.Printf("consul start attempt %d/3 failed: %v — retrying\n", attempt, err)
+		fmt.Printf("miso start attempt %d/3 failed: %v — retrying\n", attempt, err)
 		time.Sleep(time.Duration(attempt) * time.Second)
 	}
 	if err != nil {
-		Fatalf("failed to start consul server: %v", err)
+		Fatalf("failed to start miso server: %v", err)
 	}
-	testConsul = consul
+	testMiso = miso
 }
 
 // openbaoServer is a secrets engine of the test server.
@@ -386,10 +351,10 @@ func Fatalf(format string, args ...interface{}) {
 	os.Exit(1)
 }
 
-func (c *ClientSet) createConsulPartitions() error {
+func (c *ClientSet) createMisoPartitions() error {
 	for p := range tenancyHelper.GetUniquePartitions() {
 		if p.Name != "" && p.Name != "default" {
-			err := c.createConsulPartition(p.Name)
+			err := c.createMisoPartition(p.Name)
 			if err != nil {
 				return err
 			}
@@ -399,20 +364,20 @@ func (c *ClientSet) createConsulPartitions() error {
 	return nil
 }
 
-func (c *ClientSet) createConsulPartition(name string) error {
+func (c *ClientSet) createMisoPartition(name string) error {
 	partition := &api.Partition{Name: name}
-	_, _, err := c.Consul().Partitions().Create(context.Background(), partition, nil)
+	_, _, err := c.Miso().Partitions().Create(context.Background(), partition, nil)
 	if err != nil {
 		return err
 	}
 	return nil
 }
 
-func (c *ClientSet) createConsulNs() error {
+func (c *ClientSet) createMisoNs() error {
 	for _, tenancy := range tenancyHelper.TestTenancies() {
 		if tenancy.Namespace != "" && tenancy.Namespace != "default" {
 			ns := &api.Namespace{Name: tenancy.Namespace, Partition: tenancy.Partition}
-			_, _, err := c.Consul().Namespaces().Create(ns, nil)
+			_, _, err := c.Miso().Namespaces().Create(ns, nil)
 			if err != nil {
 				return err
 			}

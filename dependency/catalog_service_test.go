@@ -192,26 +192,26 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 	cases := tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
 		return []interface{}{
 			testCase{
-				tenancyHelper.AppendTenancyInfo("consul", tenancy),
-				"consul",
+				tenancyHelper.AppendTenancyInfo("miso", tenancy),
+				"miso",
 				[]*CatalogService{
 					{
-						Node:            testConsul.Config.NodeName,
-						Address:         testConsul.Config.Bind,
+						Node:            testMiso.Config.NodeName,
+						Address:         testMiso.Config.Bind,
 						Datacenter:      "dc1",
 						TaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
-						ServiceID:      "consul",
-						ServiceName:    "consul",
+						ServiceID:      "miso",
+						ServiceName:    "miso",
 						ServiceAddress: "",
 						ServiceTags:    ServiceTags([]string{}),
 						ServiceMeta:    map[string]string{},
-						ServicePort:    testConsul.Config.Ports.Server,
+						ServicePort:    testMiso.Config.Ports.Server,
 					},
 				},
 			},
@@ -221,14 +221,14 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 				[]*CatalogService{
 					{
 						Node:            "node" + tenancy.Partition,
-						Address:         testConsul.Config.Bind,
+						Address:         testMiso.Config.Bind,
 						Datacenter:      "dc1",
 						TaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceID:      "service-meta-default-default",
 						ServiceName:    "service-meta-default-default",
@@ -244,8 +244,8 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 	cases = append(cases, tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
 		return []interface{}{
 			testCase{
-				tenancyHelper.AppendTenancyInfo("consul", tenancy),
-				fmt.Sprintf("consul?ns=%s&partition=%s", tenancy.Namespace, tenancy.Partition),
+				tenancyHelper.AppendTenancyInfo("miso", tenancy),
+				fmt.Sprintf("miso?ns=%s&partition=%s", tenancy.Namespace, tenancy.Partition),
 				nil,
 			},
 			testCase{
@@ -254,14 +254,14 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 				[]*CatalogService{
 					{
 						Node:            "node" + tenancy.Partition,
-						Address:         testConsul.Config.Bind,
+						Address:         testMiso.Config.Bind,
 						Datacenter:      "dc1",
 						TaggedAddresses: map[string]string{
-							//"lan": "127.0.0.1",
-							//"wan": "127.0.0.1",
+							// "lan": "127.0.0.1",
+							// "wan": "127.0.0.1",
 						},
 						NodeMeta: map[string]string{
-							//"consul-network-segment": "",
+							// "miso-network-segment": "",
 						},
 						ServiceID:      fmt.Sprintf("service-meta-%s-%s", tenancy.Partition, tenancy.Namespace),
 						ServiceName:    fmt.Sprintf("service-meta-%s-%s", tenancy.Partition, tenancy.Namespace),

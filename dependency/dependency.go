@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	consulapi "github.com/hashicorp/consul/api"
+	misoapi "github.com/infrashift/openmiso/api"
 )
 
 const (
@@ -31,8 +31,11 @@ const (
 type Type int
 
 const (
-	TypeConsul Type = iota
+	// TypeMiso is a dependency on OpenMiso.
+	TypeMiso Type = iota
+	// TypeOpenBao is a dependency on OpenBao.
 	TypeOpenBao
+	// TypeLocal is a dependency on this computer.
 	TypeLocal
 )
 
@@ -46,9 +49,8 @@ type Dependency interface {
 	// may be used multiple times w/ different args, then it should make sure to differentiate
 	// itself based on those args; otherwise, only one instance of the dependency will be created.
 	//
-	// For example: Calling the exportedServices func multiple times in a template for different
-	// partitions will result in the first partition provided being used repeatedly - regardless of the
-	// partition provided in later calls - if the partition name is not included in the output of String.
+	// For example, a template can call the peerings function for two partitions. If String does not
+	// contain the name of the partition, the second call gets the data of the first partition.
 	String() string
 
 	Stop()
@@ -62,17 +64,16 @@ type ServiceTags []string
 // client-agnostic, and the dependency determines which, if any, of the options
 // to use.
 type QueryOptions struct {
-	AllowStale          bool
-	Datacenter          string
-	Near                string
-	RequireConsistent   bool
-	OpenBaoGrace        time.Duration
-	WaitIndex           uint64
-	WaitTime            time.Duration
-	ConsulPeer          string
-	ConsulPartition     string
-	ConsulNamespace     string
-	ConsulSamenessGroup string
+	AllowStale        bool
+	Datacenter        string
+	Near              string
+	RequireConsistent bool
+	OpenBaoGrace      time.Duration
+	WaitIndex         uint64
+	WaitTime          time.Duration
+	MisoPeer          string
+	MisoPartition     string
+	MisoNamespace     string
 }
 
 func (q *QueryOptions) Merge(o *QueryOptions) *QueryOptions {
@@ -116,33 +117,29 @@ func (q *QueryOptions) Merge(o *QueryOptions) *QueryOptions {
 		r.WaitTime = o.WaitTime
 	}
 
-	if o.ConsulNamespace != "" {
-		r.ConsulNamespace = o.ConsulNamespace
+	if o.MisoNamespace != "" {
+		r.MisoNamespace = o.MisoNamespace
 	}
 
-	if o.ConsulPartition != "" {
-		r.ConsulPartition = o.ConsulPartition
+	if o.MisoPartition != "" {
+		r.MisoPartition = o.MisoPartition
 	}
 
-	if o.ConsulPeer != "" {
-		r.ConsulPeer = o.ConsulPeer
-	}
-
-	if o.ConsulSamenessGroup != "" {
-		r.ConsulSamenessGroup = o.ConsulSamenessGroup
+	if o.MisoPeer != "" {
+		r.MisoPeer = o.MisoPeer
 	}
 
 	return &r
 }
 
-func (q *QueryOptions) ToConsulOpts() *consulapi.QueryOptions {
-	return &consulapi.QueryOptions{
+// ToMisoOpts returns the same options for the OpenMiso client.
+func (q *QueryOptions) ToMisoOpts() *misoapi.QueryOptions {
+	return &misoapi.QueryOptions{
 		AllowStale:        q.AllowStale,
 		Datacenter:        q.Datacenter,
-		Namespace:         q.ConsulNamespace,
-		Partition:         q.ConsulPartition,
-		SamenessGroup:     q.ConsulSamenessGroup,
-		Peer:              q.ConsulPeer,
+		Namespace:         q.MisoNamespace,
+		Partition:         q.MisoPartition,
+		Peer:              q.MisoPeer,
 		Near:              q.Near,
 		RequireConsistent: q.RequireConsistent,
 		WaitIndex:         q.WaitIndex,
@@ -150,9 +147,9 @@ func (q *QueryOptions) ToConsulOpts() *consulapi.QueryOptions {
 	}
 }
 
-// GetConsulQueryOpts parses optional consul query params into key pairs.
+// GetMisoQueryOpts parses optional miso query params into key pairs.
 // supports namespace, peer and partition params
-func GetConsulQueryOpts(queryMap map[string]string, endpointLabel string) (url.Values, error) {
+func GetMisoQueryOpts(queryMap map[string]string, endpointLabel string) (url.Values, error) {
 	queryParams := url.Values{}
 
 	if queryRaw := queryMap["query"]; queryRaw != "" {
@@ -167,11 +164,10 @@ func GetConsulQueryOpts(queryMap map[string]string, endpointLabel string) (url.V
 			switch key {
 			case QueryNamespace,
 				QueryPeer,
-				QueryPartition,
-				QuerySamenessGroup:
+				QueryPartition:
 			default:
 				return nil,
-					fmt.Errorf("%s: invalid query parameter key %q in query %q: supported keys: %s,%s,%s,%s", endpointLabel, key, queryRaw, QueryNamespace, QueryPeer, QueryPartition, QuerySamenessGroup)
+					fmt.Errorf("%s: invalid query parameter key %q in query %q: supported keys: %s,%s,%s", endpointLabel, key, queryRaw, QueryNamespace, QueryPeer, QueryPartition)
 			}
 		}
 	}
@@ -190,16 +186,16 @@ func (q *QueryOptions) String() string {
 		u.Add("dc", q.Datacenter)
 	}
 
-	if q.ConsulNamespace != "" {
-		u.Add(QueryNamespace, q.ConsulNamespace)
+	if q.MisoNamespace != "" {
+		u.Add(QueryNamespace, q.MisoNamespace)
 	}
 
-	if q.ConsulPeer != "" {
-		u.Add(QueryPeer, q.ConsulPeer)
+	if q.MisoPeer != "" {
+		u.Add(QueryPeer, q.MisoPeer)
 	}
 
-	if q.ConsulPartition != "" {
-		u.Add(QueryPartition, q.ConsulPartition)
+	if q.MisoPartition != "" {
+		u.Add(QueryPartition, q.MisoPartition)
 	}
 
 	if q.Near != "" {
@@ -239,7 +235,7 @@ func deepCopyAndSortTags(tags []string) []string {
 }
 
 // respWithMetadata is a short wrapper to return the given interface with fake
-// response metadata for non-Consul dependencies.
+// response metadata for non-OpenMiso dependencies.
 func respWithMetadata(i interface{}) (interface{}, *ResponseMetadata, error) {
 	return i, &ResponseMetadata{
 		LastContact: 0,

@@ -214,22 +214,16 @@ func TestNewKVKeysQuery(t *testing.T) {
 func TestKVKeysQuery_Fetch(t *testing.T) {
 	for _, tenancy := range tenancyHelper.TestTenancies() {
 		fooKey := fmt.Sprintf("test-kv-keys/prefix/foo-%s-%s", tenancy.Partition, tenancy.Namespace)
-		if tenancyHelper.IsConsulEnterprise() {
-			fooKey += fmt.Sprintf("?partition=%s&namespace=%s", tenancy.Partition, tenancy.Namespace)
-		}
-		testConsul.SetKVString(t, fooKey, "bar")
+		fooKey += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
+		testMiso.SetKVString(t, fooKey, "bar")
 
 		zipKey := fmt.Sprintf("test-kv-keys/prefix/zip-%s-%s", tenancy.Partition, tenancy.Namespace)
-		if tenancyHelper.IsConsulEnterprise() {
-			zipKey += fmt.Sprintf("?partition=%s&namespace=%s", tenancy.Partition, tenancy.Namespace)
-		}
-		testConsul.SetKVString(t, zipKey, "zap")
+		zipKey += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
+		testMiso.SetKVString(t, zipKey, "zap")
 
 		oceanKey := fmt.Sprintf("test-kv-keys/prefix/wave/ocean-%s-%s", tenancy.Partition, tenancy.Namespace)
-		if tenancyHelper.IsConsulEnterprise() {
-			oceanKey += fmt.Sprintf("?partition=%s&namespace=%s", tenancy.Partition, tenancy.Namespace)
-		}
-		testConsul.SetKVString(t, oceanKey, "sleek")
+		oceanKey += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
+		testMiso.SetKVString(t, oceanKey, "sleek")
 	}
 
 	type testCase struct {
@@ -313,9 +307,7 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 
 	tenancyHelper.RunWithTenancies(func(tenancy *test.Tenancy) {
 		kvQuery := "test-kv-keys/prefix"
-		if tenancyHelper.IsConsulEnterprise() {
-			kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
-		}
+		kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
 		d, err := NewKVKeysQuery(kvQuery)
 		if err != nil {
 			t.Fatal(err)
@@ -354,9 +346,7 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 
 	tenancyHelper.RunWithTenancies(func(tenancy *test.Tenancy) {
 		kvQuery := "test-kv-keys/prefix"
-		if tenancyHelper.IsConsulEnterprise() {
-			kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
-		}
+		kvQuery += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
 		d, err := NewKVKeysQuery(kvQuery)
 		if err != nil {
 			t.Fatal(err)
@@ -379,10 +369,8 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 		}()
 
 		zebraKey := fmt.Sprintf("test-kv-keys/prefix/zebra-%s-%s", tenancy.Partition, tenancy.Namespace)
-		if tenancyHelper.IsConsulEnterprise() {
-			zebraKey += fmt.Sprintf("?partition=%s&namespace=%s", tenancy.Partition, tenancy.Namespace)
-		}
-		testConsul.SetKVString(t, zebraKey, "value")
+		zebraKey += fmt.Sprintf("?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace)
+		testMiso.SetKVString(t, zebraKey, "value")
 
 		select {
 		case err := <-errCh:

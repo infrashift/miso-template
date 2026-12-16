@@ -6,7 +6,7 @@ package dependency
 import (
 	"testing"
 
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -18,7 +18,7 @@ func TestConnectCAQuery_Fetch(t *testing.T) {
 	if assert.Len(t, act, 1) {
 		ca := act[0]
 		// Root CA name can vary
-		valid := []string{"Consul CA Root Cert", "Consul CA Primary Cert"}
+		valid := []string{"OpenMiso CA Root Cert", "OpenMiso CA Primary Cert"}
 		assert.Contains(t, valid, ca.Name)
 		assert.True(t, ca.Active)
 		assert.NotEmpty(t, ca.RootCertPEM)

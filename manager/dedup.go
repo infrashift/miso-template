@@ -19,7 +19,7 @@ import (
 	dep "github.com/hashicorp/consul-template/dependency"
 	"github.com/hashicorp/consul-template/template"
 	"github.com/hashicorp/consul-template/version"
-	consulapi "github.com/hashicorp/consul/api"
+	misoapi "github.com/infrashift/openmiso/api"
 )
 
 var (
@@ -33,7 +33,7 @@ var (
 	// listRetry is the interval on which we retry listing a data path
 	listRetry = 10 * time.Second
 
-	// timeout passed through to consul api client Lock
+	// timeout passed through to miso api client Lock
 	// here to override in testing (see ./dedup_test.go)
 	lockWaitTime = 15 * time.Second
 )
@@ -62,9 +62,8 @@ func templateNoData() []byte {
 // using the MD5 of the template. This path is used to elect a "leader"
 // instance.
 //
-// The leader instance operations like usual, but any time a template is
-// rendered, any of the data required for rendering is stored in the
-// Consul KV store under the lock path.
+// The leader gets the data of the template and renders the template. It also
+// writes the data to the OpenMiso KV store, below the lock path.
 //
 // The follower instances depend on the leader to do the primary watching
 // and rendering, and instead only watch the aggregated data in the KV.
@@ -125,7 +124,7 @@ func NewDedupManager(config *config.DedupConfig, clients *dep.ClientSet, brain *
 func (d *DedupManager) Start() error {
 	log.Printf("[INFO] (dedup) starting de-duplication manager")
 
-	client := d.clients.Consul()
+	client := d.clients.Miso()
 	go d.createSession(client)
 
 	// Start to watch each template
@@ -150,14 +149,14 @@ func (d *DedupManager) Stop() error {
 	return nil
 }
 
-// createSession is used to create and maintain a session to Consul
-func (d *DedupManager) createSession(client *consulapi.Client) {
+// createSession makes a session in OpenMiso and keeps it.
+func (d *DedupManager) createSession(client *misoapi.Client) {
 START:
 	log.Printf("[INFO] (dedup) attempting to create session")
 	session := client.Session()
 	sessionCh := make(chan struct{})
 	ttl := fmt.Sprintf("%.6fs", float64(*d.config.TTL)/float64(time.Second))
-	se := &consulapi.SessionEntry{
+	se := &misoapi.SessionEntry{
 		Name:      "Consul-Template de-duplication",
 		Behavior:  "delete",
 		TTL:       ttl,
@@ -259,12 +258,12 @@ func (d *DedupManager) UpdateDeps(t *template.Template, deps []dep.Dependency) e
 	compress.Close()
 
 	// Write the KV update
-	kvPair := consulapi.KVPair{
+	kvPair := misoapi.KVPair{
 		Key:   dataPath,
 		Value: buf.Bytes(),
-		Flags: consulapi.LockFlagValue,
+		Flags: misoapi.LockFlagValue,
 	}
-	client := d.clients.Consul()
+	client := d.clients.Miso()
 	if _, err := client.KV().Put(&kvPair, nil); err != nil {
 		return fmt.Errorf("failed to write '%s': %v", dataPath, err)
 	}
@@ -305,119 +304,122 @@ func (d *DedupManager) setLeader(tmpl *template.Template, lockCh <-chan struct{}
 	}
 }
 
-func (d *DedupManager) watchTemplate(client *consulapi.Client, t *template.Template) {
-	log.Printf("[INFO] (dedup) starting watch for template hash %s", t.ID())
-	path := path.Join(*d.config.Prefix, t.ID(), "data")
-
-	// Determine if stale queries are allowed
-	var allowStale bool
-	if *d.config.MaxStale != 0 {
-		allowStale = true
-	}
-
-	// Setup our query options
-	opts := &consulapi.QueryOptions{
-		AllowStale: allowStale,
-		WaitTime:   60 * time.Second,
-	}
-
-	var lastData []byte
-	var lastIndex uint64
-
-START:
-	// Stop listening if we're stopped
+// active returns false after a call of Stop.
+func (d *DedupManager) active() bool {
 	select {
 	case <-d.stopCh:
-		return
+		return false
 	default:
+		return true
 	}
+}
 
-	// If we are current the leader, wait for leadership lost
+// leaderCh returns the channel that closes when this instance loses the lock of
+// the template. It returns false if this instance is not the leader.
+func (d *DedupManager) leaderCh(t *template.Template) (<-chan struct{}, bool) {
 	d.leaderLock.RLock()
-	lockCh, ok := d.leader[t]
-	d.leaderLock.RUnlock()
-	if ok {
-		select {
-		case <-lockCh:
-			goto START
-		case <-d.stopCh:
-			return
-		}
-	}
+	defer d.leaderLock.RUnlock()
+	ch, ok := d.leader[t]
+	return ch, ok
+}
 
-	// Block for updates on the data key
-	log.Printf("[INFO] (dedup) listing data for template hash %s", t.ID())
-	pair, meta, err := client.KV().Get(path, opts)
-	if err != nil {
-		log.Printf("[ERR] (dedup) failed to get '%s': %v", path, err)
-		select {
-		case <-time.After(listRetry):
-			goto START
-		case <-d.stopCh:
-			return
-		}
-	}
-	opts.WaitIndex = meta.LastIndex
+// watchTemplate reads the data of a template while a different instance is the
+// leader.
+func (d *DedupManager) watchTemplate(client *misoapi.Client, t *template.Template) {
+	log.Printf("[INFO] (dedup) starting watch for template hash %s", t.ID())
+	w := newDedupWatch(path.Join(*d.config.Prefix, t.ID(), "data"), *d.config.MaxStale)
 
-	// Stop listening if we're stopped
-	select {
-	case <-d.stopCh:
+	for d.active() {
+		// The leader does not read its own data. Wait until it loses the lock.
+		if lockCh, leader := d.leaderCh(t); leader {
+			select {
+			case <-lockCh:
+			case <-d.stopCh:
+			}
+			continue
+		}
+
+		log.Printf("[INFO] (dedup) listing data for template hash %s", t.ID())
+		pair, err := w.next(client)
+		if err != nil {
+			log.Printf("[ERR] (dedup) failed to get '%s': %v", w.path, err)
+			select {
+			case <-time.After(listRetry):
+			case <-d.stopCh:
+			}
+			continue
+		}
+		d.usePair(t, pair)
+	}
+}
+
+// usePair puts the data of the leader into the brain. It ignores the data if
+// this instance is now the leader.
+func (d *DedupManager) usePair(t *template.Template, pair *misoapi.KVPair) {
+	_, leader := d.leaderCh(t)
+	if pair == nil || leader || !d.active() {
 		return
-	default:
+	}
+	if pair.Flags == misoapi.LockFlagValue && !bytes.Equal(pair.Value, templateNoData()) {
+		d.parseData(pair.Key, pair.Value)
+	}
+}
+
+// dedupWatch is the state of the watch of one key.
+type dedupWatch struct {
+	path      string
+	maxStale  time.Duration
+	opts      misoapi.QueryOptions
+	lastData  []byte
+	lastIndex uint64
+}
+
+func newDedupWatch(key string, maxStale time.Duration) *dedupWatch {
+	return &dedupWatch{
+		path:     key,
+		maxStale: maxStale,
+		opts:     misoapi.QueryOptions{AllowStale: maxStale != 0, WaitTime: 60 * time.Second},
+	}
+}
+
+// next waits for new data. It returns nil if the key has no new data.
+func (w *dedupWatch) next(client *misoapi.Client) (*misoapi.KVPair, error) {
+	pair, meta, err := client.KV().Get(w.path, &w.opts)
+	if err != nil {
+		return nil, err
 	}
 
-	// If we've exceeded the maximum staleness, retry without stale
-	if allowStale && meta.LastContact > *d.config.MaxStale {
-		allowStale = false
-		log.Printf("[DEBUG] (dedup) %s stale data (last contact exceeded max_stale)", path)
-		goto START
+	// If the data is too old, ignore it. The next request goes to the leader of
+	// the servers. Keep the index, so that this request gives the new data.
+	if w.opts.AllowStale && meta.LastContact > w.maxStale {
+		log.Printf("[DEBUG] (dedup) %s stale data (last contact exceeded max_stale)", w.path)
+		w.opts.AllowStale = false
+		return nil, nil
 	}
+	w.opts.AllowStale = w.maxStale != 0
+	w.opts.WaitIndex = meta.LastIndex
 
-	// Re-enable stale queries if allowed
-	if *d.config.MaxStale > 0 {
-		allowStale = true
+	if meta.LastIndex == w.lastIndex {
+		log.Printf("[TRACE] (dedup) %s no new data (index was the same)", w.path)
+		return nil, nil
 	}
-
-	if meta.LastIndex == lastIndex {
-		log.Printf("[TRACE] (dedup) %s no new data (index was the same)", path)
-		goto START
+	if meta.LastIndex < w.lastIndex {
+		log.Printf("[TRACE] (dedup) %s had a lower index, resetting", w.path)
+		w.lastIndex = 0
+		return nil, nil
 	}
-
-	if meta.LastIndex < lastIndex {
-		log.Printf("[TRACE] (dedup) %s had a lower index, resetting", path)
-		lastIndex = 0
-		goto START
-	}
-	lastIndex = meta.LastIndex
+	w.lastIndex = meta.LastIndex
 
 	var data []byte
 	if pair != nil {
 		data = pair.Value
 	}
-	if bytes.Equal(lastData, data) {
-		log.Printf("[TRACE] (dedup) %s no new data (contents were the same)", path)
-		goto START
+	if bytes.Equal(w.lastData, data) {
+		log.Printf("[TRACE] (dedup) %s no new data (contents were the same)", w.path)
+		return nil, nil
 	}
-	lastData = data
-
-	// If we are current the leader, wait for leadership lost
-	d.leaderLock.RLock()
-	lockCh, ok = d.leader[t]
-	d.leaderLock.RUnlock()
-	if ok {
-		select {
-		case <-lockCh:
-			goto START
-		case <-d.stopCh:
-			return
-		}
-	}
-
-	// Parse the data file
-	if pair != nil && pair.Flags == consulapi.LockFlagValue && !bytes.Equal(pair.Value, templateNoData()) {
-		d.parseData(pair.Key, pair.Value)
-	}
-	goto START
+	w.lastData = data
+	return pair, nil
 }
 
 // parseData is used to update brain from a KV data pair
@@ -455,12 +457,12 @@ func (d *DedupManager) parseData(path string, raw []byte) {
 	}
 }
 
-func (d *DedupManager) attemptLock(client *consulapi.Client, session string, sessionCh chan struct{}, t *template.Template) {
+func (d *DedupManager) attemptLock(client *misoapi.Client, session string, sessionCh chan struct{}, t *template.Template) {
 	defer d.wg.Done()
-	for {
+	for d.active() {
 		log.Printf("[INFO] (dedup) attempting lock for template hash %s", t.ID())
 		basePath := path.Join(*d.config.Prefix, t.ID())
-		lopts := &consulapi.LockOptions{
+		lopts := &misoapi.LockOptions{
 			Key:              path.Join(basePath, "data"),
 			Value:            templateNoData(),
 			Session:          session,

@@ -6,10 +6,9 @@ package test
 import (
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 )
 
 type Tenancy struct {
@@ -17,41 +16,18 @@ type Tenancy struct {
 	Namespace string
 }
 
-type TenancyHelper struct {
-	once               sync.Once
-	isConsulEnterprise bool
-	consulClient       *api.Client
-}
+// TenancyHelper makes the partitions and the namespaces of the tests.
+type TenancyHelper struct{}
 
-func NewTenancyHelper(consulClient *api.Client) (*TenancyHelper, error) {
-	t := &TenancyHelper{
-		consulClient: consulClient,
-	}
-
-	err := t.init()
-	if err != nil {
-		return nil, err
-	}
-
-	return t, nil
-}
-
-// TestTenancies returns a list of tenancies which represent
-// the namespace and partition combinations that can be used in unit tests
+// TestTenancies returns the combinations of partitions and namespaces that the
+// tests use. OpenMiso always has partitions and namespaces.
 func (t *TenancyHelper) TestTenancies() []*Tenancy {
-	tenancies := []*Tenancy{
+	return []*Tenancy{
 		t.Tenancy("default.default"),
+		t.Tenancy("default.bar"),
+		t.Tenancy("foo.default"),
+		t.Tenancy("foo.bar"),
 	}
-
-	if t.isConsulEnterprise {
-		tenancies = append(tenancies, t.Tenancy("default.bar"), t.Tenancy("foo.default"), t.Tenancy("foo.bar"))
-	}
-
-	return tenancies
-}
-
-func (t *TenancyHelper) IsConsulEnterprise() bool {
-	return t.isConsulEnterprise
 }
 
 // Tenancy constructs a Tenancy from a concise string representation
@@ -78,28 +54,6 @@ func (t *TenancyHelper) Tenancy(s string) *Tenancy {
 	default:
 		return &Tenancy{Partition: "BAD", Namespace: "BAD"}
 	}
-}
-
-func (t *TenancyHelper) init() error {
-	var versionErr error
-
-	t.once.Do(func() {
-		v, err := t.consulClient.Agent().Version()
-		if err != nil {
-			versionErr = err
-			return
-		}
-
-		if version, ok := v["HumanVersion"].(string); ok {
-			// if type is string & the key is present
-			// then check whether the version contains "ent"
-			// example: "1.8.0+ent" is enterprise
-			// otherwise it is CE
-			t.isConsulEnterprise = strings.Contains(version, "ent")
-		}
-	})
-
-	return versionErr
 }
 
 func (t *TenancyHelper) AppendTenancyInfo(name string, tenancy *Tenancy) string {

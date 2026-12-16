@@ -38,26 +38,26 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul_addr",
-			[]string{"-consul-addr", "1.2.3.4"},
+			"miso_addr",
+			[]string{"-miso-addr", "1.2.3.4"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Address: config.String("1.2.3.4"),
 				},
 			},
 			false,
 		},
 		{
-			"consul_auth_empty",
-			[]string{"-consul-auth", ""},
+			"miso_auth_empty",
+			[]string{"-miso-auth", ""},
 			nil,
 			true,
 		},
 		{
-			"consul_auth_username",
-			[]string{"-consul-auth", "username"},
+			"miso_auth_username",
+			[]string{"-miso-auth", "username"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Auth: &config.AuthConfig{
 						Username: config.String("username"),
 					},
@@ -66,10 +66,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul_auth_username_password",
-			[]string{"-consul-auth", "username:password"},
+			"miso_auth_username_password",
+			[]string{"-miso-auth", "username:password"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Auth: &config.AuthConfig{
 						Username: config.String("username"),
 						Password: config.String("password"),
@@ -79,10 +79,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-retry",
-			[]string{"-consul-retry"},
+			"miso-retry",
+			[]string{"-miso-retry"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Retry: &config.RetryConfig{
 						Enabled: config.Bool(true),
 					},
@@ -91,10 +91,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-retry-attempts",
-			[]string{"-consul-retry-attempts", "20"},
+			"miso-retry-attempts",
+			[]string{"-miso-retry-attempts", "20"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Retry: &config.RetryConfig{
 						Attempts: config.Int(20),
 					},
@@ -103,10 +103,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-retry-backoff",
-			[]string{"-consul-retry-backoff", "30s"},
+			"miso-retry-backoff",
+			[]string{"-miso-retry-backoff", "30s"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Retry: &config.RetryConfig{
 						Backoff: config.TimeDuration(30 * time.Second),
 					},
@@ -115,10 +115,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-retry-max-backoff",
-			[]string{"-consul-retry-max-backoff", "60s"},
+			"miso-retry-max-backoff",
+			[]string{"-miso-retry-max-backoff", "60s"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Retry: &config.RetryConfig{
 						MaxBackoff: config.TimeDuration(60 * time.Second),
 					},
@@ -127,10 +127,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-ssl",
-			[]string{"-consul-ssl"},
+			"miso-ssl",
+			[]string{"-miso-ssl"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					SSL: &config.SSLConfig{
 						Enabled: config.Bool(true),
 					},
@@ -139,10 +139,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-ssl-ca-cert",
-			[]string{"-consul-ssl-ca-cert", "ca_cert"},
+			"miso-ssl-ca-cert",
+			[]string{"-miso-ssl-ca-cert", "ca_cert"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					SSL: &config.SSLConfig{
 						CaCert: config.String("ca_cert"),
 					},
@@ -151,10 +151,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-ssl-ca-path",
-			[]string{"-consul-ssl-ca-path", "ca_path"},
+			"miso-ssl-ca-path",
+			[]string{"-miso-ssl-ca-path", "ca_path"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					SSL: &config.SSLConfig{
 						CaPath: config.String("ca_path"),
 					},
@@ -163,10 +163,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-ssl-cert",
-			[]string{"-consul-ssl-cert", "cert"},
+			"miso-ssl-cert",
+			[]string{"-miso-ssl-cert", "cert"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					SSL: &config.SSLConfig{
 						Cert: config.String("cert"),
 					},
@@ -175,10 +175,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-ssl-key",
-			[]string{"-consul-ssl-key", "key"},
+			"miso-ssl-key",
+			[]string{"-miso-ssl-key", "key"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					SSL: &config.SSLConfig{
 						Key: config.String("key"),
 					},
@@ -187,10 +187,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-ssl-server-name",
-			[]string{"-consul-ssl-server-name", "server_name"},
+			"miso-ssl-server-name",
+			[]string{"-miso-ssl-server-name", "server_name"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					SSL: &config.SSLConfig{
 						ServerName: config.String("server_name"),
 					},
@@ -199,10 +199,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-ssl-verify",
-			[]string{"-consul-ssl-verify"},
+			"miso-ssl-verify",
+			[]string{"-miso-ssl-verify"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					SSL: &config.SSLConfig{
 						Verify: config.Bool(true),
 					},
@@ -211,30 +211,30 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-token",
-			[]string{"-consul-token", "token"},
+			"miso-token",
+			[]string{"-miso-token", "token"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Token: config.String("token"),
 				},
 			},
 			false,
 		},
 		{
-			"consul-token-file",
-			[]string{"-consul-token-file", "/a/very/secret/path"},
+			"miso-token-file",
+			[]string{"-miso-token-file", "/a/very/secret/path"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					TokenFile: config.String("/a/very/secret/path"),
 				},
 			},
 			false,
 		},
 		{
-			"consul-transport-dial-keep-alive",
-			[]string{"-consul-transport-dial-keep-alive", "30s"},
+			"miso-transport-dial-keep-alive",
+			[]string{"-miso-transport-dial-keep-alive", "30s"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Transport: &config.TransportConfig{
 						DialKeepAlive: config.TimeDuration(30 * time.Second),
 					},
@@ -243,10 +243,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-transport-dial-timeout",
-			[]string{"-consul-transport-dial-timeout", "30s"},
+			"miso-transport-dial-timeout",
+			[]string{"-miso-transport-dial-timeout", "30s"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Transport: &config.TransportConfig{
 						DialTimeout: config.TimeDuration(30 * time.Second),
 					},
@@ -255,10 +255,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-transport-disable-keep-alives",
-			[]string{"-consul-transport-disable-keep-alives"},
+			"miso-transport-disable-keep-alives",
+			[]string{"-miso-transport-disable-keep-alives"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Transport: &config.TransportConfig{
 						DisableKeepAlives: config.Bool(true),
 					},
@@ -267,10 +267,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-transport-max-idle-conns-per-host",
-			[]string{"-consul-transport-max-idle-conns-per-host", "100"},
+			"miso-transport-max-idle-conns-per-host",
+			[]string{"-miso-transport-max-idle-conns-per-host", "100"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Transport: &config.TransportConfig{
 						MaxIdleConnsPerHost: config.Int(100),
 					},
@@ -279,10 +279,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"consul-transport-tls-handshake-timeout",
-			[]string{"-consul-transport-tls-handshake-timeout", "30s"},
+			"miso-transport-tls-handshake-timeout",
+			[]string{"-miso-transport-tls-handshake-timeout", "30s"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Transport: &config.TransportConfig{
 						TLSHandshakeTimeout: config.TimeDuration(30 * time.Second),
 					},
@@ -439,14 +439,14 @@ func TestCLI_ParseFlags(t *testing.T) {
 			"exec-env-denylist-multiple",
 			[]string{
 				"-exec-env-denylist", "BAO_*",
-				"-exec-env-denylist", "CONSUL_*",
+				"-exec-env-denylist", "MISO_*",
 			},
 			&config.Config{
 				Exec: &config.ExecConfig{
 					Env: &config.EnvConfig{
 						Denylist: []string{
 							"BAO_*",
-							"CONSUL_*",
+							"MISO_*",
 						},
 					},
 				},
@@ -545,7 +545,7 @@ func TestCLI_ParseFlags(t *testing.T) {
 			"retry",
 			[]string{"-retry", "30s"},
 			&config.Config{
-				Consul: &config.ConsulConfig{
+				Miso: &config.MisoConfig{
 					Retry: &config.RetryConfig{
 						Backoff: config.TimeDuration(30 * time.Second),
 					},
@@ -991,7 +991,7 @@ func TestCLI_Run(t *testing.T) {
 		}
 		defer os.Remove(dest.Name())
 
-		testConsul.SetKVString(t, "once-foo", "bar")
+		testMiso.SetKVString(t, "once-foo", "bar")
 
 		out := gatedio.NewByteBuffer()
 		cli := NewCLI(out, out)
@@ -1002,7 +1002,7 @@ func TestCLI_Run(t *testing.T) {
 				"consul-template",
 				"-once",
 				"-wait", "30s", // should not wait
-				"-consul-addr", testConsul.HTTPAddr,
+				"-miso-addr", testMiso.HTTPAddr,
 				"-openbao-renew-token=false",
 				"-template", f.Name() + ":" + dest.Name(),
 			})
@@ -1045,7 +1045,7 @@ func TestCLI_Run(t *testing.T) {
 			ch <- cli.Run([]string{
 				"consul-template",
 				"-dry",
-				"-consul-addr", testConsul.HTTPAddr,
+				"-miso-addr", testMiso.HTTPAddr,
 				"-template", f.Name(),
 			})
 		}()

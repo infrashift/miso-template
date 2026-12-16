@@ -27,7 +27,7 @@ func init() {
 	gob.Register([]*CatalogNodeService{})
 }
 
-// CatalogNodeQuery represents a single node from the Consul catalog.
+// CatalogNodeQuery represents a single node from the OpenMiso catalog.
 type CatalogNodeQuery struct {
 	stopCh chan struct{}
 
@@ -62,7 +62,7 @@ func NewCatalogNodeQuery(s string) (*CatalogNodeQuery, error) {
 	}
 
 	m := regexpMatch(CatalogNodeQueryRe, s)
-	queryParams, err := GetConsulQueryOpts(m, "catalog.node")
+	queryParams, err := GetMisoQueryOpts(m, "catalog.node")
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func NewCatalogNodeQuery(s string) (*CatalogNodeQuery, error) {
 	}, nil
 }
 
-// Fetch queries the Consul API defined by the given client and returns a
+// Fetch queries the OpenMiso API defined by the given client and returns a
 // of CatalogNode object.
 func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
@@ -86,9 +86,9 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 	}
 
 	opts = opts.Merge(&QueryOptions{
-		Datacenter:      d.dc,
-		ConsulPartition: d.partition,
-		ConsulNamespace: d.namespace,
+		Datacenter:    d.dc,
+		MisoPartition: d.partition,
+		MisoNamespace: d.namespace,
 	})
 
 	// Grab the name
@@ -97,7 +97,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 	if name == "" {
 		log.Printf("[TRACE] %s: getting local agent name", d)
 		var err error
-		name, err = clients.Consul().Agent().NodeName()
+		name, err = clients.Miso().Agent().NodeName()
 		if err != nil {
 			return nil, nil, errors.Wrap(err, d.String())
 		}
@@ -107,7 +107,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 		Path:     "/v1/catalog/node/" + name,
 		RawQuery: opts.String(),
 	})
-	node, qm, err := clients.Consul().Catalog().Node(name, opts.ToConsulOpts())
+	node, qm, err := clients.Miso().Catalog().Node(name, opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
@@ -185,7 +185,7 @@ func (d *CatalogNodeQuery) Stop() {
 
 // Type returns the type of this dependency.
 func (d *CatalogNodeQuery) Type() Type {
-	return TypeConsul
+	return TypeMiso
 }
 
 // ByService is a sorter of node services by their service name and then ID.

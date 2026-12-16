@@ -20,7 +20,7 @@ import (
 	"time"
 
 	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/consul/api"
+	"github.com/infrashift/openmiso/api"
 	"github.com/stretchr/testify/require"
 )
 
@@ -2029,7 +2029,7 @@ func TestTemplate_Execute(t *testing.T) {
 					b := NewBrain()
 					b.Remember(d, []*api.CARoot{
 						{
-							Name:        "Consul CA Root Cert",
+							Name:        "Miso CA Root Cert",
 							RootCertPEM: "PEM",
 							Active:      true,
 						},
