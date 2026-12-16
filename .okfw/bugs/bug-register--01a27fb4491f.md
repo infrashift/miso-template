@@ -28,6 +28,7 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | After a reload, the program ignores the new `default_lease_duration` and `lease_renewal_threshold`. | `dependency/openbao_common.go` | 3 | closed in phase 3: each client set has its settings |
 | The renewal time of a certificate has no random part, because an integer division gives 0. All clients renew at the same time. | `dependency/openbao_pki.go` | 4 | closed in phase 3 |
 | The debug log contains the Kubernetes service account token. | `config/openbao.go` | 2 | closed in phase 3 |
+| The program does not stop after `SIGTERM`, and systemd sends this signal by default. Only `SIGINT` stops it. | `cli.go` | 3 | open, phase 4 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

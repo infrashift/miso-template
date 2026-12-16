@@ -11,7 +11,7 @@ description: "The phases of Miso Template, with the state and the contents of ea
 
 # Roadmap
 
-The project owner accepted this plan on 2026-12-16. All work is local. Ask the project owner before you make a repository on GitHub or push a branch.
+The project owner accepted this plan on 2026-12-16. The private repository is `infrashift/miso-template` on GitHub (2026-12-16). The git remote is `miso-template`. Ask the project owner before you push.
 
 | Phase | State | Contents |
 |---|---|---|
