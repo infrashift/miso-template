@@ -21,7 +21,7 @@ description: "zmake with Make parity runs the same gates as OpenMiso, and one CI
 
 ## Decision
 
-- The fork copies the gates of OpenMiso. `zmake verify` runs each gate and the tests. `zmake ci` also runs govulncheck.
+- The fork copies the gates of OpenMiso. `zmake verify` runs each gate and the tests. `zmake ci` also runs govulncheck, and a reachable vulnerability makes it fail (`VULN_STRICT=1`).
 - The gates apply to the lines that changed after commit `8e6aee44`, and to the paths in `.lint-clean`.
 - `tools.lock` pins each tool and each test server. Consul 1.16.3, Vault 1.14.0 and Nomad 1.6.1 have the MPL-2.0 license.
 - The tests always use the race detector. They run one package at a time, because the packages use the same fixed ports.

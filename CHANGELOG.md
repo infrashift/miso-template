@@ -24,6 +24,14 @@ CalVer number.
 
 ## [Unreleased]
 
+### Changed
+
+- The build needs Go 1.27. The Go modules have new versions.
+
+### Security
+
+- `golang.org/x/net` v0.65.0 corrects GO-2026-7051.
+
 ### Removed
 
 - The HashiCorp release pipeline, the HashiCorp GitHub workflows and the

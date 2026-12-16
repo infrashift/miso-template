@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Report reachable vulnerabilities with govulncheck in each Go module.
 # The report writes to bin/reports/. With VULN_STRICT=1, a reachable
-# vulnerability makes the script fail. Phase 2 of the roadmap sets VULN_STRICT=1.
+# vulnerability makes the script fail. The Makefile sets VULN_STRICT=1.
 #
 # With VULN_MODE=binary, the script builds the main program and scans it. This
 # scan finds each vulnerable function that the linker puts in the program. The

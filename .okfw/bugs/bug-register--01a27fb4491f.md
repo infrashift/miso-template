@@ -23,5 +23,5 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | The owner of a rendered file changes after the file is in place. For a short time, the file has the wrong owner. | `renderer/renderer.go` | 4 | open, phase 4 |
 | The file query opens its path again after the sandbox check. A symbolic link can replace the file between the two steps. | `dependency/file.go` | 4 | open, phase 4 |
 | The PID file has the mode 0666 before the umask applies. | `manager/runner.go` | 5 | open, phase 4 |
-| GO-2026-7051 in `golang.org/x/net` v0.60.0 is reachable. Version v0.64.0 corrects it. | `go.mod` | 2 | open, phase 2 |
+| GO-2026-7051 in `golang.org/x/net` v0.60.0 is reachable. Version v0.64.0 corrects it. | `go.mod` | 2 | closed in phase 2: v0.65.0 |
 | When two packages run their tests at the same time, the test servers can fail to start, because the packages use the same ports. | `scripts/test.sh` | 5 | closed: one package at a time |

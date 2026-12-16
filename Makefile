@@ -35,8 +35,9 @@ CGO_ENABLED ?= 0
 DIST_ARCHES := amd64 arm64
 # TEST_PKGS selects the Go packages of the main module for "test".
 TEST_PKGS ?= ./...
-# VULN_STRICT=1 makes "vuln" fail on a reachable vulnerability (Phase 2).
-VULN_STRICT ?= 0
+# VULN_STRICT=1 makes "vuln" fail on a reachable vulnerability. With 0, it only
+# reports.
+VULN_STRICT ?= 1
 # VULN_MODE=binary makes "vuln" scan the built program, not the source of the
 # main module.
 VULN_MODE ?= source
@@ -96,7 +97,7 @@ secrets:
 licenses:
 	GO="$(GO)" scripts/licenses.sh
 
-## vuln: report reachable vulnerabilities with govulncheck (VULN_STRICT=1 fails on one)
+## vuln: report reachable vulnerabilities with govulncheck (VULN_STRICT=1, the default, fails on one)
 vuln:
 	GO="$(GO)" GOVULNCHECK="$(GOVULNCHECK)" VULN_STRICT=$(VULN_STRICT) VULN_MODE=$(VULN_MODE) scripts/vuln.sh
 
