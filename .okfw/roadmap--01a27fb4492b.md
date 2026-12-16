@@ -46,4 +46,5 @@ When the code of a package is clean, its path goes in `.lint-clean-code`. Then t
 2. Done: `watch` and `test`.
 3. Done: `dependency`.
 4. Done: `config`.
-5. Next: `template`, `manager` and the main package.
+5. Done: `template`.
+6. Next: `manager` and the main package.

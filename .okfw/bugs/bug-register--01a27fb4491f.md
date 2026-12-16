@@ -55,6 +55,15 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | The option `-template` read `a:b` as one path with a Windows drive. | `config/template.go` | 4 | closed in phase 5 |
 | `Finalize` of a template list without a value caused a panic. | `config/template.go` | 4 | closed in phase 5 |
 | A merge of two template lists changed the source list later. | `config/template.go` | 4 | closed in phase 5 |
+| The redaction of an error could keep the end of a long secret, if a different secret was the start of it. The result was random. | `template/template.go` | 1 | closed in phase 5 |
+| The redaction of an error did not find a secret with a line end or a quote character, for example a private key. | `template/template.go` | 1 | closed in phase 5 |
+| The error for an incorrect argument of `secret` and `pkiCert` contained the argument. | `template/funcs.go` | 3 | closed in phase 5 |
+| `mergeMap`, `mergeMapWithOverride`, `explodeMap` and `scratch.MapSet` changed the data of a secret. All the other templates then used the changed data. | `template/funcs.go`, `template/scratch.go` | 2 | closed in phase 5 |
+| Each template that stopped `loop` with `break` or an error left a goroutine. | `template/funcs.go` | 3 | closed in phase 5 |
+| The program waited without a limit when a child of a plugin kept the output open. | `template/funcs.go` | 3 | closed in phase 5 |
+| `minimum`, `maximum` and the calculations gave an incorrect result for an unsigned number larger than the maximum of `int64`. | `template/funcs.go` | 4 | closed in phase 5 |
+| `in` caused a panic for a value that does not exist. The template package changes the panic to an error. | `template/funcs.go` | 4 | closed in phase 5 |
+| A template could lock the scratch and stop the program, because the methods of the lock were public. | `template/scratch.go` | 4 | closed in phase 5 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

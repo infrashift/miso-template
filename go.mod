@@ -24,7 +24,6 @@ require (
 	github.com/pkg/errors v0.9.1
 	github.com/ryanuber/go-glob v1.0.0
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/exp v0.0.0-20261216152054-b7a3c825e62f
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v2 v2.4.0
@@ -68,6 +67,7 @@ require (
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
+	golang.org/x/tools v0.54.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/check.v1 v1.0.0-20190902080502-41f04d3bba15 // indirect
 )

@@ -1,6 +1,7 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package template renders the templates with the data of their queries.
 package template
 
 import (
@@ -12,11 +13,11 @@ import (
 // Brain is what Template uses to determine the values that are
 // available for template parsing.
 type Brain struct {
-	sync.RWMutex
+	mu sync.RWMutex
 
 	// data is the map of individual dependencies and the most recent data for
 	// that dependency.
-	data map[string]interface{}
+	data map[string]any
 
 	// receivedData is an internal tracker of which dependencies have stored data
 	// in the brain.
@@ -27,7 +28,7 @@ type Brain struct {
 // of the key structs.
 func NewBrain() *Brain {
 	return &Brain{
-		data:         make(map[string]interface{}),
+		data:         make(map[string]any),
 		receivedData: make(map[string]struct{}),
 	}
 }
@@ -35,18 +36,18 @@ func NewBrain() *Brain {
 // Remember accepts a dependency and the data to store associated with that
 // dep. This function converts the given data to a proper type and stores
 // it internally.
-func (b *Brain) Remember(d dep.Dependency, data interface{}) {
-	b.Lock()
-	defer b.Unlock()
+func (b *Brain) Remember(d dep.Dependency, data any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
 	b.data[d.String()] = data
 	b.receivedData[d.String()] = struct{}{}
 }
 
 // Recall gets the current value for the given dependency in the Brain.
-func (b *Brain) Recall(d dep.Dependency) (interface{}, bool) {
-	b.RLock()
-	defer b.RUnlock()
+func (b *Brain) Recall(d dep.Dependency) (any, bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
 
 	// If we have not received data for this dependency, return now.
 	if _, ok := b.receivedData[d.String()]; !ok {
@@ -58,9 +59,9 @@ func (b *Brain) Recall(d dep.Dependency) (interface{}, bool) {
 
 // ForceSet is used to force set the value of a dependency
 // for a given hash code
-func (b *Brain) ForceSet(hashCode string, data interface{}) {
-	b.Lock()
-	defer b.Unlock()
+func (b *Brain) ForceSet(hashCode string, data any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
 	b.data[hashCode] = data
 	b.receivedData[hashCode] = struct{}{}
@@ -69,8 +70,8 @@ func (b *Brain) ForceSet(hashCode string, data interface{}) {
 // Forget accepts a dependency and removes all associated data with this
 // dependency. It also resets the "receivedData" internal map.
 func (b *Brain) Forget(d dep.Dependency) {
-	b.Lock()
-	defer b.Unlock()
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
 	delete(b.data, d.String())
 	delete(b.receivedData, d.String())

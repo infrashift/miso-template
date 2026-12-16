@@ -14,7 +14,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -25,12 +24,8 @@ import (
 )
 
 func TestNewTemplate(t *testing.T) {
-	f, err := os.CreateTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.WriteString("test")
-	defer os.Remove(f.Name())
+	source := filepath.Join(t.TempDir(), "source")
+	require.NoError(t, os.WriteFile(source, []byte("test"), 0o600))
 
 	cases := []struct {
 		name string
@@ -70,13 +65,13 @@ func TestNewTemplate(t *testing.T) {
 		{
 			"sets_contents_from_source",
 			&NewTemplateInput{
-				Source: f.Name(),
+				Source: source,
 			},
 			&Template{
 				contents: "test",
-				source:   f.Name(),
+				source:   source,
 				hash: func() string {
-					hash := sha256.Sum256([]byte(f.Name() + "\x00" + "test" + "\x00"))
+					hash := sha256.Sum256([]byte(source + "\x00" + "test" + "\x00"))
 					return hex.EncodeToString(hash[:])
 				}(),
 			},
@@ -140,14 +135,8 @@ func TestNewTemplate(t *testing.T) {
 }
 
 func TestTemplate_Execute(t *testing.T) {
-	now = func() time.Time { return time.Unix(0, 0).UTC() }
-
-	f, err := os.CreateTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.WriteString("test")
-	defer os.Remove(f.Name())
+	source := filepath.Join(t.TempDir(), "source")
+	require.NoError(t, os.WriteFile(source, []byte("test"), 0o600))
 
 	cases := []struct {
 		name string
@@ -330,12 +319,12 @@ func TestTemplate_Execute(t *testing.T) {
 		{
 			"func_file",
 			&NewTemplateInput{
-				Contents: fmt.Sprintf(`{{ file "%s" }}`, f.Name()),
+				Contents: fmt.Sprintf(`{{ file %q }}`, source),
 			},
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewFileQuery(f.Name())
+					d, err := dep.NewFileQuery(source)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -577,9 +566,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ with secret "secret/nope" }}{{ .Data.zip }}{{ end }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"",
 			false,
@@ -590,9 +577,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ if secret "secret/nope" }}yes{{ else }}no{{ end }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"no",
 			false,
@@ -650,9 +635,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ with secret "secret/nope" "a=b" }}{{ .Data.zip }}{{ end }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"",
 			false,
@@ -663,9 +646,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ if secret "secret/nope" "a=b" }}yes{{ else }}no{{ end }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"no",
 			false,
@@ -676,9 +657,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ with secret "secret/nope" }}{{ .Data.foo.bar }}{{ end }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"",
 			false,
@@ -708,9 +687,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ secrets "secret/" }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"[]",
 			false,
@@ -721,9 +698,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ if secrets "secret/" }}yes{{ else }}no{{ end }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"no",
 			false,
@@ -734,9 +709,7 @@ func TestTemplate_Execute(t *testing.T) {
 				Contents: `{{ with secrets "secret/" }}{{ . }}{{ end }}`,
 			},
 			&ExecuteInput{
-				Brain: func() *Brain {
-					return NewBrain()
-				}(),
+				Brain: NewBrain(),
 			},
 			"",
 			false,
@@ -2135,9 +2108,7 @@ func TestTemplate_Execute(t *testing.T) {
 			&NewTemplateInput{
 				Contents: `{{ toUpTest "abCba" }}`,
 				ExtFuncMap: map[string]interface{}{
-					"toUpTest": func(inString string) string {
-						return strings.ToUpper(inString)
-					},
+					"toUpTest": strings.ToUpper,
 				},
 			},
 			&ExecuteInput{
@@ -2163,6 +2134,9 @@ func TestTemplate_Execute(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			if tc.i != nil {
+				tc.i.now = time.Unix(0, 0)
+			}
 			a, err := tpl.Execute(tc.i)
 			if (err != nil) != tc.err {
 				t.Fatal(err)
@@ -2186,7 +2160,6 @@ func TestTemplate_error_secret_leak(t *testing.T) {
 	execinput := &ExecuteInput{
 		Brain: func() *Brain {
 			b := NewBrain()
-			b.RWMutex = sync.RWMutex{}
 			d, err := dep.NewOpenBaoReadQuery("secret/foo")
 			if err != nil {
 				t.Fatal(err)
@@ -2221,7 +2194,6 @@ func TestTemplate_error_secret_leak(t *testing.T) {
 // nested under Data["data"]) are redacted from error messages.
 func TestTemplate_error_secret_leak_KVv2(t *testing.T) {
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	d, err := dep.NewOpenBaoReadQuery("secret/db")
 	if err != nil {
 		t.Fatal(err)
@@ -2232,9 +2204,10 @@ func TestTemplate_error_secret_leak_KVv2(t *testing.T) {
 			"metadata": map[string]interface{}{"version": 1, "deletion_time": ""},
 		},
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with secret "secret/db" }}{{ printf "%s %s" .Data.data.max_conns .Data.data.password | parseInt }}{{ end }}`,
 	})
+	require.NoError(t, err)
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "s3cr3tROTATED-VALUE")
@@ -2251,7 +2224,6 @@ func TestTemplate_error_secret_leak_KVv2(t *testing.T) {
 // are not skipped by the numeric length threshold.
 func TestTemplate_error_secret_leak_ShortValue(t *testing.T) {
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	d, err := dep.NewOpenBaoReadQuery("secret/db")
 	if err != nil {
 		t.Fatal(err)
@@ -2261,9 +2233,10 @@ func TestTemplate_error_secret_leak_ShortValue(t *testing.T) {
 			"data": map[string]interface{}{"pin": "1234"},
 		},
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with secret "secret/db" }}{{ printf "pin=%s!" .Data.data.pin | parseInt }}{{ end }}`,
 	})
+	require.NoError(t, err)
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "1234")
@@ -2275,7 +2248,6 @@ func TestTemplate_error_secret_leak_ShortValue(t *testing.T) {
 func TestTemplate_error_secret_leak_AuthAndWrap(t *testing.T) {
 	// Auth.ClientToken + Auth.Accessor
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	d, err := dep.NewOpenBaoWriteQuery("auth/token/create", map[string]interface{}{"policies": "pol"})
 	if err != nil {
 		t.Fatal(err)
@@ -2284,9 +2256,10 @@ func TestTemplate_error_secret_leak_AuthAndWrap(t *testing.T) {
 		Auth:     &dep.SecretAuth{ClientToken: "hvs.CAESIHXfaLongOpenBaoToken", Accessor: "accessor-value-xyz"},
 		WrapInfo: &dep.SecretWrapInfo{Token: "hvs.WRAPINFOTokenLong"},
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with secret "auth/token/create" "policies=pol" }}{{ printf "%s %s %s" .Auth.ClientToken .Auth.Accessor .WrapInfo.Token | parseInt }}{{ end }}`,
 	})
+	require.NoError(t, err)
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "hvs.CAESIHXfaLongOpenBaoToken")
@@ -2299,7 +2272,6 @@ func TestTemplate_error_secret_leak_AuthAndWrap(t *testing.T) {
 // attack is closed: the error must not quote a field the template never named.
 func TestTemplate_error_explodeMap_noOracle(t *testing.T) {
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	d, err := dep.NewOpenBaoReadQuery("secret/app")
 	if err != nil {
 		t.Fatal(err)
@@ -2313,9 +2285,10 @@ func TestTemplate_error_explodeMap_noOracle(t *testing.T) {
 			},
 		},
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with secret "secret/app" }}{{ .Data.data | explodeMap }}{{ end }}`,
 	})
+	require.NoError(t, err)
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "s3cr3tVICTIM-PASSWORD")
@@ -2328,6 +2301,14 @@ func executeAndWrite(tpl *Template) (*ExecuteResult, error) {
 		return nil, err
 	}
 	return result, WriteFiles(result.Writes)
+}
+
+// readText gives the text of a file.
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	text, err := os.ReadFile(path) //nolint:gosec // G304: the test made the file.
+	require.NoError(t, err)
+	return string(text)
 }
 
 func Test_writeToFile(t *testing.T) {
@@ -2468,29 +2449,17 @@ func Test_writeToFile(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			outDir, err := os.MkdirTemp("", "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer os.RemoveAll(outDir)
+			outDir := t.TempDir()
 
-			var outputFilePath string
+			outputFilePath := filepath.Join(outDir, "output")
 			if tc.filePath == "" {
-				outputFile, err := os.CreateTemp(outDir, "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, err = outputFile.WriteString("before")
-				if err != nil {
-					t.Fatal(err)
-				}
-				outputFilePath = outputFile.Name()
+				require.NoError(t, os.WriteFile(outputFilePath, []byte("before"), 0o600))
 			} else {
-				outputFilePath = outDir + "/" + tc.filePath
+				outputFilePath = filepath.Join(outDir, tc.filePath)
 			}
 
 			templateContent := fmt.Sprintf(
-				"{{ \"%s\" | writeToFile \"%s\" \"%s\" \"%s\" \"%s\"  %s}}",
+				"{{ %q | writeToFile %q %q %q %q  %s}}",
 				tc.content, outputFilePath, tc.username, tc.groupName, tc.permissions, tc.flags)
 			ti := &NewTemplateInput{
 				Contents: templateContent,
@@ -2508,11 +2477,7 @@ func Test_writeToFile(t *testing.T) {
 
 			// Compare generated file content with the expectation.
 			// The function should generate an empty string to the output.
-			_generatedFileContent, err := os.ReadFile(outputFilePath)
-			generatedFileContent := string(_generatedFileContent)
-			if err != nil {
-				t.Fatal(err)
-			}
+			generatedFileContent := readText(t, outputFilePath)
 			if a != nil && !bytes.Equal([]byte(""), a.Output) {
 				t.Errorf("writeToFile() template = %v, want empty string", a.Output)
 			}
@@ -2524,16 +2489,17 @@ func Test_writeToFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p_u, err := strconv.ParseUint(tc.permissions, 8, 32)
+			mode, err := strconv.ParseUint(tc.permissions, 8, 32)
 			if err != nil {
 				t.Fatal(err)
 			}
-			perm := os.FileMode(p_u)
+			perm := os.FileMode(mode)
 			if sts.Mode() != perm {
 				t.Errorf("writeToFile() wrong permissions got = %v, want %v", perm, tc.permissions)
 			}
 
-			stat := sts.Sys().(*syscall.Stat_t)
+			stat, ok := sts.Sys().(*syscall.Stat_t)
+			require.True(t, ok)
 			u := strconv.FormatUint(uint64(stat.Uid), 10)
 			g := strconv.FormatUint(uint64(stat.Gid), 10)
 			if u != currentUser.Uid || g != currentUser.Gid {
@@ -2550,30 +2516,17 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 	const originalContent = "-----BEGIN RSA PRIVATE KEY-----\nbefore\n-----END RSA PRIVATE KEY-----\n"
 
 	// helper creates a temp dir with a pre-existing file containing originalContent.
-	setup := func(t *testing.T) (outDir, filePath string) {
+	setup := func(t *testing.T) string {
 		t.Helper()
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		f, err := os.CreateTemp(outDir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = f.WriteString(originalContent); err != nil {
-			t.Fatal(err)
-		}
-		if err = f.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return outDir, f.Name()
+		path := filepath.Join(t.TempDir(), "key.pem")
+		require.NoError(t, os.WriteFile(path, []byte(originalContent), 0o600))
+		return path
 	}
 
 	t.Run("preserve_on_empty_preserves_existing_file", func(t *testing.T) {
-		outDir, filePath := setup(t)
-		defer os.RemoveAll(outDir)
+		filePath := setup(t)
 
-		tmpl := fmt.Sprintf(`{{ "" | writeToFile "%s" "" "" "0644" "preserve_on_empty" }}`, filePath)
+		tmpl := fmt.Sprintf(`{{ "" | writeToFile %q "" "" "0644" "preserve_on_empty" }}`, filePath)
 		tpl, err := NewTemplate(&NewTemplateInput{Contents: tmpl})
 		if err != nil {
 			t.Fatal(err)
@@ -2582,32 +2535,25 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := os.ReadFile(filePath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != originalContent {
-			t.Errorf("preserve_on_empty: file overwritten, got %q, want %q", string(got), originalContent)
+		got := readText(t, filePath)
+		if got != originalContent {
+			t.Errorf("preserve_on_empty: file overwritten, got %q, want %q", got, originalContent)
 		}
 		// Permissions must still be applied even though write was skipped.
 		info, err := os.Stat(filePath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode() != 0644 {
+		if info.Mode() != 0o644 {
 			t.Errorf("preserve_on_empty: permissions not applied, got %v, want 0644", info.Mode())
 		}
 	})
 
 	t.Run("preserve_on_empty_creates_new_file", func(t *testing.T) {
-		outDir, err := os.MkdirTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(outDir)
+		outDir := t.TempDir()
 
 		filePath := outDir + "/new_file.key"
-		tmpl := fmt.Sprintf(`{{ "" | writeToFile "%s" "" "" "0644" "preserve_on_empty" }}`, filePath)
+		tmpl := fmt.Sprintf(`{{ "" | writeToFile %q "" "" "0644" "preserve_on_empty" }}`, filePath)
 		tpl, err := NewTemplate(&NewTemplateInput{Contents: tmpl})
 		if err != nil {
 			t.Fatal(err)
@@ -2616,21 +2562,17 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := os.ReadFile(filePath)
-		if err != nil {
-			t.Fatalf("preserve_on_empty: new file not created: %v", err)
-		}
-		if len(got) != 0 {
-			t.Errorf("preserve_on_empty: new file not empty, got %q", string(got))
+		got := readText(t, filePath)
+		if got != "" {
+			t.Errorf("preserve_on_empty: new file not empty, got %q", got)
 		}
 	})
 
 	t.Run("preserve_on_empty_with_newline_preserves_existing_file", func(t *testing.T) {
-		outDir, filePath := setup(t)
-		defer os.RemoveAll(outDir)
+		filePath := setup(t)
 
 		// newline flag must not bypass the preserve guard when content is empty.
-		tmpl := fmt.Sprintf(`{{ "" | writeToFile "%s" "" "" "0644" "preserve_on_empty,newline" }}`, filePath)
+		tmpl := fmt.Sprintf(`{{ "" | writeToFile %q "" "" "0644" "preserve_on_empty,newline" }}`, filePath)
 		tpl, err := NewTemplate(&NewTemplateInput{Contents: tmpl})
 		if err != nil {
 			t.Fatal(err)
@@ -2639,21 +2581,17 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := os.ReadFile(filePath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != originalContent {
-			t.Errorf("preserve_on_empty+newline: file overwritten, got %q, want %q", string(got), originalContent)
+		got := readText(t, filePath)
+		if got != originalContent {
+			t.Errorf("preserve_on_empty+newline: file overwritten, got %q, want %q", got, originalContent)
 		}
 	})
 
 	t.Run("no_flag_empty_content_overwrites_existing_file", func(t *testing.T) {
-		outDir, filePath := setup(t)
-		defer os.RemoveAll(outDir)
+		filePath := setup(t)
 
 		// Default behaviour unchanged: no preserve_on_empty → empty content truncates.
-		tmpl := fmt.Sprintf(`{{ "" | writeToFile "%s" "" "" "0644" }}`, filePath)
+		tmpl := fmt.Sprintf(`{{ "" | writeToFile %q "" "" "0644" }}`, filePath)
 		tpl, err := NewTemplate(&NewTemplateInput{Contents: tmpl})
 		if err != nil {
 			t.Fatal(err)
@@ -2662,12 +2600,9 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := os.ReadFile(filePath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 0 {
-			t.Errorf("no flag: expected file truncated to empty, got %q", string(got))
+		got := readText(t, filePath)
+		if got != "" {
+			t.Errorf("no flag: expected file truncated to empty, got %q", got)
 		}
 	})
 }
@@ -2683,7 +2618,7 @@ func Test_writeToFile_symlink_rejection(t *testing.T) {
 		targetPath = filepath.Join(outDir, "output.txt")
 		sensitiveFile = filepath.Join(t.TempDir(), "sensitive.txt")
 		require.NoError(t, os.WriteFile(sensitiveFile, []byte("secret"), 0o600))
-		return
+		return outDir, targetPath, sensitiveFile
 	}
 
 	execTemplate := func(t *testing.T, destPath string) error {
@@ -2707,9 +2642,8 @@ func Test_writeToFile_symlink_rejection(t *testing.T) {
 		require.Contains(t, err.Error(), "refusing to write to symlink")
 
 		// The sensitive file must be unmodified.
-		content, readErr := os.ReadFile(sensitiveFile)
-		require.NoError(t, readErr)
-		require.Equal(t, "secret", string(content), "sensitive file must not be overwritten")
+		content := readText(t, sensitiveFile)
+		require.Equal(t, "secret", content, "sensitive file must not be overwritten")
 	})
 
 	t.Run("rejects_directory_component_symlink", func(t *testing.T) {
@@ -2732,18 +2666,16 @@ func Test_writeToFile_symlink_rejection(t *testing.T) {
 		require.Contains(t, err.Error(), "refusing to write through symlinked directory")
 
 		// The file in the redirect target directory must be unmodified.
-		content, readErr := os.ReadFile(redirectTarget)
-		require.NoError(t, readErr)
-		require.Equal(t, "secret", string(content), "redirect target file must not be overwritten")
+		content := readText(t, redirectTarget)
+		require.Equal(t, "secret", content, "redirect target file must not be overwritten")
 	})
 
 	t.Run("allows_normal_path", func(t *testing.T) {
 		_, targetPath, _ := setup(t)
 		err := execTemplate(t, targetPath)
 		require.NoError(t, err, "writeToFile should succeed for a plain non-symlink path")
-		content, readErr := os.ReadFile(targetPath)
-		require.NoError(t, readErr)
-		require.Equal(t, "data", string(content))
+		content := readText(t, targetPath)
+		require.Equal(t, "data", content)
 	})
 
 	t.Run("append_rejects_final_component_symlink", func(t *testing.T) {
@@ -2760,9 +2692,8 @@ func Test_writeToFile_symlink_rejection(t *testing.T) {
 		require.Error(t, err, "writeToFile with append flag should refuse to write through a symlink")
 		require.Contains(t, err.Error(), "refusing to write to symlink")
 
-		content, readErr := os.ReadFile(sensitiveFile)
-		require.NoError(t, readErr)
-		require.Equal(t, "secret", string(content), "sensitive file must not be modified by append")
+		content := readText(t, sensitiveFile)
+		require.Equal(t, "secret", content, "sensitive file must not be modified by append")
 	})
 }
 
@@ -2808,9 +2739,7 @@ func TestTemplate_ExtFuncMap(t *testing.T) {
 			&NewTemplateInput{
 				Contents: `{{ toUpTest "abCba" }}`,
 				ExtFuncMap: map[string]interface{}{
-					"toUpTest": func(inString string) string {
-						return strings.ToUpper(inString)
-					},
+					"toUpTest": strings.ToUpper,
 				},
 			},
 			&ExecuteInput{
@@ -2824,7 +2753,7 @@ func TestTemplate_ExtFuncMap(t *testing.T) {
 			&NewTemplateInput{
 				Contents: `{{ toLower "testValue" }}`,
 				ExtFuncMap: map[string]interface{}{
-					"toLower": func(s string) string {
+					"toLower": func(string) string {
 						return "opaqued"
 					},
 				},
@@ -2840,7 +2769,7 @@ func TestTemplate_ExtFuncMap(t *testing.T) {
 			&NewTemplateInput{
 				Contents: `{{ myBadFunc "testValue" }}`,
 				ExtFuncMap: map[string]interface{}{
-					"myBadFunc": func(s string) string {
+					"myBadFunc": func(string) string {
 						return "BAD"
 					},
 				},
@@ -2954,7 +2883,6 @@ func TestIdenticalTemplateContentsDifferentHash(t *testing.T) {
 // SecretAuth.Metadata (e.g. LDAP username, AWS ARN) are redacted from errors.
 func TestTemplate_error_secret_leak_AuthMetadata(t *testing.T) {
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	// secret "path" with no extra args creates a NewOpenBaoReadQuery — match that here.
 	d, err := dep.NewOpenBaoReadQuery("auth/ldap/login/user")
 	if err != nil {
@@ -2966,9 +2894,10 @@ func TestTemplate_error_secret_leak_AuthMetadata(t *testing.T) {
 			Metadata:    map[string]string{"username": "s3cr3tLDAPuser", "org": "s3cr3tORGvalue"},
 		},
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with secret "auth/ldap/login/user" }}{{ printf "%s %s" .Auth.Metadata.username .Auth.Metadata.org | parseInt }}{{ end }}`,
 	})
+	require.NoError(t, err)
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "s3cr3tLDAPuser")
@@ -2980,7 +2909,6 @@ func TestTemplate_error_secret_leak_AuthMetadata(t *testing.T) {
 // SecretWrapInfo.WrappedAccessor is redacted from error messages.
 func TestTemplate_error_secret_leak_WrappedAccessor(t *testing.T) {
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	d, err := dep.NewOpenBaoReadQuery("secret/wrapped")
 	if err != nil {
 		t.Fatal(err)
@@ -2991,9 +2919,10 @@ func TestTemplate_error_secret_leak_WrappedAccessor(t *testing.T) {
 			WrappedAccessor: "s3cr3tWrappedAccessorID",
 		},
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with secret "secret/wrapped" }}{{ printf "%s %s" .WrapInfo.Token .WrapInfo.WrappedAccessor | parseInt }}{{ end }}`,
 	})
+	require.NoError(t, err)
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "s3cr3tWrappedAccessorID")
@@ -3004,7 +2933,6 @@ func TestTemplate_error_secret_leak_WrappedAccessor(t *testing.T) {
 // OpenBaoPKIQuery (Key, Cert, CA, CAChain) do not appear in error messages.
 func TestTemplate_error_secret_leak_PKI(t *testing.T) {
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	// pkiCertFunc uses i.destination as destPath; in tests destination is "".
 	d, err := dep.NewOpenBaoPKIQuery("pki/issue/role", "", nil)
 	if err != nil {
@@ -3016,9 +2944,10 @@ func TestTemplate_error_secret_leak_PKI(t *testing.T) {
 		CA:      "s3cr3tCAmaterial----long",
 		CAChain: []string{"s3cr3tCAChain1--long", "s3cr3tCAChain2--long"},
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with pkiCert "pki/issue/role" }}{{ printf "%s %s %s %s %s" .Key .Cert .CA (index .CAChain 0) (index .CAChain 1) | parseInt }}{{ end }}`,
 	})
+	require.NoError(t, err)
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "s3cr3tKEYmaterial---long")
@@ -3032,16 +2961,16 @@ func TestTemplate_error_secret_leak_PKI(t *testing.T) {
 // (PrivateKeyPEM, CertPEM) from caLeaf are redacted from error messages.
 func TestTemplate_error_secret_leak_ConnectLeaf(t *testing.T) {
 	b := NewBrain()
-	b.RWMutex = sync.RWMutex{}
 	d := dep.NewConnectLeafQuery("web")
 	b.Remember(d, &api.LeafCert{
 		CertPEM:       "s3cr3tCERTPEM---long",
 		PrivateKeyPEM: "s3cr3tPRIVATEKEY-long",
 	})
-	tpl, _ := NewTemplate(&NewTemplateInput{
+	tpl, err := NewTemplate(&NewTemplateInput{
 		Contents: `{{ with caLeaf "web" }}{{ printf "%s %s" .PrivateKeyPEM .CertPEM | parseInt }}{{ end }}`,
 	})
-	_, err := tpl.Execute(&ExecuteInput{Brain: b})
+	require.NoError(t, err)
+	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "s3cr3tPRIVATEKEY-long")
 	require.NotContains(t, err.Error(), "s3cr3tCERTPEM---long")

@@ -7,15 +7,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"strings"
+	"maps"
 	"text/template"
+	"time"
 
 	"github.com/Masterminds/sprig/v3"
-	"github.com/infrashift/openmiso/api"
-	"github.com/pkg/errors"
 	"github.com/ryanuber/go-glob"
-	"golang.org/x/exp/maps"
 
 	"github.com/infrashift/miso-template/config"
 	dep "github.com/infrashift/miso-template/dependency"
@@ -24,30 +23,17 @@ import (
 var (
 	// ErrTemplateContentsAndSource is the error returned when a template
 	// specifies both a "source" and "content" argument, which is not valid.
-	ErrTemplateContentsAndSource = errors.New("template: cannot specify both 'source' and 'contents'")
+	ErrTemplateContentsAndSource = errors.New("template: cannot specify both 'source' and 'contents'") // semscope: allow(NASA-P10-06) a sentinel error
 
 	// ErrTemplateMissingContentsAndSource is the error returned when a template
 	// does not specify either a "source" or "content" argument, which is not
 	// valid.
-	ErrTemplateMissingContentsAndSource = errors.New("template: must specify exactly one of 'source' or 'contents'")
+	ErrTemplateMissingContentsAndSource = errors.New("template: must specify exactly one of 'source' or 'contents'") // semscope: allow(NASA-P10-06) a sentinel error
 
 	// ErrMissingReaderFunction is the error returned when the template
 	// configuration is missing a reader function.
-	ErrMissingReaderFunction = errors.New("template: missing a reader function")
+	ErrMissingReaderFunction = errors.New("template: missing a reader function") // semscope: allow(NASA-P10-06) a sentinel error
 )
-
-var (
-	sprigFuncMap template.FuncMap
-)
-
-func init() {
-	sprigFuncMap = make(template.FuncMap, len(sprig.HermeticTxtFuncMap()))
-	// Add the Sprig functions to the funcmap
-	for k, v := range sprig.HermeticTxtFuncMap() {
-		target := "sprig_" + k
-		sprigFuncMap[target] = v
-	}
-}
 
 // Template is the internal representation of an individual template to process.
 // The template retains the relationship between its contents and is
@@ -163,16 +149,11 @@ func NewTemplate(i *NewTemplateInput) (*Template, error) {
 	t.rightDelim = i.RightDelim
 	t.errMissingKey = i.ErrMissingKey
 	t.errFatal = i.ErrFatal
-	t.extFuncMap = i.ExtFuncMap
+	t.extFuncMap = maps.Clone(i.ExtFuncMap)
 	t.functionDenylist = i.FunctionDenylist
 	t.sandboxPath = i.SandboxPath
 	t.destination = i.Destination
 	t.config = i.Config
-
-	if i.ExtFuncMap != nil {
-		t.extFuncMap = make(map[string]any, len(i.ExtFuncMap))
-		maps.Copy(t.extFuncMap, i.ExtFuncMap)
-	}
 
 	if i.Source != "" {
 		if i.ReaderFunc == nil {
@@ -180,7 +161,7 @@ func NewTemplate(i *NewTemplateInput) (*Template, error) {
 		}
 		contents, err := i.ReaderFunc(i.Source)
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to read template")
+			return nil, fmt.Errorf("failed to read template: %w", err)
 		}
 		t.contents = string(contents)
 	}
@@ -230,12 +211,11 @@ type ExecuteInput struct {
 	// environment when using the `env` function.
 	Env []string
 
-	// Config is a copy of the configuration of the Runner. Some functions read
-	// values from it.
-	Config *config.Config
-
 	// ParseOnly makes sure that the template starts no plugin.
 	ParseOnly bool
+
+	// now is the time for the function timestamp. The default is the current time.
+	now time.Time
 }
 
 // ExecuteResult is the result of the template execution.
@@ -260,6 +240,15 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 		i = &ExecuteInput{}
 	}
 
+	brain := i.Brain
+	if brain == nil {
+		brain = NewBrain()
+	}
+	now := i.now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
 	var used, missing dep.Set
 	var writes []FileWrite
 
@@ -268,7 +257,8 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 
 	tmpl.Funcs(funcMap(&funcMapInput{
 		newTmpl:          tmpl,
-		brain:            i.Brain,
+		brain:            brain,
+		now:              now.UTC(),
 		env:              i.Env,
 		used:             &used,
 		missing:          &missing,
@@ -276,7 +266,6 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 		functionDenylist: t.functionDenylist,
 		sandboxPath:      t.sandboxPath,
 		destination:      t.destination,
-		config:           i.Config,
 		writes:           &writes,
 		parseOnly:        i.ParseOnly,
 	}))
@@ -289,13 +278,13 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 
 	tmpl, err := tmpl.Parse(t.contents)
 	if err != nil {
-		return nil, errors.Wrap(err, "parse")
+		return nil, fmt.Errorf("parse: %w", err)
 	}
 
 	// Execute the template into the writer
 	var b bytes.Buffer
 	if err := tmpl.Execute(&b, nil); err != nil {
-		return nil, errors.Wrap(redactinator(&used, i.Brain, err), "execute")
+		return nil, fmt.Errorf("execute: %w", redact(&used, brain, err))
 	}
 
 	return &ExecuteResult{
@@ -306,197 +295,154 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 	}, nil
 }
 
-func redactinator(used *dep.Set, b *Brain, err error) error {
-	pairs := make([]string, 0, used.Len())
-
-	// collect recursively walks v and appends every scalar leaf value that is
-	// meaningful to redact. String and []byte values (the shape secret material
-	// takes) are redacted whenever they are non-empty, regardless of length, so
-	// short secrets (e.g. "1234", short usernames or access keys) are not
-	// leaked. Empty strings are skipped because registering "" would cause
-	// strings.NewReplacer to insert "[redacted]" between every character of the
-	// error message. Non-string scalars (e.g. a KV v2 metadata "version": 1)
-	// only carry a length threshold so short numbers don't corrupt unrelated
-	// parts of the message such as line and column numbers.
-	var collect func(v interface{})
-	collect = func(v interface{}) {
-		switch val := v.(type) {
-		case map[string]interface{}:
-			for _, child := range val {
-				collect(child)
-			}
-		case []interface{}:
-			for _, child := range val {
-				collect(child)
-			}
-		case string:
-			if val != "" {
-				pairs = append(pairs, val, "[redacted]")
-			}
-		case []byte:
-			if len(val) > 0 {
-				pairs = append(pairs, string(val), "[redacted]")
-			}
-		case bool, nil:
-			// no meaningful string to redact
-		default:
-			if s := fmt.Sprintf("%v", val); len(s) >= 5 {
-				pairs = append(pairs, s, "[redacted]")
-			}
-		}
-	}
-
-	for _, d := range used.List() {
-		if data, ok := b.Recall(d); ok {
-			if vd, ok := data.(*dep.Secret); ok {
-				// Walk Data recursively so KV v2 secrets (fields live under
-				// Data["data"]) are covered in addition to flat KV v1 secrets.
-				collect(vd.Data)
-				// Auth and WrapInfo are outside Data but can appear in errors
-				// e.g. via .Auth.ClientToken or .WrapInfo.Token in templates.
-				if vd.Auth != nil {
-					collect(vd.Auth.ClientToken)
-					collect(vd.Auth.Accessor)
-					// Metadata holds auth-method-specific values (e.g. LDAP
-					// username, AWS ARN) that can appear in error messages.
-					for _, v := range vd.Auth.Metadata {
-						collect(v)
-					}
-				}
-				if vd.WrapInfo != nil {
-					collect(vd.WrapInfo.Token)
-					// WrappedAccessor is a live OpenBao accessor; redact it
-					// alongside Token.
-					collect(vd.WrapInfo.WrappedAccessor)
-				}
-			}
-			// OpenBaoPKIQuery stores a dep.PemEncoded; Key is private key
-			// material and must be redacted along with Cert, CA and CAChain.
-			if pem, ok := data.(dep.PemEncoded); ok {
-				collect(pem.Key)
-				collect(pem.Cert)
-				collect(pem.CA)
-				for _, c := range pem.CAChain {
-					collect(c)
-				}
-			}
-			// connectLeafFunc (caLeaf) stores *api.LeafCert which contains
-			// PrivateKeyPEM and CertPEM — both must be redacted.
-			if leaf, ok := data.(*api.LeafCert); ok {
-				collect(leaf.PrivateKeyPEM)
-				collect(leaf.CertPEM)
-			}
-		}
-	}
-	return errors.New(strings.NewReplacer(pairs...).Replace(err.Error()))
-}
-
 // funcMapInput is input to the funcMap, which builds the template functions.
 type funcMapInput struct {
 	newTmpl          *template.Template
 	brain            *Brain
+	now              time.Time
 	env              []string
-	extFuncMap       map[string]interface{}
+	extFuncMap       template.FuncMap
 	functionDenylist []string
 	sandboxPath      string
 	destination      string
 	used             *dep.Set
 	missing          *dep.Set
-	config           *config.Config
 	writes           *[]FileWrite
 	parseOnly        bool
 }
 
-// funcMap is the map of template functions to their respective functions.
+// funcMap gives all the functions that the template can use.
 func funcMap(i *funcMapInput) template.FuncMap {
+	r := queryFuncs(i)
+	maps.Copy(r, contextFuncs(i))
+	maps.Copy(r, collectionFuncs())
+	maps.Copy(r, textFuncs())
+	maps.Copy(r, formatFuncs())
+	for name, fn := range sprig.HermeticTxtFuncMap() {
+		r["sprig_"+name] = fn
+	}
+	maps.Copy(r, i.extFuncMap)
+
+	// A pattern in the list can deny many functions, for example sprig_*.
+	for _, pattern := range i.functionDenylist {
+		for name := range r {
+			if glob.Glob(pattern, name) {
+				r[name] = denied
+			}
+		}
+	}
+	return r
+}
+
+// queryFuncs gives the functions that read data from OpenMiso, from OpenBao or
+// from a file.
+func queryFuncs(i *funcMapInput) template.FuncMap {
+	return template.FuncMap{
+		"datacenters":  i.datacenters,
+		"file":         i.file,
+		"key":          i.key,
+		"keyExists":    i.keyExists,
+		"keyOrDefault": i.keyOrDefault,
+		"ls":           i.ls,
+		"safeLs":       i.safeLs,
+		"node":         i.node,
+		"nodes":        i.nodes,
+		"partitions":   i.partitions,
+		"peerings":     i.peerings,
+		"secret":       i.secret,
+		"secrets":      i.secrets,
+		"service":      i.service,
+		"connect":      i.connect,
+		"services":     i.services,
+		"tree":         i.tree,
+		"safeTree":     i.safeTree,
+		"caRoots":      i.caRoots,
+		"caLeaf":       i.caLeaf,
+		"pkiCert":      i.pkiCert,
+	}
+}
+
+// contextFuncs gives the functions that use the context of the template.
+func contextFuncs(i *funcMapInput) template.FuncMap {
 	var scratch Scratch
+	return template.FuncMap{
+		"scratch":         func() *Scratch { return &scratch },
+		"env":             i.getEnv,
+		"mustEnv":         i.mustEnv,
+		"envOrDefault":    i.envOrDefault,
+		"executeTemplate": i.executeTemplate,
+		"plugin":          i.plugin,
+		"timestamp":       i.timestamp,
+		"writeToFile":     i.writeToFile,
+	}
+}
 
-	r := template.FuncMap{
-		// API functions
-		"datacenters":  datacentersFunc(i.brain, i.used, i.missing),
-		"file":         fileFunc(i.brain, i.used, i.missing, i.sandboxPath),
-		"key":          keyFunc(i.brain, i.used, i.missing),
-		"keyExists":    keyExistsFunc(i.brain, i.used, i.missing),
-		"keyOrDefault": keyWithDefaultFunc(i.brain, i.used, i.missing),
-		"ls":           lsFunc(i.brain, i.used, i.missing, true),
-		"safeLs":       safeLsFunc(i.brain, i.used, i.missing),
-		"node":         nodeFunc(i.brain, i.used, i.missing),
-		"nodes":        nodesFunc(i.brain, i.used, i.missing),
-		"partitions":   partitionsFunc(i.brain, i.used, i.missing),
-		"peerings":     peeringsFunc(i.brain, i.used, i.missing),
-		"secret":       secretFunc(i.brain, i.used, i.missing),
-		"secrets":      secretsFunc(i.brain, i.used, i.missing),
-		"service":      serviceFunc(i.brain, i.used, i.missing),
-		"connect":      connectFunc(i.brain, i.used, i.missing),
-		"services":     servicesFunc(i.brain, i.used, i.missing),
-		"tree":         treeFunc(i.brain, i.used, i.missing, true),
-		"safeTree":     safeTreeFunc(i.brain, i.used, i.missing),
-		"caRoots":      connectCARootsFunc(i.brain, i.used, i.missing),
-		"caLeaf":       connectLeafFunc(i.brain, i.used, i.missing),
-		"pkiCert":      pkiCertFunc(i.brain, i.used, i.missing, i.destination),
+// collectionFuncs gives the functions for lists and maps.
+func collectionFuncs() template.FuncMap {
+	return template.FuncMap{
+		"byKey":                byKey,
+		"byMeta":               byMeta,
+		"byPort":               byPort,
+		"byTag":                byTag,
+		"contains":             contains,
+		"containsAll":          containsAll,
+		"containsAny":          containsAny,
+		"containsNone":         containsNone,
+		"containsNotAll":       containsNotAll,
+		"explode":              explode,
+		"explodeMap":           explodeMap,
+		"in":                   in,
+		"join":                 join,
+		"loop":                 loop,
+		"mergeMap":             mergeMap,
+		"mergeMapWithOverride": mergeMapWithOverride,
+		"split":                split,
+		"splitToMap":           splitToMap,
+	}
+}
 
-		// Scratch
-		"scratch": func() *Scratch { return &scratch },
+// textFuncs gives the functions that change a text.
+func textFuncs() template.FuncMap {
+	return template.FuncMap{
+		"base64Decode":    base64Decode,
+		"base64Encode":    base64Encode,
+		"base64URLDecode": base64URLDecode,
+		"base64URLEncode": base64URLEncode,
+		"hmacSHA256Hex":   hmacSHA256Hex,
+		"indent":          indent,
+		"md5sum":          md5sum,
+		"regexMatch":      regexMatch,
+		"regexReplaceAll": regexReplaceAll,
+		"replaceAll":      replaceAll,
+		"sha256Hex":       sha256Hex,
+		"sockaddr":        sockaddr,
+		"toLower":         toLower,
+		"toTitle":         toTitle,
+		"toUpper":         toUpper,
+		"trim":            trim,
+		"trimPrefix":      trimPrefix,
+		"trimSpace":       trimSpace,
+		"trimSuffix":      trimSuffix,
+	}
+}
 
-		// Helper functions
-		"base64Decode":          base64Decode,
-		"base64Encode":          base64Encode,
-		"base64URLDecode":       base64URLDecode,
-		"base64URLEncode":       base64URLEncode,
-		"byKey":                 byKey,
-		"byPort":                byPort,
-		"byTag":                 byTag,
-		"contains":              contains,
-		"containsAll":           containsSomeFunc(true, true),
-		"containsAny":           containsSomeFunc(false, false),
-		"containsNone":          containsSomeFunc(true, false),
-		"containsNotAll":        containsSomeFunc(false, true),
-		"env":                   envFunc(i.env),
-		"mustEnv":               mustEnvFunc(i.env),
-		"envOrDefault":          envWithDefaultFunc(i.env),
-		"executeTemplate":       executeTemplateFunc(i.newTmpl),
-		"explode":               explode,
-		"explodeMap":            explodeMap,
-		"mergeMap":              mergeMap,
-		"mergeMapWithOverride":  mergeMapWithOverride,
-		"in":                    in,
-		"indent":                indent,
-		"loop":                  loop,
-		"join":                  join,
-		"trim":                  trim,
-		"trimPrefix":            trimPrefix,
-		"trimSuffix":            trimSuffix,
-		"trimSpace":             trimSpace,
+// formatFuncs gives the functions that read a format, write a format or
+// calculate.
+func formatFuncs() template.FuncMap {
+	return template.FuncMap{
 		"parseBool":             parseBool,
 		"parseFloat":            parseFloat,
 		"parseInt":              parseInt,
 		"parseJSON":             parseJSON,
 		"parseUint":             parseUint,
 		"parseYAML":             parseYAML,
-		"plugin":                i.plugin,
-		"regexReplaceAll":       regexReplaceAll,
-		"regexMatch":            regexMatch,
-		"replaceAll":            replaceAll,
-		"sha256Hex":             sha256Hex,
-		"md5sum":                md5sum,
-		"hmacSHA256Hex":         hmacSHA256Hex,
-		"timestamp":             timestamp,
-		"toLower":               toLower,
 		"toJSON":                toJSON,
 		"toJSONPretty":          toJSONPretty,
+		"toTOML":                toTOML,
 		"toUnescapedJSON":       toUnescapedJSON,
 		"toUnescapedJSONPretty": toUnescapedJSONPretty,
-		"toTitle":               toTitle,
-		"toTOML":                toTOML,
-		"toUpper":               toUpper,
 		"toYAML":                toYAML,
-		"split":                 split,
-		"splitToMap":            splitToMap,
-		"byMeta":                byMeta,
-		"sockaddr":              sockaddr,
-		"writeToFile":           i.writeToFile,
 
-		// Math functions
 		"add":      add,
 		"subtract": subtract,
 		"multiply": multiply,
@@ -504,33 +450,10 @@ func funcMap(i *funcMapInput) template.FuncMap {
 		"modulo":   modulo,
 		"minimum":  minimum,
 		"maximum":  maximum,
-		// Debug functions
+
 		"spew_dump":    spewDump,
 		"spew_printf":  spewPrintf,
 		"spew_sdump":   spewSdump,
 		"spew_sprintf": spewSprintf,
 	}
-
-	// Add the pre-computed Sprig functions to the funcmap
-	for k, v := range sprigFuncMap {
-		r[k] = v
-	}
-
-	// Add external functions
-	if i.extFuncMap != nil {
-		for name, fn := range i.extFuncMap {
-			r[name] = fn
-		}
-	}
-
-	// Support glob denylist patterns (eg: sprig_* to deny all sprig functions)
-	for _, bf := range i.functionDenylist {
-		for name := range r {
-			if glob.Glob(bf, name) {
-				r[name] = denied
-			}
-		}
-	}
-
-	return r
 }

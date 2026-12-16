@@ -6,715 +6,82 @@ package template
 import (
 	"bytes"
 	"crypto/hmac"
-	"crypto/md5"
+	"crypto/md5" //nolint:gosec // G501: the function md5sum is for checksums, not for security.
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"reflect"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
-	"text/template"
 	"time"
 
-	"dario.cat/mergo"
 	"github.com/BurntSushi/toml"
 	spewLib "github.com/davecgh/go-spew/spew"
 	socktmpl "github.com/hashicorp/go-sockaddr/template"
-	"github.com/infrashift/openmiso/api"
-	"github.com/pkg/errors"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"gopkg.in/yaml.v2"
-
-	dep "github.com/infrashift/miso-template/dependency"
 )
 
-// now is function that represents the current time in UTC. This is here
-// primarily for the tests to override times.
-var now = func() time.Time { return time.Now().UTC() }
-
-// datacentersFunc returns or accumulates datacenter dependencies.
-func datacentersFunc(b *Brain, used, missing *dep.Set) func(ignore ...bool) ([]string, error) {
-	return func(i ...bool) ([]string, error) {
-		result := []string{}
-
-		var ignore bool
-		switch len(i) {
-		case 0:
-			ignore = false
-		case 1:
-			ignore = i[0]
-		default:
-			return result, fmt.Errorf("datacenters: wrong number of arguments, expected 0 or 1"+
-				", but got %d", len(i))
+// lookupEnv gives the value of an environment variable. The environment of the
+// template has priority over the environment of the program.
+func (i *funcMapInput) lookupEnv(name string) (string, bool) {
+	for _, entry := range i.env {
+		if key, value, ok := strings.Cut(entry, "="); ok && key == name {
+			return value, true
 		}
-
-		d, err := dep.NewCatalogDatacentersQuery(ignore)
-		if err != nil {
-			return result, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]string), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
 	}
+	return os.LookupEnv(name)
 }
 
-// partitionsFunc returns or accumulates partition dependencies.
-func partitionsFunc(b *Brain, used, missing *dep.Set) func() ([]*dep.Partition, error) {
-	return func() ([]*dep.Partition, error) {
-		result := []*dep.Partition{}
-
-		d, err := dep.NewListPartitionsQuery()
-		if err != nil {
-			return result, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]*dep.Partition), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
+// getEnv is the template function env.
+func (i *funcMapInput) getEnv(name string) (string, error) {
+	return i.envOrDefault(name, "")
 }
 
-// envFunc returns a function which checks the value of an environment variable.
-// Invokers can specify their own environment, which takes precedences over any
-// real environment variables
-func envFunc(env []string) func(string) (string, error) {
-	return func(s string) (string, error) {
-		for _, e := range env {
-			split := strings.SplitN(e, "=", 2)
-			k, v := split[0], split[1]
-			if k == s {
-				return v, nil
-			}
-		}
-		return os.Getenv(s), nil
+// mustEnv is the template function mustEnv. It gives an error if the variable is
+// empty.
+func (i *funcMapInput) mustEnv(name string) (string, error) {
+	if value, ok := i.lookupEnv(name); ok && value != "" {
+		return value, nil
 	}
+	value := os.Getenv(name)
+	if value == "" {
+		return "", fmt.Errorf("required environment variable %s is empty", name)
+	}
+	return value, nil
 }
 
-// mustEnvFunc returns a function which checks the value of an environment variable
-// and returns an error if environment variable value is empty.
-// Invokers can specify their own environment, which takes precedences over any
-// real environment variables.
-func mustEnvFunc(env []string) func(string) (string, error) {
-	return func(s string) (string, error) {
-		val := ""
-		for _, e := range env {
-			split := strings.SplitN(e, "=", 2)
-			k, v := split[0], split[1]
-			if k == s {
-				val = v
-				break
-			}
-		}
-		if val == "" {
-			val = os.Getenv(s)
-		}
-		if val == "" {
-			return "", fmt.Errorf("required environment variable %s is empty", s)
-		}
-		return val, nil
+// envOrDefault is the template function envOrDefault. It gives the default only
+// if the variable does not exist. An empty variable gives an empty text.
+func (i *funcMapInput) envOrDefault(name, def string) (string, error) {
+	if value, ok := i.lookupEnv(name); ok {
+		return value, nil
 	}
+	return def, nil
 }
 
-// envWithDefaultFunc returns a function which checks the value of an environment variable.
-// Invokers can specify their own environment, which takes precedences over any
-// real environment variables.
-// If an environment variable is found, the value of that variable will be used. This includes empty values.
-// Otherwise, the default will be used instead.
-func envWithDefaultFunc(env []string) func(string, string) (string, error) {
-	return func(s string, def string) (string, error) {
-		for _, e := range env {
-			split := strings.SplitN(e, "=", 2)
-			k, v := split[0], split[1]
-			if k == s {
-				return v, nil
-			}
-		}
-		val, isPresent := os.LookupEnv(s)
-		if isPresent {
-			return val, nil
-		}
-		return def, nil
+// executeTemplate is the template function executeTemplate. It renders a
+// template that the source defines. The optional argument is its context.
+func (i *funcMapInput) executeTemplate(name string, data ...any) (string, error) {
+	var dot any
+	switch len(data) {
+	case 0:
+	case 1:
+		dot = data[0]
+	default:
+		return "", fmt.Errorf("executeTemplate: wrong number of arguments, expected 1 or 2, but got %d", len(data)+1)
 	}
-}
-
-// executeTemplateFunc executes the given template in the context of the
-// parent. If an argument is specified, it will be used as the context instead.
-// This can be used for nested template definitions.
-func executeTemplateFunc(t *template.Template) func(string, ...interface{}) (string, error) {
-	return func(s string, data ...interface{}) (string, error) {
-		var dot interface{}
-		switch len(data) {
-		case 0:
-			dot = nil
-		case 1:
-			dot = data[0]
-		default:
-			return "", fmt.Errorf("executeTemplate: wrong number of arguments, expected 1 or 2"+
-				", but got %d", len(data)+1)
-		}
-		var b bytes.Buffer
-		if err := t.ExecuteTemplate(&b, s, dot); err != nil {
-			return "", err
-		}
-		return b.String(), nil
+	var b bytes.Buffer
+	if err := i.newTmpl.ExecuteTemplate(&b, name, dot); err != nil {
+		return "", err
 	}
-}
-
-// fileFunc returns or accumulates file dependencies.
-func fileFunc(b *Brain, used, missing *dep.Set, sandboxPath string) func(string) (string, error) {
-	return func(s string) (string, error) {
-		if len(s) == 0 {
-			return "", nil
-		}
-
-		sandbox, path, err := resolveInSandbox(sandboxPath, strings.TrimSpace(s))
-		if err != nil {
-			return "", err
-		}
-		d, err := dep.NewSandboxFileQuery(sandbox, path)
-		if err != nil {
-			return "", err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			if value == nil {
-				return "", nil
-			}
-			return value.(string), nil
-		}
-
-		missing.Add(d)
-
-		return "", nil
-	}
-}
-
-// keyFunc returns or accumulates key dependencies.
-func keyFunc(b *Brain, used, missing *dep.Set) func(string) (string, error) {
-	return func(s string) (string, error) {
-		if len(s) == 0 {
-			return "", nil
-		}
-
-		d, err := dep.NewKVGetQuery(s)
-		if err != nil {
-			return "", err
-		}
-		d.EnableBlocking()
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			if value == nil {
-				return "", nil
-			}
-			return value.(string), nil
-		}
-
-		missing.Add(d)
-
-		return "", nil
-	}
-}
-
-// keyExistsFunc returns true if a key exists, false otherwise.
-func keyExistsFunc(b *Brain, used, missing *dep.Set) func(string) (bool, error) {
-	return func(s string) (bool, error) {
-		if len(s) == 0 {
-			return false, nil
-		}
-
-		d, err := dep.NewKVGetQuery(s)
-		if err != nil {
-			return false, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value != nil, nil
-		}
-
-		missing.Add(d)
-
-		return false, nil
-	}
-}
-
-// keyWithDefaultFunc returns or accumulates key dependencies that have a
-// default value.
-func keyWithDefaultFunc(b *Brain, used, missing *dep.Set) func(string, string) (string, error) {
-	return func(s, def string) (string, error) {
-		if len(s) == 0 {
-			return def, nil
-		}
-
-		d, err := dep.NewKVGetQuery(s)
-		if err != nil {
-			return "", err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			if value == nil || value.(string) == "" {
-				return def, nil
-			}
-			return value.(string), nil
-		}
-
-		missing.Add(d)
-
-		return def, nil
-	}
-}
-
-func safeLsFunc(b *Brain, used, missing *dep.Set) func(string) ([]*dep.KeyPair, error) {
-	// call lsFunc but explicitly mark that empty data set returned on monitored KV prefix is NOT safe
-	return lsFunc(b, used, missing, false)
-}
-
-// lsFunc returns or accumulates keyPrefix dependencies.
-func lsFunc(b *Brain, used, missing *dep.Set, emptyIsSafe bool) func(string) ([]*dep.KeyPair, error) {
-	return func(s string) ([]*dep.KeyPair, error) {
-		result := []*dep.KeyPair{}
-
-		if len(s) == 0 {
-			return result, nil
-		}
-
-		d, err := dep.NewKVListQuery(s)
-		if err != nil {
-			return result, err
-		}
-
-		used.Add(d)
-
-		// Only return non-empty top-level keys
-		if value, ok := b.Recall(d); ok {
-			for _, pair := range value.([]*dep.KeyPair) {
-				if pair.Key != "" && !strings.Contains(pair.Key, "/") {
-					result = append(result, pair)
-				}
-			}
-
-			if len(result) == 0 {
-				if emptyIsSafe {
-					// Operator used potentially unsafe ls function in the template instead of the safeLs
-					return result, nil
-				}
-			} else {
-				// non empty result is good so we just return the data
-				return result, nil
-			}
-
-			// If we reach this part of the code result is completely empty as value returned no KV pairs
-			// Operator selected to use safeLs on the specific KV prefix so we will refuse to render template
-			// by marking d as missing
-		}
-
-		// b.Recall either returned an error or safeLs entered unsafe case
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// nodeFunc returns or accumulates catalog node dependency.
-func nodeFunc(b *Brain, used, missing *dep.Set) func(...string) (interface{}, error) {
-	return func(s ...string) (interface{}, error) {
-		d, err := dep.NewCatalogNodeQuery(strings.Join(s, ""))
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.(*dep.CatalogNode), nil
-		}
-
-		missing.Add(d)
-
-		return nil, nil
-	}
-}
-
-// nodesFunc returns or accumulates catalog node dependencies.
-func nodesFunc(b *Brain, used, missing *dep.Set) func(...string) ([]*dep.Node, error) {
-	return func(s ...string) ([]*dep.Node, error) {
-		result := []*dep.Node{}
-
-		d, err := dep.NewCatalogNodesQuery(strings.Join(s, ""))
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]*dep.Node), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// peeringsFunc returns or accumulates peerings.
-func peeringsFunc(b *Brain, used, missing *dep.Set) func(...string) ([]*dep.Peering, error) {
-	return func(s ...string) ([]*dep.Peering, error) {
-		result := []*dep.Peering{}
-
-		d, err := dep.NewListPeeringQuery(strings.Join(s, ""))
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]*dep.Peering), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// pkiCertFunc returns a PKI cert from OpenBao
-func pkiCertFunc(b *Brain, used, missing *dep.Set, destPath string) func(...string) (interface{}, error) {
-	return func(s ...string) (interface{}, error) {
-		if len(s) == 0 {
-			return nil, nil
-		}
-
-		path, rest := s[0], s[1:]
-		data := make(map[string]interface{})
-		for _, str := range rest {
-			if len(str) == 0 {
-				continue
-			}
-			parts := strings.SplitN(str, "=", 2)
-			if len(parts) != 2 {
-				return nil, fmt.Errorf("not k=v pair %q", str)
-			}
-
-			k, v := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-			data[k] = v
-		}
-
-		d, err := dep.NewOpenBaoPKIQuery(path, destPath, data)
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-		if value, ok := b.Recall(d); ok {
-			return value, nil
-		}
-		missing.Add(d)
-
-		return nil, nil
-	}
-}
-
-// secretFunc returns or accumulates secret dependencies from OpenBao.
-func secretFunc(b *Brain, used, missing *dep.Set) func(...string) (interface{}, error) {
-	return func(s ...string) (interface{}, error) {
-		if len(s) == 0 {
-			return nil, nil
-		}
-
-		path, rest := s[0], s[1:]
-		data := make(map[string]interface{})
-		for _, str := range rest {
-			if len(str) == 0 {
-				continue
-			}
-			parts := strings.SplitN(str, "=", 2)
-			if len(parts) != 2 {
-				return nil, fmt.Errorf("not k=v pair %q", str)
-			}
-
-			k, v := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-			data[k] = v
-		}
-
-		var d dep.Dependency
-		var err error
-
-		isReadQuery := len(rest) == 0
-		if isReadQuery {
-			d, err = dep.NewOpenBaoReadQuery(path)
-		} else {
-			d, err = dep.NewOpenBaoWriteQuery(path, data)
-		}
-
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.(*dep.Secret), nil
-		}
-
-		missing.Add(d)
-
-		return nil, nil
-	}
-}
-
-// secretsFunc returns or accumulates a list of secret dependencies from OpenBao.
-func secretsFunc(b *Brain, used, missing *dep.Set) func(string) ([]string, error) {
-	return func(s string) ([]string, error) {
-		var result []string
-
-		if len(s) == 0 {
-			return result, nil
-		}
-
-		d, err := dep.NewOpenBaoListQuery(s)
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			result = value.([]string)
-			return result, nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// byMeta returns Services grouped by one or many ServiceMeta fields.
-func byMeta(meta string, services []*dep.HealthService) (groups map[string][]*dep.HealthService, err error) {
-	re := regexp.MustCompile("[^a-zA-Z0-9_-]")
-	normalize := func(x string) string {
-		return re.ReplaceAllString(x, "_")
-	}
-	getOrDefault := func(m map[string]string, key string) string {
-		realKey := strings.TrimSuffix(key, "|int")
-		if val := m[realKey]; val != "" {
-			return val
-		}
-		if strings.HasSuffix(key, "|int") {
-			return "0"
-		}
-		return fmt.Sprintf("_no_%s_", realKey)
-	}
-
-	metas := strings.Split(meta, ",")
-
-	groups = make(map[string][]*dep.HealthService)
-
-	for _, s := range services {
-		sm := s.ServiceMeta
-		keyParts := []string{}
-		for _, meta := range metas {
-			value := getOrDefault(sm, meta)
-			if strings.HasSuffix(meta, "|int") {
-				value = getOrDefault(sm, meta)
-				i, err := strconv.Atoi(value)
-				if err != nil {
-					return nil, errors.Wrap(err, fmt.Sprintf("cannot parse %v as number ", value))
-				}
-				value = fmt.Sprintf("%05d", i)
-			}
-			keyParts = append(keyParts, normalize(value))
-		}
-		key := strings.Join(keyParts, "_")
-		groups[key] = append(groups[key], s)
-	}
-
-	return groups, nil
-}
-
-// serviceFunc returns or accumulates health service dependencies.
-func serviceFunc(b *Brain, used, missing *dep.Set) func(...string) ([]*dep.HealthService, error) {
-	return func(s ...string) ([]*dep.HealthService, error) {
-		result := []*dep.HealthService{}
-
-		if len(s) == 0 || s[0] == "" {
-			return result, nil
-		}
-
-		d, err := dep.NewHealthServiceQuery(strings.Join(s, "|"))
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]*dep.HealthService), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// servicesFunc returns or accumulates catalog services dependencies.
-func servicesFunc(b *Brain, used, missing *dep.Set) func(...string) ([]*dep.CatalogSnippet, error) {
-	return func(s ...string) ([]*dep.CatalogSnippet, error) {
-		result := []*dep.CatalogSnippet{}
-
-		d, err := dep.NewCatalogServicesQuery(strings.Join(s, ""))
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]*dep.CatalogSnippet), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-// connectFunc returns or accumulates health connect dependencies.
-func connectFunc(b *Brain, used, missing *dep.Set) func(...string) ([]*dep.HealthService, error) {
-	return func(s ...string) ([]*dep.HealthService, error) {
-		result := []*dep.HealthService{}
-
-		if len(s) == 0 || s[0] == "" {
-			return result, nil
-		}
-
-		d, err := dep.NewHealthConnectQuery(strings.Join(s, "|"))
-		if err != nil {
-			return nil, err
-		}
-
-		used.Add(d)
-
-		if value, ok := b.Recall(d); ok {
-			return value.([]*dep.HealthService), nil
-		}
-
-		missing.Add(d)
-
-		return result, nil
-	}
-}
-
-func connectCARootsFunc(b *Brain, used, missing *dep.Set,
-) func(...string) ([]*api.CARoot, error) {
-	return func(...string) ([]*api.CARoot, error) {
-		d := dep.NewConnectCAQuery()
-		used.Add(d)
-		if value, ok := b.Recall(d); ok {
-			return value.([]*api.CARoot), nil
-		}
-		missing.Add(d)
-		return nil, nil
-	}
-}
-
-func connectLeafFunc(b *Brain, used, missing *dep.Set,
-) func(...string) (interface{}, error) {
-	return func(s ...string) (interface{}, error) {
-		if len(s) == 0 || s[0] == "" {
-			return nil, nil
-		}
-		d := dep.NewConnectLeafQuery(s[0])
-		used.Add(d)
-		if value, ok := b.Recall(d); ok {
-			return value.(*api.LeafCert), nil
-		}
-		missing.Add(d)
-		return nil, nil
-	}
-}
-
-func safeTreeFunc(b *Brain, used, missing *dep.Set) func(string) ([]*dep.KeyPair, error) {
-	// call treeFunc but explicitly mark that empty data set returned on monitored KV prefix is NOT safe
-	return treeFunc(b, used, missing, false)
-}
-
-// treeFunc returns or accumulates keyPrefix dependencies.
-func treeFunc(b *Brain, used, missing *dep.Set, emptyIsSafe bool) func(string) ([]*dep.KeyPair, error) {
-	return func(s string) ([]*dep.KeyPair, error) {
-		result := []*dep.KeyPair{}
-
-		if len(s) == 0 {
-			return result, nil
-		}
-
-		d, err := dep.NewKVListQuery(s)
-		if err != nil {
-			return result, err
-		}
-
-		used.Add(d)
-
-		// Only return non-empty top-level keys
-		if value, ok := b.Recall(d); ok {
-			for _, pair := range value.([]*dep.KeyPair) {
-				parts := strings.Split(pair.Key, "/")
-				if parts[len(parts)-1] != "" {
-					result = append(result, pair)
-				}
-			}
-
-			if len(result) == 0 {
-				if emptyIsSafe {
-					// Operator used potentially unsafe tree function in the template instead of the safeTree
-					return result, nil
-				}
-			} else {
-				// non empty result is good so we just return the data
-				return result, nil
-			}
-
-			// If we reach this part of the code result is completely empty as value returned no KV pairs
-			// Operator selected to use safeTree on the specific KV prefix so we will refuse to render template
-			// by marking d as missing
-		}
-
-		// b.Recall either returned an error or safeTree entered unsafe case
-		missing.Add(d)
-
-		return result, nil
-	}
+	return b.String(), nil
 }
 
 // base64Decode decodes the given string as a base64 string, returning an error
@@ -722,7 +89,7 @@ func treeFunc(b *Brain, used, missing *dep.Set, emptyIsSafe bool) func(string) (
 func base64Decode(s string) (string, error) {
 	v, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
-		return "", errors.Wrap(err, "base64Decode")
+		return "", fmt.Errorf("base64Decode: %w", err)
 	}
 	return string(v), nil
 }
@@ -736,7 +103,7 @@ func base64Encode(s string) (string, error) {
 func base64URLDecode(s string) (string, error) {
 	v, err := base64.URLEncoding.DecodeString(s)
 	if err != nil {
-		return "", errors.Wrap(err, "base64URLDecode")
+		return "", fmt.Errorf("base64URLDecode: %w", err)
 	}
 	return string(v), nil
 }
@@ -746,335 +113,70 @@ func base64URLEncode(s string) (string, error) {
 	return base64.URLEncoding.EncodeToString([]byte(s)), nil
 }
 
-// byKey accepts a slice of KV pairs and returns a map of the top-level
-// key to all its subkeys. For example:
-//
-//	elasticsearch/a //=> "1"
-//	elasticsearch/b //=> "2"
-//	redis/a/b //=> "3"
-//
-// For this result from OpenMiso, byTag returns:
-//
-//		map[string]map[string]string{
-//	  	"elasticsearch": &dep.KeyPair{"a": "1"}, &dep.KeyPair{"b": "2"},
-//			"redis": &dep.KeyPair{"a/b": "3"}
-//		}
-//
-// Note that the top-most key is stripped from the Key value. Keys that have no
-// prefix after stripping are removed from the list.
-func byKey(pairs []*dep.KeyPair) (map[string]map[string]*dep.KeyPair, error) {
-	m := make(map[string]map[string]*dep.KeyPair)
-	for _, pair := range pairs {
-		parts := strings.Split(pair.Key, "/")
-		top := parts[0]
-		key := strings.Join(parts[1:], "/")
-
-		if key == "" {
-			// Do not add a key if it has no prefix after stripping.
-			continue
-		}
-
-		if _, ok := m[top]; !ok {
-			m[top] = make(map[string]*dep.KeyPair)
-		}
-
-		newPair := *pair
-		newPair.Key = key
-		m[top][key] = &newPair
-	}
-
-	return m, nil
-}
-
-// byPort is a template func that takes the provided services and
-// produces a map based on Service Port.
-//
-// The map key is an integer representing the service port. The map value is a
-// slice of Services which have the port assigned.
-func byPort(in interface{}) (map[int][]interface{}, error) {
-	m := make(map[int][]interface{})
-
-	switch typed := in.(type) {
-	case nil:
-	case []*dep.CatalogService:
-		for _, s := range typed {
-			m[s.ServicePort] = append(m[s.ServicePort], s)
-		}
-	case []*dep.HealthService:
-		for _, s := range typed {
-			m[s.Port] = append(m[s.Port], s)
-		}
-	default:
-		return nil, fmt.Errorf("byPort: wrong argument type %T", in)
-	}
-
-	return m, nil
-}
-
-// byTag is a template func that takes the provided services and
-// produces a map based on Service tags.
-//
-// The map key is a string representing the service tag. The map value is a
-// slice of Services which have the tag assigned.
-func byTag(in interface{}) (map[string][]interface{}, error) {
-	m := make(map[string][]interface{})
-
-	switch typed := in.(type) {
-	case nil:
-	case []*dep.CatalogSnippet:
-		for _, s := range typed {
-			for _, t := range s.Tags {
-				m[t] = append(m[t], s)
-			}
-		}
-	case []*dep.CatalogService:
-		for _, s := range typed {
-			for _, t := range s.ServiceTags {
-				m[t] = append(m[t], s)
-			}
-		}
-	case []*dep.HealthService:
-		for _, s := range typed {
-			for _, t := range s.Tags {
-				m[t] = append(m[t], s)
-			}
-		}
-	default:
-		return nil, fmt.Errorf("byTag: wrong argument type %T", in)
-	}
-
-	return m, nil
-}
-
-// contains is a function that have reverse arguments of "in" and is designed to
-// be used as a pipe instead of a function:
-//
-//	{{ l | contains "thing" }}
-func contains(v, l interface{}) (bool, error) {
-	return in(l, v)
-}
-
-// containsSomeFunc returns functions to implement each of the following:
-//
-// 1. containsAll    - true if (∀x ∈ v then x ∈ l); false otherwise
-// 2. containsAny    - true if (∃x ∈ v such that x ∈ l); false otherwise
-// 3. containsNone   - true if (∀x ∈ v then x ∉ l); false otherwise
-// 2. containsNotAll - true if (∃x ∈ v such that x ∉ l); false otherwise
-//
-// ret_true - return true at end of loop for none/all; false for any/notall
-// invert   - invert block test for all/notall
-func containsSomeFunc(retTrue, invert bool) func([]interface{}, interface{}) (bool, error) {
-	return func(v []interface{}, l interface{}) (bool, error) {
-		for i := 0; i < len(v); i++ {
-			if ok, _ := in(l, v[i]); ok != invert {
-				return !retTrue, nil
-			}
-		}
-		return retTrue, nil
-	}
-}
-
-// mergeMap is used to merge two maps
-func mergeMap(dstMap map[string]interface{}, srcMap map[string]interface{}, args ...func(*mergo.Config)) (map[string]interface{}, error) {
-	if err := mergo.Map(&dstMap, srcMap, args...); err != nil {
-		return nil, err
-	}
-	return dstMap, nil
-}
-
-// mergeMapWithOverride is used to merge two maps with dstMap overriding vaules in srcMap
-func mergeMapWithOverride(dstMap map[string]interface{}, srcMap map[string]interface{}) (map[string]interface{}, error) {
-	return mergeMap(dstMap, srcMap, mergo.WithOverride)
-}
-
-// explode is used to expand a list of keypairs into a deeply-nested hash.
-func explode(pairs []*dep.KeyPair) (map[string]interface{}, error) {
-	m := make(map[string]interface{})
-	for _, pair := range pairs {
-		if err := explodeHelper(m, pair.Key, pair.Value, pair.Key); err != nil {
-			return nil, errors.Wrap(err, "explode")
-		}
-	}
-	return m, nil
-}
-
-// explodeHelper is a recursive helper for explode and explodeMap
-func explodeHelper(m map[string]interface{}, k string, v interface{}, p string) error {
-	if strings.Contains(k, "/") {
-		parts := strings.Split(k, "/")
-		top := parts[0]
-		key := strings.Join(parts[1:], "/")
-
-		if _, ok := m[top]; !ok {
-			m[top] = make(map[string]interface{})
-		}
-		nest, ok := m[top].(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("not a map: %q: %q already has a non-map value", p, top)
-		}
-		return explodeHelper(nest, key, v, k)
-	}
-
-	if k != "" {
-		m[k] = v
-	}
-
-	return nil
-}
-
-// explodeMap turns a single-level map into a deeply-nested hash.
-func explodeMap(mapIn map[string]interface{}) (map[string]interface{}, error) {
-	mapOut := make(map[string]interface{})
-
-	var keys []string
-	for k := range mapIn {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	for i := range keys {
-		if err := explodeHelper(mapOut, keys[i], mapIn[keys[i]], keys[i]); err != nil {
-			return nil, errors.Wrap(err, "explodeMap")
-		}
-	}
-	return mapOut, nil
-}
-
-// in searches for a given value in a given interface.
-func in(l, v interface{}) (bool, error) {
-	lv := reflect.ValueOf(l)
-	vv := reflect.ValueOf(v)
-
-	switch lv.Kind() {
-	case reflect.Array, reflect.Slice:
-		// if the slice contains 'interface' elements, then the element needs to be extracted directly to examine its type,
-		// otherwise it will just resolve to 'interface'.
-		var interfaceSlice []interface{}
-		if reflect.TypeOf(l).Elem().Kind() == reflect.Interface {
-			interfaceSlice = l.([]interface{})
-		}
-
-		for i := 0; i < lv.Len(); i++ {
-			var lvv reflect.Value
-			if interfaceSlice != nil {
-				lvv = reflect.ValueOf(interfaceSlice[i])
-			} else {
-				lvv = lv.Index(i)
-			}
-
-			switch lvv.Kind() {
-			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-				switch vv.Kind() {
-				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-					if vv.Int() == lvv.Int() {
-						return true, nil
-					}
-				}
-			case reflect.Float32, reflect.Float64:
-				switch vv.Kind() {
-				case reflect.Float32, reflect.Float64:
-					if vv.Float() == lvv.Float() {
-						return true, nil
-					}
-				}
-			case reflect.String:
-				if vv.Type() == lvv.Type() && vv.String() == lvv.String() {
-					return true, nil
-				}
-			}
-		}
-	case reflect.String:
-		if vv.Type() == lv.Type() && strings.Contains(lv.String(), vv.String()) {
-			return true, nil
-		}
-	}
-
-	return false, nil
-}
-
-// Indent prefixes each line of a string with the specified number of spaces
+// indent puts spaces before each line of a text that is not empty.
 func indent(spaces int, s string) (string, error) {
 	if spaces < 0 {
-		return "", fmt.Errorf("indent value must be a positive integer")
+		return "", errors.New("indent value must be a positive integer")
 	}
-	var output, prefix []byte
-	var sp bool
-	var size int
-	prefix = []byte(strings.Repeat(" ", spaces))
-	sp = true
-	for _, c := range []byte(s) {
-		if sp && c != '\n' {
-			output = append(output, prefix...)
-			size += spaces
+	prefix := strings.Repeat(" ", spaces)
+	var b strings.Builder
+	for line := range strings.Lines(s) {
+		if line != "\n" {
+			b.WriteString(prefix)
 		}
-		output = append(output, c)
-		sp = c == '\n'
-		size++
+		b.WriteString(line)
 	}
-	return string(output[:size]), nil
+	return b.String(), nil
 }
 
-// loop accepts varying parameters and differs its behavior. If given one
-// parameter, loop will return a goroutine that begins at 0 and loops until the
-// given int, increasing the index by 1 each iteration. If given two parameters,
-// loop will return a goroutine that begins at the first parameter and loops
-// up to but not including the second parameter.
-//
-//	   // Prints 0 1 2 3 4
-//			for _, i := range loop(5) {
-//				print(i)
-//			}
-//
-//	   // Prints 5 6 7
-//			for _, i := range loop(5, 8) {
-//				print(i)
-//			}
-func loop(ifaces ...interface{}) (<-chan int64, error) {
-	to64 := func(i interface{}) (int64, error) {
-		v := reflect.ValueOf(i)
-		switch v.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32,
-			reflect.Int64:
-			return v.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32,
-			reflect.Uint64:
-			return int64(v.Uint()), nil
-		case reflect.String:
-			return parseInt(v.String())
-		}
-		return 0, fmt.Errorf("loop: bad argument type: %T", i)
-	}
+// maxLoop is the maximum number of the results of loop.
+const maxLoop = 10_000_000
 
-	var i1, i2 interface{}
-	switch len(ifaces) {
-	case 1:
-		i1, i2 = 0, ifaces[0]
-	case 2:
-		i1, i2 = ifaces[0], ifaces[1]
-	default:
-		return nil, fmt.Errorf("loop: wrong number of arguments, expected "+
-			"1 or 2, but got %d", len(ifaces))
+// loop is the template function loop. With one argument, it gives the numbers
+// from 0 to the argument, without the argument. With two arguments, it starts at
+// the first one.
+func loop(limits ...any) ([]int64, error) {
+	if len(limits) == 0 || len(limits) > 2 {
+		return nil, fmt.Errorf("loop: wrong number of arguments, expected 1 or 2, but got %d", len(limits))
 	}
-
-	start, err := to64(i1)
+	stop, err := loopLimit(limits[len(limits)-1])
 	if err != nil {
 		return nil, err
 	}
-	stop, err := to64(i2)
-	if err != nil {
-		return nil, err
-	}
-
-	ch := make(chan int64)
-
-	go func() {
-		for i := start; i < stop; i++ {
-			ch <- i
+	var start int64
+	if len(limits) == 2 {
+		if start, err = loopLimit(limits[0]); err != nil {
+			return nil, err
 		}
-		close(ch)
-	}()
+	}
+	if start >= stop {
+		return []int64{}, nil
+	}
+	count := stop - start
+	if count <= 0 || count > maxLoop {
+		return nil, fmt.Errorf("loop: more than %d numbers", maxLoop)
+	}
+	numbers := make([]int64, count)
+	for i := range numbers {
+		numbers[i] = start + int64(i)
+	}
+	return numbers, nil
+}
 
-	return ch, nil
+// loopLimit reads one argument of loop. It can be a whole number or a text.
+func loopLimit(limit any) (int64, error) {
+	if v := reflect.ValueOf(limit); v.Kind() == reflect.String {
+		return parseInt(v.String())
+	}
+	number, err := readNumber(limit)
+	if err != nil {
+		return 0, fmt.Errorf("loop: bad argument type: %T", limit)
+	}
+	result, err := toInt(number)
+	if err != nil {
+		return 0, fmt.Errorf("loop: %w", err)
+	}
+	return result, nil
 }
 
 // join is a version of strings.Join that can be piped
@@ -1083,17 +185,17 @@ func join(sep string, a []string) (string, error) {
 }
 
 // trim is a version of strings.Trim that can be piped
-func trim(cutset string, s string) (string, error) {
+func trim(cutset, s string) (string, error) {
 	return strings.Trim(s, cutset), nil
 }
 
 // trimPrefix is a version of strings.TrimPrefix that can be piped
-func trimPrefix(prefix string, s string) (string, error) {
+func trimPrefix(prefix, s string) (string, error) {
 	return strings.TrimPrefix(s, prefix), nil
 }
 
 // trimSuffix is a version of strings.TrimSuffix that can be piped
-func trimSuffix(suffix string, s string) (string, error) {
+func trimSuffix(suffix, s string) (string, error) {
 	return strings.TrimSuffix(s, suffix), nil
 }
 
@@ -1110,7 +212,7 @@ func parseBool(s string) (bool, error) {
 
 	result, err := strconv.ParseBool(s)
 	if err != nil {
-		return false, errors.Wrap(err, "parseBool")
+		return false, fmt.Errorf("parseBool: %w", err)
 	}
 	return result, nil
 }
@@ -1123,7 +225,7 @@ func parseFloat(s string) (float64, error) {
 
 	result, err := strconv.ParseFloat(s, 64)
 	if err != nil {
-		return 0, errors.Wrap(err, "parseFloat")
+		return 0, fmt.Errorf("parseFloat: %w", err)
 	}
 	return result, nil
 }
@@ -1136,18 +238,18 @@ func parseInt(s string) (int64, error) {
 
 	result, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
-		return 0, errors.Wrap(err, "parseInt")
+		return 0, fmt.Errorf("parseInt: %w", err)
 	}
 	return result, nil
 }
 
 // parseJSON returns a structure for valid JSON
-func parseJSON(s string) (interface{}, error) {
+func parseJSON(s string) (any, error) {
 	if s == "" {
-		return map[string]interface{}{}, nil
+		return map[string]any{}, nil
 	}
 
-	var data interface{}
+	var data any
 	if err := json.Unmarshal([]byte(s), &data); err != nil {
 		return nil, err
 	}
@@ -1162,88 +264,22 @@ func parseUint(s string) (uint64, error) {
 
 	result, err := strconv.ParseUint(s, 10, 64)
 	if err != nil {
-		return 0, errors.Wrap(err, "parseUint")
+		return 0, fmt.Errorf("parseUint: %w", err)
 	}
 	return result, nil
 }
 
 // parseYAML returns a structure for valid YAML
-func parseYAML(s string) (interface{}, error) {
+func parseYAML(s string) (any, error) {
 	if s == "" {
-		return map[string]interface{}{}, nil
+		return map[string]any{}, nil
 	}
 
-	var data interface{}
+	var data any
 	if err := yaml.Unmarshal([]byte(s), &data); err != nil {
 		return nil, err
 	}
 	return data, nil
-}
-
-// plugin is the template function plugin. The plugin runs only when the queries
-// before it have data. Without the data, its arguments are not correct. Then the
-// function gives an empty text, and the program renders the template again later.
-// A plugin can read and write each file, so a template with a sandbox cannot
-// start one.
-func (i *funcMapInput) plugin(name string, args ...string) (string, error) {
-	if i.sandboxPath != "" {
-		return "", errors.New("plugin: a template with a sandbox_path cannot start a plugin")
-	}
-	if i.parseOnly || i.missing.Len() > 0 {
-		return "", nil
-	}
-	return plugin(name, args...)
-}
-
-// plugin executes a subprocess as the given command string. It is assumed the
-// resulting command returns JSON which is then parsed and returned as the
-// value for use in the template.
-func plugin(name string, args ...string) (string, error) {
-	if name == "" {
-		return "", nil
-	}
-
-	stdout, stderr := new(bytes.Buffer), new(bytes.Buffer)
-
-	// Strip and trim each arg or else some plugins get confused with the newline
-	// characters
-	jsons := make([]string, 0, len(args))
-	for _, arg := range args {
-		if v := strings.TrimSpace(arg); v != "" {
-			jsons = append(jsons, v)
-		}
-	}
-
-	cmd := exec.Command(name, jsons...)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("exec %q: %s\n\nstdout:\n\n%s\n\nstderr:\n\n%s",
-			name, err, stdout.Bytes(), stderr.Bytes())
-	}
-
-	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
-
-	select {
-	case <-time.After(30 * time.Second):
-		if cmd.Process != nil {
-			if err := cmd.Process.Kill(); err != nil {
-				return "", fmt.Errorf("exec %q: failed to kill", name)
-			}
-		}
-		<-done // Allow the goroutine to exit
-		return "", fmt.Errorf("exec %q: did not finish in 30s", name)
-	case err := <-done:
-		if err != nil {
-			return "", fmt.Errorf("exec %q: %s\n\nstdout:\n\n%s\n\nstderr:\n\n%s",
-				name, err, stdout.Bytes(), stderr.Bytes())
-		}
-	}
-
-	return strings.TrimSpace(stdout.String()), nil
 }
 
 // replaceAll replaces all occurrences of a value in a string with the given
@@ -1303,15 +339,15 @@ func splitToMap(sep1, sep2, s string) (map[string]string, error) {
 
 // timestamp returns the current UNIX timestamp in UTC. If an argument is
 // specified, it will be used to format the timestamp.
-func timestamp(s ...string) (string, error) {
+func (i *funcMapInput) timestamp(s ...string) (string, error) {
 	switch len(s) {
 	case 0:
-		return now().Format(time.RFC3339), nil
+		return i.now.Format(time.RFC3339), nil
 	case 1:
 		if s[0] == "unix" {
-			return strconv.FormatInt(now().Unix(), 10), nil
+			return strconv.FormatInt(i.now.Unix(), 10), nil
 		}
-		return now().Format(s[0]), nil
+		return i.now.Format(s[0]), nil
 	default:
 		return "", fmt.Errorf("timestamp: wrong number of arguments, expected 0 or 1"+
 			", but got %d", len(s))
@@ -1324,44 +360,44 @@ func toLower(s string) (string, error) {
 }
 
 // toJSON converts the given structure into a deeply nested JSON string.
-func toJSON(i interface{}) (string, error) {
+func toJSON(i any) (string, error) {
 	result, err := json.Marshal(i)
 	if err != nil {
-		return "", errors.Wrap(err, "toJSON")
+		return "", fmt.Errorf("toJSON: %w", err)
 	}
-	return string(bytes.TrimSpace(result)), err
+	return string(bytes.TrimSpace(result)), nil
 }
 
 // toJSONPretty converts the given structure into a deeply nested pretty JSON
 // string.
-func toJSONPretty(m interface{}) (string, error) {
+func toJSONPretty(m any) (string, error) {
 	result, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return "", errors.Wrap(err, "toJSONPretty")
+		return "", fmt.Errorf("toJSONPretty: %w", err)
 	}
-	return string(bytes.TrimSpace(result)), err
+	return string(bytes.TrimSpace(result)), nil
 }
 
 // toUnescapedJSON converts the given structure into a deeply nested JSON string without HTML escaping.
-func toUnescapedJSON(i interface{}) (string, error) {
+func toUnescapedJSON(i any) (string, error) {
 	buf := &bytes.Buffer{}
 	encoder := json.NewEncoder(buf)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(i); err != nil {
-		return "", errors.Wrap(err, "toUnescapedJSON")
+		return "", fmt.Errorf("toUnescapedJSON: %w", err)
 	}
 	return strings.TrimRight(buf.String(), "\r\n"), nil
 }
 
 // toUnescapedJSONPretty converts the given structure into a deeply nested pretty JSON
 // string without HTML escaping.
-func toUnescapedJSONPretty(m interface{}) (string, error) {
+func toUnescapedJSONPretty(m any) (string, error) {
 	buf := &bytes.Buffer{}
 	encoder := json.NewEncoder(buf)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(m); err != nil {
-		return "", errors.Wrap(err, "toUnescapedJSONPretty")
+		return "", fmt.Errorf("toUnescapedJSONPretty: %w", err)
 	}
 	return strings.TrimRight(buf.String(), "\r\n"), nil
 }
@@ -1377,373 +413,21 @@ func toUpper(s string) (string, error) {
 }
 
 // toYAML converts the given structure into a deeply nested YAML string.
-func toYAML(m interface{}) (string, error) {
+func toYAML(m any) (string, error) {
 	result, err := yaml.Marshal(m)
 	if err != nil {
-		return "", errors.Wrap(err, "toYAML")
+		return "", fmt.Errorf("toYAML: %w", err)
 	}
 	return string(bytes.TrimSpace(result)), nil
 }
 
 // toTOML converts the given structure into a deeply nested TOML string.
-func toTOML(m interface{}) (string, error) {
-	buf := bytes.NewBuffer([]byte{})
-	enc := toml.NewEncoder(buf)
-	if err := enc.Encode(m); err != nil {
-		return "", errors.Wrap(err, "toTOML")
+func toTOML(m any) (string, error) {
+	var b bytes.Buffer
+	if err := toml.NewEncoder(&b).Encode(m); err != nil {
+		return "", fmt.Errorf("toTOML: %w", err)
 	}
-	result, err := io.ReadAll(buf)
-	if err != nil {
-		return "", errors.Wrap(err, "toTOML")
-	}
-	return string(bytes.TrimSpace(result)), nil
-}
-
-// add returns the sum of a and b.
-func add(b, a interface{}) (interface{}, error) {
-	av := reflect.ValueOf(a)
-	bv := reflect.ValueOf(b)
-
-	switch av.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Int() + bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Int() + int64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Int()) + bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("add: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return int64(av.Uint()) + bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Uint() + bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Uint()) + bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("add: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Float32, reflect.Float64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Float() + float64(bv.Int()), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Float() + float64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return av.Float() + bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("add: unknown type for %q (%T)", bv, b)
-		}
-	default:
-		return nil, fmt.Errorf("add: unknown type for %q (%T)", av, a)
-	}
-}
-
-// subtract returns the difference of b from a.
-func subtract(b, a interface{}) (interface{}, error) {
-	av := reflect.ValueOf(a)
-	bv := reflect.ValueOf(b)
-
-	switch av.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Int() - bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Int() - int64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Int()) - bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("subtract: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return int64(av.Uint()) - bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Uint() - bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Uint()) - bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("subtract: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Float32, reflect.Float64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Float() - float64(bv.Int()), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Float() - float64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return av.Float() - bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("subtract: unknown type for %q (%T)", bv, b)
-		}
-	default:
-		return nil, fmt.Errorf("subtract: unknown type for %q (%T)", av, a)
-	}
-}
-
-// multiply returns the product of a and b.
-func multiply(b, a interface{}) (interface{}, error) {
-	av := reflect.ValueOf(a)
-	bv := reflect.ValueOf(b)
-
-	switch av.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Int() * bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Int() * int64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Int()) * bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("multiply: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return int64(av.Uint()) * bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Uint() * bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Uint()) * bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("multiply: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Float32, reflect.Float64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Float() * float64(bv.Int()), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Float() * float64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return av.Float() * bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("multiply: unknown type for %q (%T)", bv, b)
-		}
-	default:
-		return nil, fmt.Errorf("multiply: unknown type for %q (%T)", av, a)
-	}
-}
-
-// divide returns the division of b from a.
-func divide(b, a interface{}) (interface{}, error) {
-	av := reflect.ValueOf(a)
-	bv := reflect.ValueOf(b)
-
-	switch av.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Int() / bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Int() / int64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Int()) / bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("divide: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return int64(av.Uint()) / bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Uint() / bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			return float64(av.Uint()) / bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("divide: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Float32, reflect.Float64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Float() / float64(bv.Int()), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Float() / float64(bv.Uint()), nil
-		case reflect.Float32, reflect.Float64:
-			return av.Float() / bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("divide: unknown type for %q (%T)", bv, b)
-		}
-	default:
-		return nil, fmt.Errorf("divide: unknown type for %q (%T)", av, a)
-	}
-}
-
-// modulo returns the modulo of b from a.
-func modulo(b, a interface{}) (interface{}, error) {
-	av := reflect.ValueOf(a)
-	bv := reflect.ValueOf(b)
-
-	switch av.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return av.Int() % bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Int() % int64(bv.Uint()), nil
-		default:
-			return nil, fmt.Errorf("modulo: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return int64(av.Uint()) % bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return av.Uint() % bv.Uint(), nil
-		default:
-			return nil, fmt.Errorf("modulo: unknown type for %q (%T)", bv, b)
-		}
-	default:
-		return nil, fmt.Errorf("modulo: unknown type for %q (%T)", av, a)
-	}
-}
-
-// minimum returns the minimum between a and b.
-func minimum(b, a interface{}) (interface{}, error) {
-	av := reflect.ValueOf(a)
-	bv := reflect.ValueOf(b)
-
-	switch av.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			if av.Int() < bv.Int() {
-				return av.Int(), nil
-			}
-			return bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			if av.Int() < int64(bv.Uint()) {
-				return av.Int(), nil
-			}
-			return bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			if float64(av.Int()) < bv.Float() {
-				return av.Int(), nil
-			}
-			return bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("minimum: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			if int64(av.Uint()) < bv.Int() {
-				return av.Uint(), nil
-			}
-			return bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			if av.Uint() < bv.Uint() {
-				return av.Uint(), nil
-			}
-			return bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			if float64(av.Uint()) < bv.Float() {
-				return av.Uint(), nil
-			}
-			return bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("minimum: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Float32, reflect.Float64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			if av.Float() < float64(bv.Int()) {
-				return av.Float(), nil
-			}
-			return bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			if av.Float() < float64(bv.Uint()) {
-				return av.Float(), nil
-			}
-			return bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			if av.Float() < bv.Float() {
-				return av.Float(), nil
-			}
-			return bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("minimum: unknown type for %q (%T)", bv, b)
-		}
-	default:
-		return nil, fmt.Errorf("minimum: unknown type for %q (%T)", av, a)
-	}
-}
-
-// maximum returns the maximum between a and b.
-func maximum(b, a interface{}) (interface{}, error) {
-	av := reflect.ValueOf(a)
-	bv := reflect.ValueOf(b)
-
-	switch av.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			if av.Int() > bv.Int() {
-				return av.Int(), nil
-			}
-			return bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			if av.Int() > int64(bv.Uint()) {
-				return av.Int(), nil
-			}
-			return bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			if float64(av.Int()) > bv.Float() {
-				return av.Int(), nil
-			}
-			return bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("maximum: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			if int64(av.Uint()) > bv.Int() {
-				return av.Uint(), nil
-			}
-			return bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			if av.Uint() > bv.Uint() {
-				return av.Uint(), nil
-			}
-			return bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			if float64(av.Uint()) > bv.Float() {
-				return av.Uint(), nil
-			}
-			return bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("maximum: unknown type for %q (%T)", bv, b)
-		}
-	case reflect.Float32, reflect.Float64:
-		switch bv.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			if av.Float() > float64(bv.Int()) {
-				return av.Float(), nil
-			}
-			return bv.Int(), nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			if av.Float() > float64(bv.Uint()) {
-				return av.Float(), nil
-			}
-			return bv.Uint(), nil
-		case reflect.Float32, reflect.Float64:
-			if av.Float() > bv.Float() {
-				return av.Float(), nil
-			}
-			return bv.Float(), nil
-		default:
-			return nil, fmt.Errorf("maximum: unknown type for %q (%T)", bv, b)
-		}
-	default:
-		return nil, fmt.Errorf("maximum: unknown type for %q (%T)", av, a)
-	}
+	return strings.TrimSpace(b.String()), nil
 }
 
 // denied always returns an error, to be used in place of denied template functions
@@ -1763,15 +447,14 @@ func sockaddr(args ...string) (string, error) {
 
 // sha256Hex return the sha256 hex of a string
 func sha256Hex(item string) (string, error) {
-	h := sha256.New()
-	h.Write([]byte(item))
-	output := hex.EncodeToString(h.Sum(nil))
-	return output, nil
+	sum := sha256.Sum256([]byte(item))
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // md5sum returns the md5 hash of a string
 func md5sum(item string) (string, error) {
-	return fmt.Sprintf("%x", md5.Sum([]byte(item))), nil
+	sum := md5.Sum([]byte(item)) //nolint:gosec // G401: the function md5sum is for checksums, not for security.
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // hmacSHA256Hex returns the HMAC-SHA256 hash in hexadecimal format of the
@@ -1782,20 +465,20 @@ func hmacSHA256Hex(message, key string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func spewSdump(args ...interface{}) (string, error) {
+func spewSdump(args ...any) (string, error) {
 	return spewLib.Sdump(args...), nil
 }
 
-func spewSprintf(format string, args ...interface{}) (string, error) {
+func spewSprintf(format string, args ...any) (string, error) {
 	return spewLib.Sprintf(format, args...), nil
 }
 
-func spewDump(args ...interface{}) (string, error) {
+func spewDump(args ...any) (string, error) {
 	spewLib.Dump(args...)
 	return "", nil
 }
 
-func spewPrintf(format string, args ...interface{}) (string, error) {
-	spewLib.Printf(format, args...)
-	return "", nil
+func spewPrintf(format string, args ...any) (string, error) {
+	_, err := spewLib.Printf(format, args...)
+	return "", err
 }

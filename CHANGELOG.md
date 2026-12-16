@@ -130,11 +130,25 @@ CalVer number.
 - The option `-template` keeps adjacent colons in the command, for example
   `curl http://[::1]/`. The form `in.tpl::command` has no destination. A text
   that starts with a colon is an error.
+- `mergeMap`, `mergeMapWithOverride`, `explodeMap` and `scratch.MapSet` do not
+  change the data of a secret for the other templates.
+- `loop` uses no goroutine. So `break` in a loop does not leak memory. `loop`
+  also accepts two variables in `range`, and its maximum is 10,000,000 numbers.
+- The program waits a maximum of 5 seconds for a child of a plugin that keeps the
+  output open.
+- The functions for calculations give an error if a template divides by zero or
+  if a number is too large. `minimum` and `maximum` accept large unsigned
+  numbers.
+- `in` gives `false` for a value that does not exist.
 
 ### Security
 
 - The debug log does not contain the OpenMiso token or the Kubernetes service
   account token.
+- An error of a template does not contain a part of a secret, or a secret with a
+  line end or a quote character. In consul-template, both can be in the log.
+- The error for an incorrect argument of `secret` and `pkiCert` does not contain
+  the argument.
 - `golang.org/x/net` v0.65.0 corrects GO-2026-7051.
 
 ### Removed

@@ -44,8 +44,8 @@ func TestRecall(t *testing.T) {
 		t.Fatal("expected data from brain")
 	}
 
-	result := data.([]*dep.Node)
-	if !reflect.DeepEqual(result, nodes) {
+	result, ok := data.([]*dep.Node)
+	if !ok || !reflect.DeepEqual(result, nodes) {
 		t.Errorf("expected %#v to be %#v", result, nodes)
 	}
 }
@@ -72,8 +72,8 @@ func TestForceSet(t *testing.T) {
 		t.Fatal("expected data from brain")
 	}
 
-	result := data.([]*dep.Node)
-	if !reflect.DeepEqual(result, nodes) {
+	result, ok := data.([]*dep.Node)
+	if !ok || !reflect.DeepEqual(result, nodes) {
 		t.Errorf("expected %#v to be %#v", result, nodes)
 	}
 }

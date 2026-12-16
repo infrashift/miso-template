@@ -566,7 +566,8 @@ server {{ .Address }}:{{ .Port }}{{ end }}{{ end }}
 ### `loop`
 
 `loop N` gives the numbers from 0 to `N`, without `N`. `loop M N` starts at `M`.
-You cannot use it with two variables in `range`.
+With two variables in `range`, the first one is the index. The maximum is
+10,000,000 numbers.
 
 ```golang
 {{ range loop 3 }}{{ . }} {{ end }} {{/* 0 1 2 */}}

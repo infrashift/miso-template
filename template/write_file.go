@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // maxWriteArgs is the maximum number of the optional arguments of writeToFile:
@@ -185,7 +186,7 @@ func (w *FileWrite) open(files fileSystem) (f *os.File, keep bool, err error) {
 		info, statErr := files.Lstat(w.name)
 		keep = statErr == nil && info.Size() > 0
 	}
-	flags := os.O_RDWR | os.O_CREATE | openNoFollow
+	flags := os.O_RDWR | os.O_CREATE | syscall.O_NOFOLLOW
 	switch {
 	case w.appendText:
 		flags |= os.O_APPEND

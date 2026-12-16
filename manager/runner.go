@@ -135,11 +135,6 @@ type Runner struct {
 	// writeFiles.
 	fileWrites map[string]string
 
-	// finalConfigCopy provides access to a static copy of the finalized
-	// Runner config. This prevents risk of data races when reading config for
-	// other elements started by the Runner, like template functions.
-	finalConfigCopy config.Config
-
 	// readyCh is a channel used to signal readiness to the systemd init system.
 	// When a struct{} is sent on this channel, it triggers a notification to systemd
 	// that the application is ready. This helps in managing application state and
@@ -254,7 +249,6 @@ func NewRunner(config *config.Config, dry bool) (*Runner, error) {
 		runner.openbaoTokenWatcher.Stop()
 		return nil, err
 	}
-	runner.finalConfigCopy = *runner.config.Copy()
 	return runner, nil
 }
 
@@ -831,7 +825,6 @@ func (r *Runner) runTemplate(tmpl *template.Template, runCtx *templateRunCtx) (*
 	result, err := tmpl.Execute(&template.ExecuteInput{
 		Brain:     r.brain,
 		Env:       r.templateEnv(),
-		Config:    &r.finalConfigCopy,
 		ParseOnly: r.config.ParseOnly,
 	})
 	if err != nil {

@@ -46,45 +46,45 @@ func TestFileSandbox(t *testing.T) {
 		{
 			"absolute_path_with_sandbox",
 			sandboxDir,
-			filepath.Join(sandboxDir, "path/to/file"),
+			sandboxDir + "/path/to/file",
 			nil,
 		},
 		{
 			"relative_path_in_sandbox",
 			sandboxDir,
-			filepath.Join(sandboxDir, "path/to/../to/file"),
+			sandboxDir + "/path/to/../to/file",
 			nil,
 		},
 		{
 			"symlink_path_in_sandbox",
 			sandboxDir,
-			filepath.Join(sandboxDir, "path/to/ok-symlink"),
+			sandboxDir + "/path/to/ok-symlink",
 			nil,
 		},
 		{
 			"relative_path_escaping_sandbox",
 			sandboxDir,
-			filepath.Join(sandboxDir, "path/../../../funcs_test.go"),
+			sandboxDir + "/path/../../../funcs_test.go",
 			fmt.Errorf("'%s' is outside of sandbox",
-				filepath.Join(sandboxDir, "path/../../../funcs_test.go")),
+				sandboxDir+"/path/../../../funcs_test.go"),
 		},
 		{
 			"symlink_escaping_sandbox",
 			sandboxDir,
-			filepath.Join(sandboxDir, "path/to/bad-symlink"),
+			sandboxDir + "/path/to/bad-symlink",
 			fmt.Errorf("'%s' is outside of sandbox",
-				filepath.Join(sandboxDir, "path/to/bad-symlink")),
+				sandboxDir+"/path/to/bad-symlink"),
 		},
 		{
 			"trailing_space_in_sandbox",
 			sandboxDir,
-			filepath.Join(sandboxDir, "path/to/file "),
+			sandboxDir + "/path/to/file ",
 			nil,
 		},
 		{
 			"leading_space_in_sandbox",
 			sandboxDir,
-			filepath.Join(sandboxDir, " path/to/file"),
+			sandboxDir + "/ path/to/file",
 			nil,
 		},
 	}
@@ -97,12 +97,10 @@ func TestFileSandbox(t *testing.T) {
 				t.Skipf("skipping %s: %v", tc.name, err)
 			}
 			_, _, err := resolveInSandbox(tc.sandbox, tc.path)
-			if err != nil && tc.expected != nil {
-				if err.Error() != tc.expected.Error() {
-					t.Fatalf("expected %v got %v", tc.expected, err)
-				}
-			} else if err != tc.expected {
-				t.Fatalf("expected %v got %v", tc.expected, err)
+			if tc.expected == nil {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tc.expected.Error())
 			}
 		})
 	}
@@ -406,11 +404,11 @@ func TestFileFunc_SandboxSymlinkRestoreShouldNotReuseCachedDependencyOutsideCont
 	outsideDir := t.TempDir()
 
 	safePath := filepath.Join(sandboxDir, "safe.txt")
-	require.NoError(t, os.WriteFile(safePath, []byte("safe"), 0o644))
+	require.NoError(t, os.WriteFile(safePath, []byte("safe"), 0o600))
 
 	secretPath := filepath.Join(outsideDir, "secret.txt")
 	secret := "outside-sandbox-secret"
-	require.NoError(t, os.WriteFile(secretPath, []byte(secret), 0o644))
+	require.NoError(t, os.WriteFile(secretPath, []byte(secret), 0o600))
 
 	linkPath := filepath.Join(sandboxDir, "watched.txt")
 	if err := os.Symlink(safePath, linkPath); err != nil {
@@ -420,9 +418,9 @@ func TestFileFunc_SandboxSymlinkRestoreShouldNotReuseCachedDependencyOutsideCont
 	brain := NewBrain()
 	used := &dep.Set{}
 	missing := &dep.Set{}
-	file := fileFunc(brain, used, missing, sandboxDir)
+	input := &funcMapInput{brain: brain, used: used, missing: missing, sandboxPath: sandboxDir}
 
-	_, err := file(linkPath)
+	_, err := input.file(linkPath)
 	require.NoError(t, err)
 
 	d := used.List()[0]
@@ -439,7 +437,7 @@ func TestFileFunc_SandboxSymlinkRestoreShouldNotReuseCachedDependencyOutsideCont
 	_, _, err = resolveInSandbox(sandboxDir, linkPath)
 	require.NoError(t, err)
 
-	value, err := file(linkPath)
+	value, err := input.file(linkPath)
 	require.NoError(t, err)
 	require.NotEqual(t, secret, value)
 }

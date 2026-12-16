@@ -5,9 +5,17 @@ package template
 
 import (
 	"fmt"
+	"log"
 	"reflect"
 	"testing"
 )
+
+// mustMap stops the test if MapSet or MapSetX gives an error.
+func mustMap(_ string, err error) {
+	if err != nil {
+		log.Panic(err)
+	}
+}
 
 func TestScratch_Key(t *testing.T) {
 	cases := []struct {
@@ -174,8 +182,8 @@ func TestScratch_MapSet(t *testing.T) {
 		{
 			"no_exist",
 			func(s *Scratch) {
-				s.MapSet("a", "foo", "bar")
-				s.MapSet("b", "foo", "bar")
+				mustMap(s.MapSet("a", "foo", "bar"))
+				mustMap(s.MapSet("b", "foo", "bar"))
 			},
 			&Scratch{
 				values: map[string]interface{}{
@@ -191,8 +199,8 @@ func TestScratch_MapSet(t *testing.T) {
 		{
 			"overwrites",
 			func(s *Scratch) {
-				s.MapSet("a", "foo", "bar")
-				s.MapSet("a", "foo", "zip")
+				mustMap(s.MapSet("a", "foo", "bar"))
+				mustMap(s.MapSet("a", "foo", "zip"))
 			},
 			&Scratch{
 				values: map[string]interface{}{
@@ -225,8 +233,8 @@ func TestScratch_MapSetX(t *testing.T) {
 		{
 			"no_exist",
 			func(s *Scratch) {
-				s.MapSetX("a", "foo", "bar")
-				s.MapSetX("b", "foo", "bar")
+				mustMap(s.MapSetX("a", "foo", "bar"))
+				mustMap(s.MapSetX("b", "foo", "bar"))
 			},
 			&Scratch{
 				values: map[string]interface{}{
@@ -242,8 +250,8 @@ func TestScratch_MapSetX(t *testing.T) {
 		{
 			"overwrites",
 			func(s *Scratch) {
-				s.MapSetX("a", "foo", "bar")
-				s.MapSetX("a", "foo", "zip")
+				mustMap(s.MapSetX("a", "foo", "bar"))
+				mustMap(s.MapSetX("a", "foo", "zip"))
 			},
 			&Scratch{
 				values: map[string]interface{}{
