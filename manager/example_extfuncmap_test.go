@@ -8,7 +8,7 @@ import (
 	"io"
 	"log"
 	"os"
-	"path"
+	"path/filepath"
 	"text/template"
 
 	"github.com/infrashift/miso-template/config"
@@ -33,8 +33,17 @@ func Example_customFuncMap() {
 	tmpl := `{{greet "World"}}`
 
 	// Make a destination path to write the rendered template to
-	outPath := path.Join(os.TempDir(), "tmpl.out") // Use the temp dir
-	defer os.RemoveAll(outPath)                    // Defer the file cleanup
+	dir, err := os.MkdirTemp("", "example")
+	if err != nil {
+		fmt.Printf("[ERROR] %s\n", err)
+		return
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			fmt.Printf("[ERROR] %s\n", removeErr)
+		}
+	}()
+	outPath := filepath.Join(dir, "tmpl.out")
 
 	// Create a TemplateConfig
 	tc1 := config.DefaultTemplateConfig() // Start with the default configuration
@@ -67,18 +76,18 @@ func Example_customFuncMap() {
 
 	// When the runner encounters an error, it will emit an error on ErrCh and
 	// then return.
-	case err := <-runner.ErrCh:
+	case err = <-runner.ErrCh:
 		fmt.Printf("[ERROR] %s\n", err.Error())
 		return
 	}
 
 	// Read the rendered template from disk
-	if b, e := os.ReadFile(outPath); e == nil {
-		fmt.Println(string(b))
-	} else {
-		fmt.Printf("[ERROR] %s\n", err.Error())
+	text, err := os.ReadFile(outPath) //nolint:gosec // G304: the example made the file.
+	if err != nil {
+		fmt.Printf("[ERROR] %s\n", err)
 		return
 	}
+	fmt.Println(string(text))
 
 	// Output:
 	// Hello, World!

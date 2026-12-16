@@ -1,36 +1,33 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package manager renders the templates, watches their data and runs the commands.
 package manager
 
 import "fmt"
 
-// ErrExitable is an interface that defines an integer ExitStatus() function.
+// ErrExitable is an error that gives the exit code of the program.
 type ErrExitable interface {
 	ExitStatus() int
 }
 
-var (
-	_ error       = new(ErrChildDied)
-	_ ErrExitable = new(ErrChildDied)
-)
-
-// ErrChildDied is the error returned when the child process prematurely dies.
-type ErrChildDied struct {
+// ChildDiedError is the error for the end of the child process. The exit code can
+// be 0.
+type ChildDiedError struct {
 	code int
 }
 
-// NewErrChildDied creates a new error with the given exit code.
-func NewErrChildDied(c int) *ErrChildDied {
-	return &ErrChildDied{code: c}
+// NewChildDiedError makes an error with the exit code of the child process.
+func NewChildDiedError(code int) *ChildDiedError {
+	return &ChildDiedError{code: code}
 }
 
-// Error implements the error interface.
-func (e *ErrChildDied) Error() string {
+// Error implements the interface error.
+func (e *ChildDiedError) Error() string {
 	return fmt.Sprintf("child process exited with code %d", e.code)
 }
 
-// ExitStatus implements the ErrExitable interface.
-func (e *ErrChildDied) ExitStatus() int {
+// ExitStatus implements the interface ErrExitable.
+func (e *ChildDiedError) ExitStatus() int {
 	return e.code
 }

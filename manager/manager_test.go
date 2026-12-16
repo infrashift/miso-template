@@ -4,11 +4,13 @@
 package manager
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/infrashift/miso-template/config"
 	dep "github.com/infrashift/miso-template/dependency"
@@ -22,64 +24,63 @@ var (
 	testClients *dep.ClientSet
 )
 
+// TestMain runs the tests with an OpenMiso server.
 func TestMain(m *testing.M) {
-	log.SetOutput(io.Discard)
-	tb := &test.TestingTB{}
-	miso, err := testutil.NewTestServerConfigT(tb,
-		func(c *testutil.TestServerConfig) {
-			c.LogLevel = "warn"
-			c.Stdout = io.Discard
-			c.Stderr = io.Discard
-		})
+	code, err := runTests(m)
 	if err != nil {
-		log.Fatal(fmt.Errorf("failed to start miso server: %w", err))
-	}
-	testMiso = miso
-	if err = test.WaitForMisoLeader(testMiso.HTTPAddr); err != nil {
-		test.StopMiso(testMiso)
 		log.Fatal(err)
 	}
+	os.Exit(code)
+}
+
+// runTests starts the server, runs the tests and stops the server.
+func runTests(m *testing.M) (code int, err error) {
+	// The programs under test must not read the token file of the user.
+	home, err := os.MkdirTemp("", "")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(home)) }()
+	err = os.Setenv("HOME", home)
+	if err != nil {
+		return 0, err
+	}
+
+	tb := &test.TestingTB{}
+	defer tb.DoCleanup()
+	testMiso, err = testutil.NewTestServerConfigT(tb, func(c *testutil.TestServerConfig) {
+		c.LogLevel = "warn"
+		c.Stdout = io.Discard
+		c.Stderr = io.Discard
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to start miso server: %w", err)
+	}
+	defer test.StopMiso(testMiso)
+	err = test.WaitForMisoLeader(testMiso.HTTPAddr)
+	if err != nil {
+		return 0, err
+	}
+	log.SetOutput(io.Discard)
 
 	misoConfig := config.DefaultMisoConfig()
 	misoConfig.Address = &testMiso.HTTPAddr
-	clients, err := NewClientSet(&config.Config{
+	testClients, err = NewClientSet(&config.Config{
 		Miso:    misoConfig,
 		OpenBao: config.DefaultOpenBaoConfig(),
 	})
 	if err != nil {
-		test.StopMiso(testMiso)
-		log.Fatal(fmt.Errorf("failed to start clients: %v", err))
+		return 0, fmt.Errorf("failed to start clients: %w", err)
 	}
-	testClients = clients
-
-	exitCh := make(chan int, 1)
-	func() {
-		defer func() {
-			// Attempt to recover from a panic and stop the server. If we don't stop
-			// it, the panic will cause the server to remain running in the
-			// background. Here we catch the panic and the re-raise it.
-			if r := recover(); r != nil {
-				test.StopMiso(testMiso)
-				panic(r)
-			}
-		}()
-
-		exitCh <- m.Run()
-	}()
-
-	exit := <-exitCh
-
-	tb.DoCleanup()
-	test.StopMiso(testMiso)
-	os.Exit(exit)
+	return m.Run(), nil
 }
 
 func testDedupManager(t *testing.T, tmpls []*template.Template) *DedupManager {
+	t.Helper()
 	brain := template.NewBrain()
 	dedupConfig := config.TestConfig(nil).Dedup
-	dedup, err := NewDedupManager(dedupConfig, testClients, brain, tmpls)
-	if err != nil {
-		t.Fatal(err)
-	}
+	dedup := NewDedupManager(dedupConfig, testClients, brain, tmpls)
+	dedup.sessionRetry = 100 * time.Millisecond
+	dedup.lockWait = 100 * time.Millisecond
 	return dedup
 }

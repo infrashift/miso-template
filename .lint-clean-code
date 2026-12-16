@@ -12,3 +12,8 @@ test
 dependency
 config
 template
+manager
+cli.go
+cli_test.go
+main.go
+main_test.go

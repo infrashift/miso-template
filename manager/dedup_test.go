@@ -15,17 +15,14 @@ func TestDedup_StartStop(t *testing.T) {
 	dedup := testDedupManager(t, nil)
 
 	// Start and stop
-	if err := dedup.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := dedup.Stop(); err != nil {
-		t.Fatal(err)
-	}
+	dedup.Start()
+	dedup.Stop()
+
+	// A second call has no effect.
+	dedup.Stop()
 }
 
 func TestDedup_IsLeader(t *testing.T) {
-	sessionCreateRetry = 100 * time.Millisecond
-
 	// Create a template
 	tmpl, err := template.NewTemplate(&template.NewTemplateInput{
 		Contents: `template-1 {{ range service "miso" }}{{ .Node }}{{ end }}`,
@@ -35,9 +32,7 @@ func TestDedup_IsLeader(t *testing.T) {
 	}
 
 	dedup := testDedupManager(t, []*template.Template{tmpl})
-	if err := dedup.Start(); err != nil {
-		t.Fatal(err)
-	}
+	dedup.Start()
 	defer dedup.Stop()
 
 	// Wait until we are leader
@@ -63,9 +58,7 @@ func TestDedup_UpdateDeps(t *testing.T) {
 	}
 
 	dedup := testDedupManager(t, []*template.Template{tmpl})
-	if err := dedup.Start(); err != nil {
-		t.Fatal(err)
-	}
+	dedup.Start()
 	defer dedup.Stop()
 
 	// Wait until we are leader
@@ -92,9 +85,6 @@ func TestDedup_UpdateDeps(t *testing.T) {
 }
 
 func TestDedup_FollowerUpdate(t *testing.T) {
-	// hangs on this sometimes, so make as short as possible
-	lockWaitTime = 100 * time.Millisecond
-
 	// Create a template
 	tmpl, err := template.NewTemplate(&template.NewTemplateInput{
 		Contents: `template-3 {{ range service "miso" }}{{ .Node }}{{ end }}`,
@@ -104,15 +94,11 @@ func TestDedup_FollowerUpdate(t *testing.T) {
 	}
 
 	dedup1 := testDedupManager(t, []*template.Template{tmpl})
-	if err := dedup1.Start(); err != nil {
-		t.Fatal(err)
-	}
+	dedup1.Start()
 	defer dedup1.Stop()
 
 	dedup2 := testDedupManager(t, []*template.Template{tmpl})
-	if err := dedup2.Start(); err != nil {
-		t.Fatal(err)
-	}
+	dedup2.Start()
 	defer dedup2.Stop()
 
 	// Wait until we have a leader

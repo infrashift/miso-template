@@ -1,10 +1,11 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Command miso-template renders templates with data from OpenMiso and OpenBao.
 package main
 
 import (
-	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,7 +14,6 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/coreos/go-systemd/v22/daemon"
 	"github.com/infrashift/miso-template/config"
@@ -38,23 +38,20 @@ const (
 	ExitCodeConfigError
 )
 
-// CLI is the main entry point.
+// CLI is the program.
 type CLI struct {
-	sync.Mutex
-
-	// outSteam and errStream are the standard out and standard error streams to
-	// write messages from the CLI.
+	// outStream and errStream are the standard output and the standard error.
 	outStream, errStream io.Writer
 
-	// signalCh is the channel where the cli receives signals.
+	// signalCh gives the signals for the program.
 	signalCh chan os.Signal
 
-	// stopCh is an internal channel used to trigger a shutdown of the CLI.
-	stopCh  chan struct{}
-	stopped bool
+	// stopCh closes when a test stops the program.
+	stopCh   chan struct{}
+	stopOnce sync.Once
 }
 
-// NewCLI creates a new CLI object with the given stdout and stderr streams.
+// NewCLI makes the program with its output streams.
 func NewCLI(out, err io.Writer) *CLI {
 	return &CLI{
 		outStream: out,
@@ -64,159 +61,172 @@ func NewCLI(out, err io.Writer) *CLI {
 	}
 }
 
-// Run accepts a slice of arguments and returns an int representing the exit
-// status from the command.
+// Run runs the program and gives its exit code. The first argument is the name of
+// the program.
 func (cli *CLI) Run(args []string) int {
-	// Parse the flags
-	config, paths, dry, isVersion, err := cli.ParseFlags(args[1:])
-	if err != nil {
-		if err == flag.ErrHelp {
-			fmt.Fprintf(cli.outStream, usage, version.Name)
-			return 0
-		}
-		fmt.Fprintln(cli.errStream, err.Error())
+	o, err := parseOptions(args[1:])
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return cli.print(fmt.Sprintf(usage, version.Name))
+	case err != nil:
+		cli.report(err.Error())
 		return ExitCodeParseFlagsError
 	}
 
-	// Save original config (defaults + parsed flags) for handling reloads
-	cliConfig := config.Copy()
-
-	// Load configuration paths, with CLI taking precedence
-	config, err = loadConfigs(paths, cliConfig)
+	conf, err := cli.loadConfig(o)
 	if err != nil {
 		return logError(err, ExitCodeConfigError)
 	}
-
-	config.Finalize()
-
-	// Setup the config and logging
-	config, err = cli.setup(config)
-	if err != nil {
-		return logError(err, ExitCodeConfigError)
-	}
-
-	// Print version information for debugging
 	log.Printf("[INFO] %s", version.Human())
-
-	// If the version was requested, return an "error" containing the version
-	// information. This might sound weird, but most *nix applications actually
-	// print their version on stderr anyway.
-	if isVersion {
+	if o.showVersion {
 		log.Printf("[DEBUG] (cli) version flag was given, exiting now")
-		if _, err = fmt.Fprintln(cli.outStream, version.Human()); err != nil {
-			return ExitCodeError
-		}
-		return ExitCodeOK
+		return cli.print(version.Human() + "\n")
 	}
+	return cli.supervise(o, conf)
+}
 
-	// Create a context with cancellation
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+// print writes the answer of the program. It gives the exit code.
+func (cli *CLI) print(text string) int {
+	if _, err := io.WriteString(cli.outStream, text); err != nil {
+		return ExitCodeError
+	}
+	return ExitCodeOK
+}
 
-	// Create a channel for signaling readiness to the systemd init system.
-	readyCh := make(chan struct{})
+// report writes one line to the standard error. The log can have a different
+// destination.
+func (cli *CLI) report(text string) {
+	if _, err := fmt.Fprintln(cli.errStream, text); err != nil {
+		log.Printf("[WARN] (cli) failed to write to the standard error: %s", err)
+	}
+}
 
-	// Start a goroutine that listens for signals on the readyCh channel.
-	// When a signal (an empty struct) is received, it notifies systemd that
-	// the application is ready by calling daemon.SdNotify with SdNotifyReady.
-	// If an error occurs during the notification, it logs a warning message.
-	go func() {
-		for {
-			select {
-			case <-readyCh:
-				_, err := daemon.SdNotify(false, daemon.SdNotifyReady)
-				if err != nil {
-					log.Printf("[WARN] failed to signal readiness to systemd: %v", err)
-				}
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+// supervise starts the runner. Then it waits for the end of the runner and for
+// signals. It stops the runner in all cases. So no child process stays after the
+// end of the program.
+func (cli *CLI) supervise(o *options, conf *config.Config) int {
+	// Do not close readyCh, because a runner can send to it during its stop.
+	readyCh, done := make(chan struct{}), make(chan struct{})
+	defer close(done)
+	go notifyReady(readyCh, done)
 
-	// Initial runner
-	runner, err := manager.NewRunner(config, dry)
+	current, err := startInstance(o, conf, readyCh)
 	if err != nil {
 		return logError(err, ExitCodeRunnerError)
 	}
-
-	runner.SetReadyChannel(readyCh)
-	go runner.Start()
-
-	// Listen for monitored signals
+	defer func() { current.StopImmediately() }()
 	signal.Notify(cli.signalCh, signals.Monitored()...)
+	defer signal.Stop(cli.signalCh)
 
-	for !cli.isStopped() {
+	for !isClosed(cli.stopCh) {
 		select {
-		case err := <-runner.ErrCh:
-			// Check if the runner's error returned a specific exit status, and
-			// return that value.
-			// If no value was given, return a generic exit status.
-			code := ExitCodeRunnerError
-			if typed, ok := err.(manager.ErrExitable); ok {
-				code = typed.ExitStatus()
-			}
-			switch code {
-			case 0:
-				log.Printf("[INFO] (cli) %s", err)
-				return ExitCodeOK
-			default:
-				return logError(err, code)
-			}
-		case <-runner.DoneCh:
+		case err := <-current.ErrCh:
+			return exitCode(err)
+		case <-current.DoneCh:
+			return ExitCodeOK
+		case <-cli.stopCh:
 			return ExitCodeOK
 		case s := <-cli.signalCh:
 			log.Printf("[DEBUG] (cli) receiving signal %q", s)
-
-			switch s {
-			case *config.ReloadSignal:
-				fmt.Fprintf(cli.errStream, "Reloading configuration...\n")
-				runner.Stop()
-
-				// Re-parse any configuration files or paths
-				config, err = loadConfigs(paths, cliConfig)
-				if err != nil {
-					return logError(err, ExitCodeConfigError)
+			if s != *current.config.ReloadSignal {
+				if stop, code := cli.handleSignal(current, s); stop {
+					return code
 				}
-				config.Finalize()
-
-				// Load the new configuration from disk
-				config, err = cli.setup(config)
-				if err != nil {
-					return logError(err, ExitCodeConfigError)
-				}
-
-				runner, err = manager.NewRunner(config, dry)
-				if err != nil {
-					return logError(err, ExitCodeRunnerError)
-				}
-				runner.SetReadyChannel(readyCh)
-				go runner.Start()
-			default:
-				stop, code := stopSignal(s, *config.KillSignal)
-				if !stop {
-					// The child process gets each other signal.
-					if err := runner.Signal(s); err != nil {
-						log.Printf("[WARN] (cli) failed to send signal %q to the child process: %v", s, err)
-					}
-					continue
-				}
-				fmt.Fprintf(cli.errStream, "Cleaning up...\n")
-				runner.StopImmediately()
+				continue
+			}
+			cli.report("Reloading configuration...")
+			current.Stop()
+			next, code := cli.restart(o, readyCh)
+			if next == nil {
 				return code
 			}
-		case <-cli.stopCh:
-			return ExitCodeOK
+			current = next
 		}
 	}
 	return ExitCodeOK
 }
 
-// isStopped reports that a test stopped the program with stop.
-func (cli *CLI) isStopped() bool {
-	cli.Lock()
-	defer cli.Unlock()
-	return cli.stopped
+// instance is a runner with its configuration.
+type instance struct {
+	*manager.Runner
+	config *config.Config
+}
+
+// startInstance makes a runner and starts it.
+func startInstance(o *options, conf *config.Config, readyCh chan struct{}) (*instance, error) {
+	runner, err := manager.NewRunner(conf, o.dry)
+	if err != nil {
+		return nil, err
+	}
+	runner.SetReadyChannel(readyCh)
+	go runner.Start()
+	return &instance{runner, conf}, nil
+}
+
+// restart reads the configuration again and starts a new runner. After an error,
+// the result is nil, and the program stops with the exit code.
+func (cli *CLI) restart(o *options, readyCh chan struct{}) (next *instance, code int) {
+	conf, err := cli.loadConfig(o)
+	if err != nil {
+		return nil, logError(err, ExitCodeConfigError)
+	}
+	next, err = startInstance(o, conf, readyCh)
+	if err != nil {
+		return nil, logError(err, ExitCodeRunnerError)
+	}
+	return next, ExitCodeOK
+}
+
+// notifyReady tells systemd that the program is ready, for each message in
+// readyCh. It returns when done closes.
+func notifyReady(readyCh, done <-chan struct{}) {
+	for !isClosed(done) {
+		select {
+		case <-readyCh:
+			if _, err := daemon.SdNotify(false, daemon.SdNotifyReady); err != nil {
+				log.Printf("[WARN] failed to signal readiness to systemd: %v", err)
+			}
+		case <-done:
+		}
+	}
+}
+
+// isClosed reports the end of the channel. The channel must have no data.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// exitCode writes the error of the runner to the log and gives the exit code. The
+// error can contain the exit code of the child process.
+func exitCode(err error) int {
+	var exitable manager.ErrExitable
+	if !errors.As(err, &exitable) {
+		return logError(err, ExitCodeRunnerError)
+	}
+	if exitable.ExitStatus() == 0 {
+		log.Printf("[INFO] (cli) %s", err)
+		return ExitCodeOK
+	}
+	return logError(err, exitable.ExitStatus())
+}
+
+// handleSignal tells if the signal stops the program, and gives the exit code. The
+// child process gets each other signal.
+func (cli *CLI) handleSignal(current *instance, s os.Signal) (stop bool, code int) {
+	stop, code = stopSignal(s, *current.config.KillSignal)
+	if stop {
+		cli.report("Cleaning up...")
+		return true, code
+	}
+	if err := current.Signal(s); err != nil {
+		log.Printf("[WARN] (cli) failed to send signal %q to the child process: %v", s, err)
+	}
+	return false, 0
 }
 
 // stopSignal reports that the signal stops the program, and gives the exit code.
@@ -234,467 +244,32 @@ func stopSignal(s, kill os.Signal) (stop bool, code int) {
 	}
 }
 
-// stop is used internally to shutdown a running CLI
+// stop stops the program. Only the tests use it.
 func (cli *CLI) stop() {
-	cli.Lock()
-	defer cli.Unlock()
-
-	if cli.stopped {
-		return
-	}
-
-	close(cli.stopCh)
-	cli.stopped = true
+	cli.stopOnce.Do(func() { close(cli.stopCh) })
 }
 
-// ParseFlags is a helper function for parsing command line flags using Go's
-// Flag library. This is extracted into a helper to keep the main function
-// small, but it also makes writing tests for parsing command line arguments
-// much easier and cleaner.
-func (cli *CLI) ParseFlags(args []string) (
-	*config.Config, []string, bool, bool, error,
-) {
-	var dry, isVersion bool
-
-	c := config.DefaultConfig()
-
-	if s := os.Getenv("CT_LOCAL_CONFIG"); s != "" {
-		envConfig, err := config.Parse(s)
-		if err != nil {
-			return nil, nil, false, false, err
-		}
-		c = c.Merge(envConfig)
+// loadConfig reads the configuration and starts the log.
+func (cli *CLI) loadConfig(o *options) (*config.Config, error) {
+	conf, err := loadConfigs(o.paths, o.config)
+	if err != nil {
+		return nil, err
 	}
-
-	// configPaths stores the list of configuration paths on disk
-	configPaths := make([]string, 0, 6)
-
-	// Parse the flags and options
-	flags := flag.NewFlagSet(version.Name, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
-
-	flags.Var((funcVar)(func(s string) error {
-		configPaths = append(configPaths, s)
-		return nil
-	}), "config", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.Address = config.String(s)
-		return nil
-	}), "miso-addr", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		a, err := config.ParseAuthConfig(s)
-		if err != nil {
-			return err
-		}
-		c.Miso.Auth = a
-		return nil
-	}), "miso-auth", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Miso.Retry.Enabled = config.Bool(b)
-		return nil
-	}), "miso-retry", "")
-
-	flags.Var((funcIntVar)(func(i int) error {
-		c.Miso.Retry.Attempts = config.Int(i)
-		return nil
-	}), "miso-retry-attempts", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Miso.Retry.Backoff = config.TimeDuration(d)
-		return nil
-	}), "miso-retry-backoff", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Miso.Retry.MaxBackoff = config.TimeDuration(d)
-		return nil
-	}), "miso-retry-max-backoff", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Miso.SSL.Enabled = config.Bool(b)
-		return nil
-	}), "miso-ssl", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.SSL.CaCert = config.String(s)
-		return nil
-	}), "miso-ssl-ca-cert", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.SSL.CaPath = config.String(s)
-		return nil
-	}), "miso-ssl-ca-path", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.SSL.Cert = config.String(s)
-		return nil
-	}), "miso-ssl-cert", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.SSL.Key = config.String(s)
-		return nil
-	}), "miso-ssl-key", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.SSL.ServerName = config.String(s)
-		return nil
-	}), "miso-ssl-server-name", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Miso.SSL.Verify = config.Bool(b)
-		return nil
-	}), "miso-ssl-verify", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.Token = config.String(s)
-		return nil
-	}), "miso-token", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Miso.TokenFile = config.String(s)
-		return nil
-	}), "miso-token-file", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Miso.Transport.DialKeepAlive = config.TimeDuration(d)
-		return nil
-	}), "miso-transport-dial-keep-alive", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Miso.Transport.DialTimeout = config.TimeDuration(d)
-		return nil
-	}), "miso-transport-dial-timeout", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Miso.Transport.DisableKeepAlives = config.Bool(b)
-		return nil
-	}), "miso-transport-disable-keep-alives", "")
-
-	flags.Var((funcIntVar)(func(i int) error {
-		c.Miso.Transport.MaxIdleConnsPerHost = config.Int(i)
-		return nil
-	}), "miso-transport-max-idle-conns-per-host", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Miso.Transport.TLSHandshakeTimeout = config.TimeDuration(d)
-		return nil
-	}), "miso-transport-tls-handshake-timeout", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Dedup.Enabled = config.Bool(b)
-		return nil
-	}), "dedup", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.DefaultDelims.Left = config.String(s)
-		return nil
-	}), "default-left-delimiter", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.DefaultDelims.Right = config.String(s)
-		return nil
-	}), "default-right-delimiter", "")
-
-	flags.BoolVar(&dry, "dry", false, "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Exec.Enabled = config.Bool(true)
-		c.Exec.Command = []string{s}
-		return nil
-	}), "exec", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		sig, err := signals.Parse(s)
-		if err != nil {
-			return err
-		}
-		c.Exec.KillSignal = config.Signal(sig)
-		return nil
-	}), "exec-kill-signal", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Exec.KillTimeout = config.TimeDuration(d)
-		return nil
-	}), "exec-kill-timeout", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		sig, err := signals.Parse(s)
-		if err != nil {
-			return err
-		}
-		c.Exec.ReloadSignal = config.Signal(sig)
-		return nil
-	}), "exec-reload-signal", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Exec.Splay = config.TimeDuration(d)
-		return nil
-	}), "exec-splay", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Exec.Env.Pristine = config.Bool(b)
-		return nil
-	}), "exec-env-pristine", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Exec.Env.Custom = append(c.Exec.Env.Custom, s)
-		return nil
-	}), "exec-env-custom", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Exec.Env.Allowlist = append(c.Exec.Env.Allowlist, s)
-		return nil
-	}), "exec-env-allowlist", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Exec.Env.Denylist = append(c.Exec.Env.Denylist, s)
-		return nil
-	}), "exec-env-denylist", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		sig, err := signals.Parse(s)
-		if err != nil {
-			return err
-		}
-		c.KillSignal = config.Signal(sig)
-		return nil
-	}), "kill-signal", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.LogLevel = config.String(s)
-		return nil
-	}), "log-level", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.FileLog.LogFilePath = config.String(s)
-		return nil
-	}), "log-file", "")
-
-	flags.Var((funcIntVar)(func(i int) error {
-		c.FileLog.LogRotateBytes = config.Int(i)
-		return nil
-	}), "log-rotate-bytes", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.FileLog.LogRotateDuration = config.TimeDuration(d)
-		return nil
-	}), "log-rotate-duration", "")
-
-	flags.Var((funcIntVar)(func(i int) error {
-		c.FileLog.LogRotateMaxFiles = config.Int(i)
-		return nil
-	}), "log-rotate-max-files", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.MaxStale = config.TimeDuration(d)
-		return nil
-	}), "max-stale", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Once = *(config.Bool(b))
-		return nil
-	}), "once", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.ParseOnly = *(config.Bool(b))
-		return nil
-	}), "parse-only", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.PidFile = config.String(s)
-		return nil
-	}), "pid-file", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		sig, err := signals.Parse(s)
-		if err != nil {
-			return err
-		}
-		c.ReloadSignal = config.Signal(sig)
-		return nil
-	}), "reload-signal", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Miso.Retry.Backoff = config.TimeDuration(d)
-		return nil
-	}), "retry", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Syslog.Enabled = config.Bool(b)
-		return nil
-	}), "syslog", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Syslog.Facility = config.String(s)
-		return nil
-	}), "syslog-facility", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.Syslog.Name = config.String(s)
-		return nil
-	}), "syslog-name", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		t, err := config.ParseTemplateConfig(s)
-		if err != nil {
-			return err
-		}
-		*c.Templates = append(*c.Templates, t)
-		return nil
-	}), "template", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.TemplateErrFatal = config.Bool(b)
-		return nil
-	}), "template-error-fatal", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.Address = config.String(s)
-		return nil
-	}), "openbao-addr", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.OpenBao.RenewToken = config.Bool(b)
-		return nil
-	}), "openbao-renew-token", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.OpenBao.Retry.Enabled = config.Bool(b)
-		return nil
-	}), "openbao-retry", "")
-
-	flags.Var((funcIntVar)(func(i int) error {
-		c.OpenBao.Retry.Attempts = config.Int(i)
-		return nil
-	}), "openbao-retry-attempts", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.OpenBao.Retry.Backoff = config.TimeDuration(d)
-		return nil
-	}), "openbao-retry-backoff", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.OpenBao.Retry.MaxBackoff = config.TimeDuration(d)
-		return nil
-	}), "openbao-retry-max-backoff", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.ClientUserAgent = config.String(s)
-		return nil
-	}), "openbao-client-user-agent", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.OpenBao.SSL.Enabled = config.Bool(b)
-		return nil
-	}), "openbao-ssl", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.SSL.CaCert = config.String(s)
-		return nil
-	}), "openbao-ssl-ca-cert", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.SSL.CaPath = config.String(s)
-		return nil
-	}), "openbao-ssl-ca-path", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.SSL.Cert = config.String(s)
-		return nil
-	}), "openbao-ssl-cert", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.SSL.Key = config.String(s)
-		return nil
-	}), "openbao-ssl-key", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.SSL.ServerName = config.String(s)
-		return nil
-	}), "openbao-ssl-server-name", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.OpenBao.SSL.Verify = config.Bool(b)
-		return nil
-	}), "openbao-ssl-verify", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.OpenBao.Transport.DialKeepAlive = config.TimeDuration(d)
-		return nil
-	}), "openbao-transport-dial-keep-alive", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.OpenBao.Transport.DialTimeout = config.TimeDuration(d)
-		return nil
-	}), "openbao-transport-dial-timeout", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.OpenBao.Transport.DisableKeepAlives = config.Bool(b)
-		return nil
-	}), "openbao-transport-disable-keep-alives", "")
-
-	flags.Var((funcIntVar)(func(i int) error {
-		c.OpenBao.Transport.MaxIdleConnsPerHost = config.Int(i)
-		return nil
-	}), "openbao-transport-max-idle-conns-per-host", "")
-
-	flags.Var((funcIntVar)(func(i int) error {
-		c.OpenBao.Transport.MaxConnsPerHost = config.Int(i)
-		return nil
-	}), "openbao-transport-max-conns-per-host", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.OpenBao.Transport.TLSHandshakeTimeout = config.TimeDuration(d)
-		return nil
-	}), "openbao-transport-tls-handshake-timeout", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.Token = config.String(s)
-		return nil
-	}), "openbao-token", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		c.OpenBao.OpenBaoAgentTokenFile = config.String(s)
-		return nil
-	}), "openbao-agent-token-file", "")
-
-	flags.Var((funcBoolVar)(func(b bool) error {
-		c.OpenBao.UnwrapToken = config.Bool(b)
-		return nil
-	}), "openbao-unwrap-token", "")
-
-	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.OpenBao.DefaultLeaseDuration = config.TimeDuration(d)
-		return nil
-	}), "openbao-default-lease-duration", "")
-
-	flags.Var((funcVar)(func(s string) error {
-		w, err := config.ParseWaitConfig(s)
-		if err != nil {
-			return err
-		}
-		c.Wait = w
-		return nil
-	}), "wait", "")
-
-	flags.BoolVar(&isVersion, "v", false, "")
-	flags.BoolVar(&isVersion, "version", false, "")
-
-	// If there was a parser error, stop
-	if err := flags.Parse(args); err != nil {
-		return nil, nil, false, false, err
+	err = logging.Setup(&logging.Config{
+		Level:             config.StringVal(conf.LogLevel),
+		LogFilePath:       config.StringVal(conf.FileLog.LogFilePath),
+		LogRotateBytes:    config.IntVal(conf.FileLog.LogRotateBytes),
+		LogRotateDuration: config.TimeDurationVal(conf.FileLog.LogRotateDuration),
+		LogRotateMaxFiles: config.IntVal(conf.FileLog.LogRotateMaxFiles),
+		Syslog:            config.BoolVal(conf.Syslog.Enabled),
+		SyslogFacility:    config.StringVal(conf.Syslog.Facility),
+		SyslogName:        config.StringVal(conf.Syslog.Name),
+		Writer:            cli.errStream,
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	// Error if extra arguments are present
-	args = flags.Args()
-	if len(args) > 0 {
-		return nil, nil, false, false, fmt.Errorf("cli: extra args: %q", args)
-	}
-
-	return c, configPaths, dry, isVersion, nil
+	return conf, nil
 }
 
 // loadConfigs loads the configuration from the list of paths. The optional
@@ -727,24 +302,6 @@ func loadConfigs(paths []string, o *config.Config) (*config.Config, error) {
 func logError(err error, status int) int {
 	log.Printf("[ERR] (cli) %s", err)
 	return status
-}
-
-func (cli *CLI) setup(conf *config.Config) (*config.Config, error) {
-	if err := logging.Setup(&logging.Config{
-		Level:             config.StringVal(conf.LogLevel),
-		LogFilePath:       config.StringVal(conf.FileLog.LogFilePath),
-		LogRotateBytes:    config.IntVal(conf.FileLog.LogRotateBytes),
-		LogRotateDuration: config.TimeDurationVal(conf.FileLog.LogRotateDuration),
-		LogRotateMaxFiles: config.IntVal(conf.FileLog.LogRotateMaxFiles),
-		Syslog:            config.BoolVal(conf.Syslog.Enabled),
-		SyslogFacility:    config.StringVal(conf.Syslog.Facility),
-		SyslogName:        config.StringVal(conf.Syslog.Name),
-		Writer:            cli.errStream,
-	}); err != nil {
-		return nil, err
-	}
-
-	return conf, nil
 }
 
 const usage = `Usage: %s [options]

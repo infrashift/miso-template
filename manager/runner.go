@@ -8,23 +8,16 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
-	"reflect"
-	"sort"
-	"strconv"
 	"sync"
 	"time"
-
-	"github.com/pkg/errors"
 
 	"github.com/infrashift/miso-template/child"
 	"github.com/infrashift/miso-template/config"
 	dep "github.com/infrashift/miso-template/dependency"
-	"github.com/infrashift/miso-template/renderer"
 	"github.com/infrashift/miso-template/template"
 	"github.com/infrashift/miso-template/watch"
-
-	"github.com/hashicorp/go-multierror"
 )
 
 const (
@@ -123,14 +116,6 @@ type Runner struct {
 	// stopped is a boolean of whether the runner is stopped
 	stopped bool
 
-	// rendererFn writes a template. The default is renderer.Render. Only a
-	// program that contains this package sets it.
-	rendererFn renderer.Renderer
-
-	// readerFn reads the source of a template. The default is os.ReadFile. Only a
-	// program that contains this package sets it.
-	readerFn config.Reader
-
 	// fileWrites has the sum of the last writes for each template and file: see
 	// writeFiles.
 	fileWrites map[string]string
@@ -202,21 +187,30 @@ type RenderEvent struct {
 	Error error
 }
 
-// NewRunner accepts a slice of TemplateConfigs and returns a pointer to the new
-// Runner and any error that occurred during creation.
-func NewRunner(config *config.Config, dry bool) (*Runner, error) {
-	log.Printf("[INFO] (runner) creating new runner (dry: %v, once: %v)",
-		dry, config.Once)
+// NewRunner makes a runner for the configuration. With dry, the runner writes the
+// templates to its output and not to files.
+func NewRunner(conf *config.Config, dry bool) (*Runner, error) {
+	conf = config.DefaultConfig().Merge(conf)
+	conf.Finalize()
+	log.Printf("[INFO] (runner) creating new runner (dry: %v, once: %v)", dry, conf.Once)
 
-	runner := &Runner{
+	// The JSON form does not contain the passwords and the tokens.
+	text, err := json.Marshal(conf)
+	if err != nil {
+		return nil, fmt.Errorf("runner: %w", err)
+	}
+	log.Printf("[DEBUG] (runner) final config: %s", text)
+
+	r := &Runner{
 		ErrCh:         make(chan error),
 		DoneCh:        make(chan struct{}),
 		ServerErrCh:   make(chan error, 1),
-		config:        config,
+		config:        conf,
 		dry:           dry,
 		inStream:      os.Stdin,
 		outStream:     os.Stdout,
 		errStream:     os.Stderr,
+		renderEvents:  make(map[string]*RenderEvent, len(*conf.Templates)),
 		renderedCh:    make(chan struct{}, 1),
 		renderEventCh: make(chan struct{}, 1),
 		dependencies:  make(map[string]dep.Dependency),
@@ -224,276 +218,274 @@ func NewRunner(config *config.Config, dry bool) (*Runner, error) {
 		quiescenceMap: make(map[string]*quiescence),
 		quiescenceCh:  make(chan *template.Template),
 		fileWrites:    make(map[string]string),
-		rendererFn:    config.RendererFunc,
-		readerFn:      config.ReaderFunc,
 	}
-
-	if runner.rendererFn == nil {
-		runner.rendererFn = renderer.Render
-	}
-	if runner.readerFn == nil {
-		runner.readerFn = os.ReadFile
-	}
-
-	// Create the clientset
-	clients, err := NewClientSet(config)
-	if err != nil {
-		return nil, fmt.Errorf("runner: %w", err)
-	}
-	// needs to be run early to do initial token handling
-	runner.openbaoTokenWatcher, err = watch.OpenBaoTokenWatcher(clients, config.OpenBao)
+	r.templates, err = newTemplates(conf)
 	if err != nil {
 		return nil, err
 	}
-	if err := runner.init(clients); err != nil {
-		runner.openbaoTokenWatcher.Stop()
+	err = r.connect()
+	if err != nil {
+		r.stopWatchers()
 		return nil, err
 	}
-	return runner, nil
+	return r, nil
 }
 
-// Start begins the polling for this runner. Any errors that occur will cause
-// this function to push an item onto the runner's error channel and the halt
-// execution. This function is blocking and should be called as a goroutine.
+// connect makes the clients and the parts of the runner that use them.
+func (r *Runner) connect() error {
+	clients, err := NewClientSet(r.config)
+	if err != nil {
+		return err
+	}
+	clients.SetOpenBaoLease(dep.OpenBaoLease{
+		DefaultDuration:  config.TimeDurationVal(r.config.OpenBao.DefaultLeaseDuration),
+		RenewalThreshold: *r.config.OpenBao.LeaseRenewalThreshold,
+	})
+	// The first queries need the token.
+	r.openbaoTokenWatcher, err = watch.OpenBaoTokenWatcher(clients, r.config.OpenBao)
+	if err != nil {
+		return err
+	}
+	r.watcher = newWatcher(r.config, clients)
+
+	switch {
+	case !config.BoolVal(r.config.Dedup.Enabled):
+		return nil
+	case r.config.Once:
+		log.Printf("[INFO] (runner) disabling de-duplication in once mode")
+		return nil
+	}
+	r.dedup = NewDedupManager(r.config.Dedup, clients, r.brain, r.templates)
+	return nil
+}
+
+// newTemplates reads all the templates of the configuration.
+func newTemplates(conf *config.Config) ([]*template.Template, error) {
+	templates := make([]*template.Template, 0, len(*conf.Templates))
+	for _, c := range *conf.Templates {
+		left, right := config.StringVal(c.LeftDelim), config.StringVal(c.RightDelim)
+		if left == "" {
+			left = config.StringVal(conf.DefaultDelims.Left)
+		}
+		if right == "" {
+			right = config.StringVal(conf.DefaultDelims.Right)
+		}
+		tmpl, err := template.NewTemplate(&template.NewTemplateInput{
+			Source:           config.StringVal(c.Source),
+			Contents:         config.StringVal(c.Contents),
+			ErrMissingKey:    config.BoolVal(c.ErrMissingKey),
+			ErrFatal:         config.BoolVal(c.ErrFatal),
+			LeftDelim:        left,
+			RightDelim:       right,
+			ExtFuncMap:       c.ExtFuncMap,
+			FunctionDenylist: c.FunctionDenylist,
+			SandboxPath:      config.StringVal(c.SandboxPath),
+			Destination:      config.StringVal(c.Destination),
+			Config:           c,
+			ReaderFunc:       conf.ReaderFunc,
+		})
+		if err != nil {
+			return nil, err
+		}
+		templates = append(templates, tmpl)
+	}
+	return templates, nil
+}
+
+// Start renders the templates and then waits for changes. It returns after a call
+// of Stop, after an error, or at the end of the once mode. It puts an
+// error in ErrCh. The caller starts it as a goroutine.
 func (r *Runner) Start() {
 	log.Printf("[INFO] (runner) starting")
-
-	// Create the pid before doing anything.
-	if err := r.storePid(); err != nil {
-		r.ErrCh <- err
+	err := r.start()
+	if err == nil {
 		return
 	}
+	// After a call of Stop, the caller does not read the error.
+	select {
+	case r.ErrCh <- err:
+	case <-r.DoneCh:
+		log.Printf("[DEBUG] (runner) error after the stop: %s", err)
+	}
+}
 
-	// Start the de-duplication manager
+// start is Start, but it returns the error.
+func (r *Runner) start() error {
+	if err := r.storePid(); err != nil {
+		return err
+	}
 	var dedupCh <-chan struct{}
 	if r.dedup != nil {
-		if err := r.dedup.Start(); err != nil {
-			r.ErrCh <- err
-			return
-		}
+		r.dedup.Start()
 		dedupCh = r.dedup.UpdateCh()
 	}
 
-	// Setup the child process exit channel
-	var childExitCh <-chan int
-
-	// Fire an initial run to parse all the templates and setup the first-pass
-	// dependencies. This also forces any templates that have no dependencies to
-	// be rendered immediately (since they are already renderable).
+	// The first run finds the dependencies. It also renders each template that has
+	// none.
 	log.Printf("[DEBUG] (runner) running initial templates")
 	if err := r.Run(); err != nil {
-		r.ErrCh <- err
-		return
+		return err
 	}
 	if r.config.ParseOnly {
 		log.Printf("[INFO] (runner) ParseOnly mode and all templates parsed")
-
-		if r.child != nil {
-			r.stopDedup()
-			r.stopWatchers()
-
-			log.Printf("[INFO] (runner) waiting for child process to exit")
-			select {
-			case c := <-childExitCh:
-				log.Printf("[INFO] (runner) child process exited")
-				r.ErrCh <- NewErrChildDied(c)
-				return
-			case <-r.DoneCh:
-			}
-		}
-
 		r.Stop()
-		return
+		return nil
 	}
 
 	for r.active() {
-		// Warn the user if they are watching too many dependencies.
-		if r.watcher.Size() > viewLimit {
-			log.Printf("[WARN] (runner) watching %d dependencies - watching this "+
-				"many dependencies could DDoS your servers", r.watcher.Size())
-		} else {
-			log.Printf("[DEBUG] (runner) watching %d dependencies", r.watcher.Size())
-		}
-
-		if r.allTemplatesRendered() {
-			log.Printf("[DEBUG] (runner) all templates rendered")
-
-			// If the readyCh channel is not nil, send an empty struct to signal readiness.
-			// This will notify the systemd init system that the application is ready to
-			// handle requests. This mechanism integrates with systemd's readiness protocol.
-			if r.readyCh != nil {
-				r.readyCh <- struct{}{}
-			}
-
-			// Enable quiescence for all templates if we have specified wait
-			// intervals.
-		NEXT_Q:
-			for _, t := range r.templates {
-				if _, ok := r.quiescenceMap[t.ID()]; ok {
-					continue NEXT_Q
-				}
-
-				c := r.templateConfigFor(t)
-				if *c.Wait.Enabled {
-					log.Printf("[DEBUG] (runner) enabling template-specific "+
-						"quiescence for %q", t.ID())
-					r.quiescenceMap[t.ID()] = newQuiescence(
-						r.quiescenceCh, *c.Wait.Min, *c.Wait.Max, t)
-					continue NEXT_Q
-				}
-
-				if *r.config.Wait.Enabled {
-					log.Printf("[DEBUG] (runner) enabling global quiescence for %q",
-						t.ID())
-					r.quiescenceMap[t.ID()] = newQuiescence(
-						r.quiescenceCh, *r.config.Wait.Min, *r.config.Wait.Max, t)
-					continue NEXT_Q
-				}
-			}
-
-			// If an exec command was given and a command is not currently running,
-			// spawn the child process for supervision.
-			if !r.config.Exec.Command.Empty() {
-				// Lock the child because we are about to check if it exists.
-				r.childLock.Lock()
-
-				log.Printf("[TRACE] (runner) acquired child lock for command, spawning")
-
-				if r.child == nil {
-					child, err := spawnChild(&spawnChildInput{
-						Stdin:        r.inStream,
-						Stdout:       r.outStream,
-						Stderr:       r.errStream,
-						Command:      r.config.Exec.Command,
-						Env:          r.commandEnv(r.config.Exec.Env),
-						ReloadSignal: config.SignalVal(r.config.Exec.ReloadSignal),
-						KillSignal:   config.SignalVal(r.config.Exec.KillSignal),
-						KillTimeout:  config.TimeDurationVal(r.config.Exec.KillTimeout),
-						Splay:        config.TimeDurationVal(r.config.Exec.Splay),
-					})
-					if err != nil {
-						r.ErrCh <- err
-						r.childLock.Unlock()
-						return
-					}
-					r.child = child
-				}
-
-				// Unlock the child, we are done now.
-				r.childLock.Unlock()
-
-				// It's possible that we didn't start a process, in which case no
-				// channel is returned. If we did get a new exitCh, that means a child
-				// was spawned, so we need to watch a new exitCh. It is also possible
-				// that during a run, the child process was restarted, which means a
-				// new exit channel should be used.
-				nexitCh := r.child.ExitCh()
-				if nexitCh != nil {
-					childExitCh = nexitCh
-				}
-			}
-
-			// If we are running in once mode and all our templates are rendered,
-			// then we should exit here.
-			if r.config.Once {
-				log.Printf("[INFO] (runner) once mode and all templates rendered")
-
-				if r.child != nil {
-					r.stopDedup()
-					r.stopWatchers()
-
-					log.Printf("[INFO] (runner) waiting for child process to exit")
-					select {
-					case c := <-childExitCh:
-						log.Printf("[INFO] (runner) child process exited")
-						r.ErrCh <- NewErrChildDied(c)
-						return
-					case <-r.DoneCh:
-					}
-				}
-
-				r.Stop()
-				return
-			}
-		}
-
-	OUTER:
-		select {
-		case view := <-r.watcher.DataCh():
-			// Receive this update
-			r.Receive(view.Dependency(), view.Data())
-
-			// Drain all dependency data. Given a large number of dependencies, it is
-			// feasible that we have data for more than one of them. Instead of
-			// wasting CPU cycles rendering templates when we have more dependencies
-			// waiting to be added to the brain, we drain the entire buffered channel
-			// on the watcher and then reports when it is done receiving new data
-			// which the parent select listens for.
-			//
-			// Please see https://github.com/hashicorp/consul-template/issues/168 for
-			// more information about this optimization and the entire backstory.
-			for {
-				select {
-				case view := <-r.watcher.DataCh():
-					r.Receive(view.Dependency(), view.Data())
-				default:
-					break OUTER
-				}
-			}
-
-		case <-dedupCh:
-			// We may get triggered by the de-duplication manager for either a change
-			// in leadership (acquired or lost lock), or an update of data for a template
-			// that we are watching.
-			log.Printf("[INFO] (runner) watcher triggered by de-duplication manager")
-			break OUTER
-
-		case err := <-r.watcher.ErrCh():
-			// Push the error back up the stack
-			log.Printf("[ERR] (runner) watcher reported error: %s", err)
-			r.ErrCh <- err
-			return
-		case err := <-r.watcher.ServerErrCh():
-			// If we got a server error we push the error up the stack
-			log.Printf("[ERR] (runner) sending server error back to caller")
-			// Drain the error channel if anything already exists
-			select {
-			case <-r.ServerErrCh:
-				continue
-			default:
-			}
-			r.ServerErrCh <- err
-			goto OUTER
-		case err := <-r.openbaoTokenWatcher.ErrCh():
-			// Push the error back up the stack
-			log.Printf("[ERR] (runner): %s", err)
-			r.ErrCh <- err
-			return
-
-		case tmpl := <-r.quiescenceCh:
-			// Remove the quiescence for this template from the map. This will force
-			// the upcoming Run call to actually evaluate and render the template.
-			log.Printf("[DEBUG] (runner) received template %q from quiescence", tmpl.ID())
-			r.quiescenceRun = tmpl
-			delete(r.quiescenceMap, tmpl.ID())
-
-		case c := <-childExitCh:
-			log.Printf("[INFO] (runner) child process exited")
-			r.ErrCh <- NewErrChildDied(c)
-			return
-
-		case <-r.DoneCh:
-			log.Printf("[INFO] (runner) received finish")
-			return
-		}
-
-		// If we got this far, that means we got new data or one of the timers
-		// fired, so attempt to re-render.
-		if err := r.Run(); err != nil {
-			r.ErrCh <- err
-			return
+		finished, err := r.step(dedupCh)
+		if err != nil || finished {
+			return err
 		}
 	}
+	return nil
+}
+
+// step waits for one change and renders the templates again. It reports finished
+// at the end of the once mode.
+func (r *Runner) step(dedupCh <-chan struct{}) (finished bool, err error) {
+	r.logWatches()
+	if r.allTemplatesRendered() {
+		log.Printf("[DEBUG] (runner) all templates rendered")
+		err = r.afterRender()
+		if err != nil {
+			return false, err
+		}
+		if r.config.Once {
+			return true, r.finishOnce()
+		}
+	}
+	changed, err := r.waitForChange(dedupCh)
+	if err != nil || !changed {
+		return false, err
+	}
+	return false, r.Run()
+}
+
+// logWatches writes the number of the dependencies to the log.
+func (r *Runner) logWatches() {
+	size := r.watcher.Size()
+	if size > viewLimit {
+		log.Printf("[WARN] (runner) watching %d dependencies - watching this many dependencies could DDoS your servers", size)
+		return
+	}
+	log.Printf("[DEBUG] (runner) watching %d dependencies", size)
+}
+
+// afterRender does the work that must wait until all the templates have their
+// first result.
+func (r *Runner) afterRender() error {
+	if r.readyCh != nil {
+		select {
+		case r.readyCh <- struct{}{}:
+		case <-r.DoneCh:
+			return nil
+		}
+	}
+	r.startQuiescence()
+	return r.startExec()
+}
+
+// startExec starts the child process of the exec mode, if it does not run.
+func (r *Runner) startExec() error {
+	c := r.config.Exec
+	if c.Command.Empty() {
+		return nil
+	}
+	r.childLock.Lock()
+	defer r.childLock.Unlock()
+	if r.child != nil || !r.active() {
+		return nil
+	}
+	started, err := r.spawn(c, 0)
+	if err != nil {
+		return err
+	}
+	r.child = started
+	return nil
+}
+
+// childExitCh gives the channel with the exit code of the child process. The
+// channel changes when the child process starts again. It is nil if there is no
+// child process.
+func (r *Runner) childExitCh() <-chan int {
+	r.childLock.RLock()
+	defer r.childLock.RUnlock()
+	if r.child == nil {
+		return nil
+	}
+	return r.child.ExitCh()
+}
+
+// finishOnce ends the once mode. If there is a child process, it waits for the
+// end of it.
+func (r *Runner) finishOnce() error {
+	log.Printf("[INFO] (runner) once mode and all templates rendered")
+	if exitCh := r.childExitCh(); exitCh != nil {
+		r.stopDedup()
+		r.stopWatchers()
+		log.Printf("[INFO] (runner) waiting for child process to exit")
+		select {
+		case code := <-exitCh:
+			log.Printf("[INFO] (runner) child process exited")
+			return NewChildDiedError(code)
+		case <-r.DoneCh:
+		}
+	}
+	r.Stop()
+	return nil
+}
+
+// waitForChange waits for one event. It reports that the program must render the
+// templates again.
+func (r *Runner) waitForChange(dedupCh <-chan struct{}) (bool, error) {
+	select {
+	case view := <-r.watcher.DataCh():
+		r.Receive(view.Dependency(), view.Data())
+		// Read all the data that is ready. Then one run uses all of it. This function
+		// is the only reader of the channel.
+		for range len(r.watcher.DataCh()) {
+			view = <-r.watcher.DataCh()
+			r.Receive(view.Dependency(), view.Data())
+		}
+	case <-dedupCh:
+		// This instance got or lost a lock, or the leader wrote new data.
+		log.Printf("[INFO] (runner) watcher triggered by de-duplication manager")
+	case err := <-r.watcher.ErrCh():
+		log.Printf("[ERR] (runner) watcher reported error: %s", err)
+		return false, err
+	case err := <-r.watcher.ServerErrCh():
+		r.reportServerError(err)
+		return false, nil
+	case err := <-r.openbaoTokenWatcher.ErrCh():
+		log.Printf("[ERR] (runner): %s", err)
+		return false, err
+	case tmpl := <-r.quiescenceCh:
+		// Without its timer, the next run renders this template.
+		log.Printf("[DEBUG] (runner) received template %q from quiescence", tmpl.ID())
+		r.quiescenceRun = tmpl
+		delete(r.quiescenceMap, tmpl.ID())
+	case code := <-r.childExitCh():
+		log.Printf("[INFO] (runner) child process exited")
+		return false, NewChildDiedError(code)
+	case <-r.DoneCh:
+		log.Printf("[INFO] (runner) received finish")
+		return false, nil
+	}
+	return true, nil
+}
+
+// reportServerError puts the error in ServerErrCh. The channel has space for one
+// error. So the function removes an old error that the caller did not read.
+func (r *Runner) reportServerError(err error) {
+	log.Printf("[ERR] (runner) sending server error back to caller")
+	select {
+	case old := <-r.ServerErrCh:
+		log.Printf("[DEBUG] (runner) the caller did not read the error: %s", old)
+	default:
+	}
+	// This function is the only writer, so the channel has space now.
+	r.ServerErrCh <- err
 }
 
 // active returns false after a call of Stop.
@@ -535,11 +527,7 @@ func (r *Runner) RenderEvents() map[string]*RenderEvent {
 	r.renderEventsLock.RLock()
 	defer r.renderEventsLock.RUnlock()
 
-	times := make(map[string]*RenderEvent, len(r.renderEvents))
-	for k, v := range r.renderEvents {
-		times[k] = v
-	}
-	return times
+	return maps.Clone(r.renderEvents)
 }
 
 func (r *Runner) internalStop(immediately bool) {
@@ -602,7 +590,7 @@ func (r *Runner) stopChild(immediately bool) {
 // cached on the Runner. This data is then used to determine if a Template
 // is "renderable" (i.e. all its Dependencies have been downloaded at least
 // once).
-func (r *Runner) Receive(d dep.Dependency, data interface{}) {
+func (r *Runner) Receive(d dep.Dependency, data any) {
 	r.dependenciesLock.Lock()
 	defer r.dependenciesLock.Unlock()
 
@@ -636,440 +624,11 @@ func (r *Runner) Signal(s os.Signal) error {
 	return r.child.Signal(s)
 }
 
-// Run iterates over each template in this Runner and conditionally executes
-// the template rendering and command execution.
-//
-// The template is rendered atomically. If and only if the template render
-// completes successfully, the optional commands will be executed, if given.
-// Please note that all templates are rendered **and then** any commands are
-// executed.
-func (r *Runner) Run() error {
-	log.Printf("[DEBUG] (runner) initiating run")
-
-	var newRenderEvent, wouldRenderAny, renderedAny bool
-	runCtx := &templateRunCtx{
-		depsMap: make(map[string]dep.Dependency),
-	}
-
-	for _, tmpl := range r.templates {
-		event, err := r.runTemplate(tmpl, runCtx)
-		if err != nil {
-			return err
-		}
-
-		// If there was a render event store it
-		if event != nil {
-			r.renderEventsLock.Lock()
-			r.renderEvents[tmpl.ID()] = event
-			r.renderEventsLock.Unlock()
-
-			// Record that there is at least one new render event
-			newRenderEvent = true
-
-			// Record that at least one template would have been rendered.
-			if event.WouldRender {
-				wouldRenderAny = true
-			}
-
-			// Record that at least one template was rendered.
-			if event.DidRender {
-				renderedAny = true
-			}
-		}
-	}
-
-	// Always reset quiescenceRun in case this run was triggered by a quiescence timer
-	r.quiescenceRun = nil
-
-	// Perform the diff and update the known dependencies.
-	r.diffAndUpdateDeps(runCtx.depsMap)
-
-	// Execute each command in sequence, collecting any errors that occur - this
-	// ensures all commands execute at least once.
-	var errs []error
-	for _, t := range runCtx.commands {
-		log.Printf("[INFO] (runner) executing command %q from %s",
-			fmt.Sprintf("%q", t.Exec.Command), t.Display())
-		if _, err := spawnChild(&spawnChildInput{
-			Stdin:        r.inStream,
-			Stdout:       r.outStream,
-			Stderr:       r.errStream,
-			Command:      t.Exec.Command,
-			Env:          r.commandEnv(t.Exec.Env),
-			Timeout:      config.TimeDurationVal(t.Exec.Timeout),
-			ReloadSignal: config.SignalVal(t.Exec.ReloadSignal),
-			KillSignal:   config.SignalVal(t.Exec.KillSignal),
-			KillTimeout:  config.TimeDurationVal(t.Exec.KillTimeout),
-			Splay:        config.TimeDurationVal(t.Exec.Splay),
-		}); err != nil {
-			s := fmt.Sprintf("failed to execute command %q from %s",
-				fmt.Sprintf("%q", t.Exec.Command), t.Display())
-			errs = append(errs, errors.Wrap(err, s))
-		}
-	}
-
-	// Check if we need to deliver any rendered signals
-	if wouldRenderAny || renderedAny {
-		// Send the signal that a template got rendered
-		select {
-		case r.renderedCh <- struct{}{}:
-		default:
-		}
-	}
-
-	// Check if we need to deliver any event signals
-	if newRenderEvent {
-		select {
-		case r.renderEventCh <- struct{}{}:
-		default:
-		}
-	}
-
-	// If we got this far and have a child process, we need to send the reload
-	// signal to the child process.
-	if renderedAny && r.child != nil {
-		r.childLock.RLock()
-		if err := r.child.Reload(); err != nil {
-			errs = append(errs, err)
-		}
-		r.childLock.RUnlock()
-	}
-
-	// If any errors were returned, convert them to an ErrorList for human
-	// readability.
-	if len(errs) != 0 {
-		var result *multierror.Error
-		for _, err := range errs {
-			result = multierror.Append(result, err)
-		}
-		return result.ErrorOrNil()
-	}
-
-	return nil
-}
-
 // SetReadyChannel sets the readyCh channel which is used to signal readiness to the systemd init system.
 // The channel should be a struct{} channel, and when an empty struct is sent on this channel,
 // it will trigger a notification to systemd that the application is ready.
 func (r *Runner) SetReadyChannel(ch chan struct{}) {
 	r.readyCh = ch
-}
-
-type templateRunCtx struct {
-	// commands is the set of commands that will be executed after all templates
-	// have run. When adding to the commands, care should be taken not to
-	// duplicate any existing command from a previous template.
-	commands []*config.TemplateConfig
-
-	// depsMap is the set of dependencies shared across all templates.
-	depsMap map[string]dep.Dependency
-}
-
-// addDeps adds the dependencies to the run. A nil set adds nothing.
-func (c *templateRunCtx) addDeps(deps *dep.Set) {
-	if deps == nil {
-		return
-	}
-	for _, d := range deps.List() {
-		if _, ok := c.depsMap[d.String()]; !ok {
-			c.depsMap[d.String()] = d
-		}
-	}
-}
-
-// addCommand adds the command of a template. When two templates have the same
-// command, it runs one time. The list keeps the order of the templates.
-func (c *templateRunCtx) addCommand(t *config.TemplateConfig) {
-	command := t.Exec.Command
-	if command.Empty() {
-		return
-	}
-	if existing := findCommand(t, c.commands); existing != nil {
-		log.Printf("[DEBUG] (runner) skipping command %q from %s (already appended from %s)",
-			command, t.Display(), existing.Display())
-		return
-	}
-	log.Printf("[DEBUG] (runner) appending command %q from %s", command, t.Display())
-	c.commands = append(c.commands, t)
-}
-
-// runTemplate renders one template. The event is nil when the program stops for
-// the error, and in the once mode after the first render. runCtx
-// contains the data that all the templates of one run share.
-func (r *Runner) runTemplate(tmpl *template.Template, runCtx *templateRunCtx) (*RenderEvent, error) {
-	log.Printf("[DEBUG] (runner) checking template %s", tmpl.ID())
-
-	r.renderEventsLock.RLock()
-	lastEvent := r.renderEvents[tmpl.ID()]
-	r.renderEventsLock.RUnlock()
-
-	templateConfig := r.templateConfigFor(tmpl)
-	event := &RenderEvent{
-		Template:        tmpl,
-		TemplateConfigs: config.TemplateConfigs{templateConfig},
-	}
-	if lastEvent != nil {
-		event.LastWouldRender = lastEvent.LastWouldRender
-		event.LastDidRender = lastEvent.LastDidRender
-
-		// The once mode renders each template one time, and runs each command one
-		// time.
-		if r.config.Once && (lastEvent.WouldRender || lastEvent.DidRender) {
-			log.Printf("[DEBUG] (runner) once mode and already rendered")
-			return nil, nil
-		}
-	}
-
-	isLeader := r.dedup == nil || r.dedup.IsLeader(tmpl)
-
-	result, err := tmpl.Execute(&template.ExecuteInput{
-		Brain:     r.brain,
-		Env:       r.templateEnv(),
-		ParseOnly: r.config.ParseOnly,
-	})
-	if err != nil {
-		if tmpl.ErrFatal() {
-			return nil, errors.Wrap(err, tmpl.Source())
-		}
-		log.Printf("[ERR] (runner) %s: %v", tmpl.Source(), err)
-		event.Error = err
-		if lastEvent != nil {
-			// Continue to watch the dependencies. A change can correct the error.
-			runCtx.addDeps(lastEvent.UsedDeps)
-			event.UsedDeps = lastEvent.UsedDeps
-		}
-		return event, nil
-	}
-
-	if !r.watchMissing(event, result, runCtx, isLeader) {
-		return event, nil
-	}
-
-	if r.dedup != nil && isLeader {
-		if err := r.dedup.UpdateDeps(tmpl, result.Used.List()); err != nil {
-			log.Printf("[ERR] (runner) failed to update dependency data for de-duplication: %v", err)
-		}
-	}
-
-	if r.waitForQuiescence(tmpl) {
-		event.ForQuiescence = true
-		return event, nil
-	}
-	if templateConfig == nil {
-		return event, nil
-	}
-	if err := r.renderTemplate(event, result, templateConfig, runCtx); err != nil {
-		if tmpl.ErrFatal() {
-			return nil, errors.Wrap(err, "error rendering "+templateConfig.Display())
-		}
-		log.Printf("[ERR] (runner) error rendering: %s: %v", templateConfig.Display(), err)
-		event.Error = err
-	}
-	return event, nil
-}
-
-// watchMissing starts to watch each dependency that has no watcher. It reports
-// that the template has all its data.
-func (r *Runner) watchMissing(event *RenderEvent, result *template.ExecuteResult,
-	runCtx *templateRunCtx, isLeader bool,
-) bool {
-	missing, used := result.Missing, result.Used
-	runCtx.addDeps(used)
-	for _, d := range used.List() {
-		// A new leader can have the data from the old leader, but no watcher. Then
-		// the template waits for the data again.
-		if isLeader && !r.watcher.Watching(d) {
-			log.Printf("[DEBUG] (runner) add used dependency %s to missing since isLeader but do not have a watcher", d)
-			missing.Add(d)
-		}
-	}
-
-	unwatched := new(dep.Set)
-	for _, d := range missing.List() {
-		log.Printf("[DEBUG] (runner) missing dependency: %s", d)
-		if !r.watcher.Watching(d) {
-			unwatched.Add(d)
-		}
-	}
-
-	event.MissingDeps = missing
-	event.UnwatchedDeps = unwatched
-	event.UsedDeps = used
-	event.UpdatedAt = time.Now().UTC()
-
-	for _, d := range unwatched.List() {
-		// With deduplication, the leader gets the data. But it does not share each
-		// type of dependency.
-		if isLeader || !d.CanShare() {
-			r.watcher.Add(d)
-		}
-	}
-	return missing.Len() == 0
-}
-
-// waitForQuiescence reports that the template must wait for its "wait" timer.
-func (r *Runner) waitForQuiescence(tmpl *template.Template) bool {
-	// The timer of a different template started this run.
-	if r.quiescenceRun != nil && r.quiescenceRun != tmpl {
-		return true
-	}
-	q, ok := r.quiescenceMap[tmpl.ID()]
-	if ok {
-		q.tick()
-	}
-	return ok
-}
-
-// renderTemplate writes the files of a template that has all its data. If the
-// destination changes, it adds the command of the template to runCtx.
-func (r *Runner) renderTemplate(event *RenderEvent, result *template.ExecuteResult,
-	c *config.TemplateConfig, runCtx *templateRunCtx,
-) error {
-	log.Printf("[DEBUG] (runner) rendering %s", c.Display())
-
-	if err := r.writeFiles(event.Template.ID(), result.Writes); err != nil {
-		return err
-	}
-	rendered, err := r.rendererFn(&renderer.RenderInput{
-		Backup:         config.BoolVal(c.Backup),
-		Contents:       result.Output,
-		CreateDestDirs: config.BoolVal(c.CreateDestDirs),
-		Dry:            r.dry,
-		DryStream:      r.outStream,
-		Path:           config.StringVal(c.Destination),
-		Perms:          config.FileModeVal(c.Perms),
-		User:           config.StringVal(c.User),
-		Group:          config.StringVal(c.Group),
-	})
-	if err != nil {
-		return err
-	}
-
-	// WouldRender is also true when the file has the same contents and the program
-	// did not write it. Only a write starts the command.
-	renderTime := time.Now().UTC()
-	if rendered.WouldRender {
-		event.WouldRender = true
-		event.LastWouldRender = renderTime
-	}
-	if !rendered.DidRender {
-		return nil
-	}
-	log.Printf("[INFO] (runner) rendered %s", c.Display())
-	event.DidRender = true
-	event.LastDidRender = renderTime
-	event.Contents = rendered.Contents
-	if !r.dry {
-		runCtx.addCommand(c)
-	}
-	return nil
-}
-
-// writeFiles writes the files of the template function writeToFile. It does not
-// write a file again when its writes are the same as the last time and the file
-// exists. So the flag "append" adds each text one time.
-func (r *Runner) writeFiles(id string, writes []template.FileWrite) error {
-	for _, group := range template.GroupWrites(writes) {
-		path := group[0].Path
-		if r.dry {
-			for _, w := range group {
-				if _, err := fmt.Fprintf(r.outStream, "> %s\n%s\n", path, w.Contents); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-
-		key, digest := id+" "+path, template.DigestWrites(group)
-		if _, err := os.Lstat(path); err == nil && r.fileWrites[key] == digest {
-			continue
-		}
-		if err := template.WriteFiles(group); err != nil {
-			return err
-		}
-		r.fileWrites[key] = digest
-	}
-	return nil
-}
-
-// init() creates the Runner's underlying data structures and returns an error
-// if any problems occur.
-func (r *Runner) init(clients *dep.ClientSet) error {
-	// Ensure default configuration values
-	r.config = config.DefaultConfig().Merge(r.config)
-	r.config.Finalize()
-
-	// Print the final config for debugging
-	result, err := json.Marshal(r.config)
-	if err != nil {
-		return err
-	}
-	log.Printf("[DEBUG] (runner) final config: %s", result)
-
-	clients.SetOpenBaoLease(dep.OpenBaoLease{
-		DefaultDuration:  config.TimeDurationVal(r.config.OpenBao.DefaultLeaseDuration),
-		RenewalThreshold: *r.config.OpenBao.LeaseRenewalThreshold,
-	})
-
-	// Create the watcher
-	r.watcher = newWatcher(r.config, clients)
-
-	numTemplates := len(*r.config.Templates)
-	templates := make([]*template.Template, 0, numTemplates)
-
-	// Iterate over each TemplateConfig, creating a new Template resource for each
-	// entry. Templates are parsed and saved, and a map of templates to their
-	// config templates is kept so templates can lookup their commands and output
-	// destinations.
-	for _, ctmpl := range *r.config.Templates {
-		leftDelim := config.StringVal(ctmpl.LeftDelim)
-		if leftDelim == "" {
-			leftDelim = config.StringVal(r.config.DefaultDelims.Left)
-		}
-		rightDelim := config.StringVal(ctmpl.RightDelim)
-		if rightDelim == "" {
-			rightDelim = config.StringVal(r.config.DefaultDelims.Right)
-		}
-
-		tmpl, err := template.NewTemplate(&template.NewTemplateInput{
-			Source:           config.StringVal(ctmpl.Source),
-			Contents:         config.StringVal(ctmpl.Contents),
-			ErrMissingKey:    config.BoolVal(ctmpl.ErrMissingKey),
-			ErrFatal:         config.BoolVal(ctmpl.ErrFatal),
-			LeftDelim:        leftDelim,
-			RightDelim:       rightDelim,
-			ExtFuncMap:       ctmpl.ExtFuncMap,
-			FunctionDenylist: ctmpl.FunctionDenylist,
-			SandboxPath:      config.StringVal(ctmpl.SandboxPath),
-			Destination:      config.StringVal(ctmpl.Destination),
-			Config:           ctmpl,
-			ReaderFunc:       r.config.ReaderFunc,
-		})
-		if err != nil {
-			return err
-		}
-
-		templates = append(templates, tmpl)
-	}
-
-	// Convert the map of templates (which was only used to ensure uniqueness)
-	// back into an array of templates.
-	r.templates = templates
-
-	r.renderEvents = make(map[string]*RenderEvent, numTemplates)
-
-	if *r.config.Dedup.Enabled {
-		if r.config.Once {
-			log.Printf("[INFO] (runner) disabling de-duplication in once mode")
-		} else {
-			r.dedup, err = NewDedupManager(r.config.Dedup, clients, r.brain, r.templates)
-			if err != nil {
-				return err
-			}
-		}
-	}
-
-	return nil
 }
 
 // diffAndUpdateDeps iterates through the current map of dependencies on this
@@ -1095,11 +654,6 @@ func (r *Runner) diffAndUpdateDeps(depsMap map[string]dep.Dependency) {
 	}
 
 	r.dependencies = depsMap
-}
-
-// TemplateConfigFor returns the TemplateConfig for the given Template
-func (r *Runner) templateConfigFor(tmpl *template.Template) *config.TemplateConfig {
-	return tmpl.Config()
 }
 
 // TemplateConfigMapping returns a mapping between the template ID and the set
@@ -1149,105 +703,6 @@ func (r *Runner) allTemplatesRendered() bool {
 	return true
 }
 
-// templateEnv gives the variables for the template function env. They have
-// priority over the environment of the program.
-func (r *Runner) templateEnv() []string {
-	return append(connectionEnv(r.config), r.customEnv()...)
-}
-
-// commandEnv gives the environment of a command. The lists and pristine in the
-// env block apply to the connection variables, but not to the variables in
-// Runner.Env. A program that contains this package sets Runner.Env.
-func (r *Runner) commandEnv(c *config.EnvConfig) []string {
-	env := c.Copy()
-	env.Custom = append(r.customEnv(), env.Custom...)
-	return env.EnvWith(connectionEnv(r.config))
-}
-
-// customEnv gives the variables in Runner.Env, in the order of their names.
-func (r *Runner) customEnv() []string {
-	env := make([]string, 0, len(r.Env))
-	for name, value := range r.Env {
-		env = append(env, name+"="+value)
-	}
-	sort.Strings(env)
-	return env
-}
-
-// connectionEnv gives the variables that configure the miso and bao commands in
-// the same way as this program. The variables contain no credentials. A command
-// can read a token from the environment of the program or from a token file.
-func connectionEnv(c *config.Config) []string {
-	miso, bao := c.Miso, c.OpenBao
-	optional := []struct {
-		name  string
-		value *string
-	}{
-		{"MISO_HTTP_ADDR", miso.Address},
-		{"MISO_HTTP_TOKEN_FILE", miso.TokenFile},
-		{"BAO_ADDR", bao.Address},
-		{"BAO_CLIENT_CERT", bao.SSL.Cert},
-		{"BAO_CLIENT_KEY", bao.SSL.Key},
-		{"BAO_CAPATH", bao.SSL.CaPath},
-		{"BAO_CACERT", bao.SSL.CaCert},
-		{"BAO_CACERT_BYTES", bao.SSL.CaCertBytes},
-		{"BAO_TLS_SERVER_NAME", bao.SSL.ServerName},
-	}
-	env := []string{
-		"MISO_HTTP_SSL=" + strconv.FormatBool(config.BoolVal(miso.SSL.Enabled)),
-		"MISO_HTTP_SSL_VERIFY=" + strconv.FormatBool(config.BoolVal(miso.SSL.Verify)),
-	}
-	for _, v := range optional {
-		if config.StringPresent(v.value) {
-			env = append(env, v.name+"="+config.StringVal(v.value))
-		}
-	}
-	if !config.BoolVal(bao.SSL.Verify) {
-		env = append(env, "BAO_SKIP_VERIFY=true")
-	}
-	return env
-}
-
-// storePid is used to write out a PID file to disk.
-func (r *Runner) storePid() error {
-	path := config.StringVal(r.config.PidFile)
-	if path == "" {
-		return nil
-	}
-
-	log.Printf("[INFO] creating pid file at %q", path)
-
-	// Other users and tools read the PID file, but only the owner can change it.
-	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil { //nolint:gosec // G306: see above.
-		return fmt.Errorf("runner: could not write pid file: %w", err)
-	}
-	return nil
-}
-
-// deletePid is used to remove the PID on exit.
-func (r *Runner) deletePid() error {
-	path := config.StringVal(r.config.PidFile)
-	if path == "" {
-		return nil
-	}
-
-	log.Printf("[DEBUG] removing pid file at %q", path)
-
-	stat, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("runner: could not remove pid file: %s", err)
-	}
-	if stat.IsDir() {
-		return fmt.Errorf("runner: specified pid file path is directory")
-	}
-
-	err = os.Remove(path)
-	if err != nil {
-		return fmt.Errorf("runner: could not remove pid file: %s", err)
-	}
-	return nil
-}
-
 // SetOutStream modifies runner output stream. Defaults to stdout.
 func (r *Runner) SetOutStream(out io.Writer) {
 	r.outStream = out
@@ -1256,195 +711,4 @@ func (r *Runner) SetOutStream(out io.Writer) {
 // SetErrStream modifies runner error stream. Defaults to stderr.
 func (r *Runner) SetErrStream(err io.Writer) {
 	r.errStream = err
-}
-
-// spawnChildInput is used as input to spawn a child process.
-type spawnChildInput struct {
-	Stdin        io.Reader
-	Stdout       io.Writer
-	Stderr       io.Writer
-	Command      []string
-	Timeout      time.Duration
-	Env          []string
-	ReloadSignal os.Signal
-	KillSignal   os.Signal
-	KillTimeout  time.Duration
-	Splay        time.Duration
-}
-
-// spawnChild spawns a child process with the given inputs and returns the
-// resulting child.
-func spawnChild(i *spawnChildInput) (*child.Child, error) {
-	args, subshell, err := child.CommandPrep(i.Command)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed parsing command")
-	}
-	child, err := child.New(&child.NewInput{
-		Stdin:        i.Stdin,
-		Stdout:       i.Stdout,
-		Stderr:       i.Stderr,
-		Command:      args[0],
-		Args:         args[1:],
-		Env:          i.Env,
-		Timeout:      i.Timeout,
-		ReloadSignal: i.ReloadSignal,
-		KillSignal:   i.KillSignal,
-		KillTimeout:  i.KillTimeout,
-		Splay:        i.Splay,
-		Setpgid:      subshell, // setpgid for subshells to propagate signals
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "error creating child")
-	}
-
-	if err := child.Start(); err != nil {
-		return nil, errors.Wrap(err, "child")
-	}
-	return child, nil
-}
-
-// quiescence is an internal representation of a single template's quiescence
-// state.
-type quiescence struct {
-	template *template.Template
-	min      time.Duration
-	max      time.Duration
-	ch       chan *template.Template
-	timer    *time.Timer
-	deadline time.Time
-}
-
-// newQuiescence creates a new quiescence timer for the given template.
-func newQuiescence(ch chan *template.Template, min, max time.Duration, t *template.Template) *quiescence {
-	return &quiescence{
-		template: t,
-		min:      min,
-		max:      max,
-		ch:       ch,
-	}
-}
-
-// tick updates the minimum quiescence timer.
-func (q *quiescence) tick() {
-	now := time.Now()
-
-	// If this is the first tick, set up the timer and calculate the max
-	// deadline.
-	if q.timer == nil {
-		q.timer = time.NewTimer(q.min)
-		go func() {
-			<-q.timer.C
-			q.ch <- q.template
-		}()
-
-		q.deadline = now.Add(q.max)
-		return
-	}
-
-	// Snooze the timer for the min time, or snooze less if we are coming
-	// up against the max time. If the timer has already fired and the reset
-	// doesn't work that's ok because we guarantee that the channel gets our
-	// template which means that we are obsolete and a fresh quiescence will
-	// be set up.
-	if now.Add(q.min).Before(q.deadline) {
-		q.timer.Reset(q.min)
-	} else if dur := q.deadline.Sub(now); dur > 0 {
-		q.timer.Reset(dur)
-	}
-}
-
-// findCommand searches the list of template configs for the given command and
-// returns it if it exists.
-func findCommand(c *config.TemplateConfig, templates []*config.TemplateConfig) *config.TemplateConfig {
-	needle := c.Exec.Command
-	for _, t := range templates {
-		if reflect.DeepEqual(needle, t.Exec.Command) {
-			return t
-		}
-	}
-	return nil
-}
-
-// NewClientSet creates a new client set from the given config.
-func NewClientSet(c *config.Config) (*dep.ClientSet, error) {
-	clients := dep.NewClientSet()
-
-	if err := clients.CreateMisoClient(&dep.CreateMisoClientInput{
-		Address:                      config.StringVal(c.Miso.Address),
-		Namespace:                    config.StringVal(c.Miso.Namespace),
-		Token:                        config.StringVal(c.Miso.Token),
-		TokenFile:                    config.StringVal(c.Miso.TokenFile),
-		AuthEnabled:                  config.BoolVal(c.Miso.Auth.Enabled),
-		AuthUsername:                 config.StringVal(c.Miso.Auth.Username),
-		AuthPassword:                 config.StringVal(c.Miso.Auth.Password),
-		SSLEnabled:                   config.BoolVal(c.Miso.SSL.Enabled),
-		SSLVerify:                    config.BoolVal(c.Miso.SSL.Verify),
-		SSLCert:                      config.StringVal(c.Miso.SSL.Cert),
-		SSLKey:                       config.StringVal(c.Miso.SSL.Key),
-		SSLCACert:                    config.StringVal(c.Miso.SSL.CaCert),
-		SSLCAPath:                    config.StringVal(c.Miso.SSL.CaPath),
-		ServerName:                   config.StringVal(c.Miso.SSL.ServerName),
-		TransportDialKeepAlive:       config.TimeDurationVal(c.Miso.Transport.DialKeepAlive),
-		TransportDialTimeout:         config.TimeDurationVal(c.Miso.Transport.DialTimeout),
-		TransportDisableKeepAlives:   config.BoolVal(c.Miso.Transport.DisableKeepAlives),
-		TransportIdleConnTimeout:     config.TimeDurationVal(c.Miso.Transport.IdleConnTimeout),
-		TransportMaxIdleConns:        config.IntVal(c.Miso.Transport.MaxIdleConns),
-		TransportMaxIdleConnsPerHost: config.IntVal(c.Miso.Transport.MaxIdleConnsPerHost),
-		TransportMaxConnsPerHost:     config.IntVal(c.Miso.Transport.MaxConnsPerHost),
-		TransportTLSHandshakeTimeout: config.TimeDurationVal(c.Miso.Transport.TLSHandshakeTimeout),
-	}); err != nil {
-		return nil, fmt.Errorf("runner: %s", err)
-	}
-
-	if err := clients.CreateOpenBaoClient(&dep.CreateOpenBaoClientInput{
-		Address:                      config.StringVal(c.OpenBao.Address),
-		Namespace:                    config.StringVal(c.OpenBao.Namespace),
-		Token:                        config.StringVal(c.OpenBao.Token),
-		UnwrapToken:                  config.BoolVal(c.OpenBao.UnwrapToken),
-		SSLEnabled:                   config.BoolVal(c.OpenBao.SSL.Enabled),
-		SSLVerify:                    config.BoolVal(c.OpenBao.SSL.Verify),
-		SSLCert:                      config.StringVal(c.OpenBao.SSL.Cert),
-		SSLKey:                       config.StringVal(c.OpenBao.SSL.Key),
-		SSLCACert:                    config.StringVal(c.OpenBao.SSL.CaCert),
-		SSLCACertBytes:               config.StringVal(c.OpenBao.SSL.CaCertBytes),
-		SSLCAPath:                    config.StringVal(c.OpenBao.SSL.CaPath),
-		ServerName:                   config.StringVal(c.OpenBao.SSL.ServerName),
-		ClientUserAgent:              config.StringVal(c.OpenBao.ClientUserAgent),
-		TLSConfig:                    c.OpenBao.TLSConfig,
-		TransportCustomDialer:        c.OpenBao.Transport.CustomDialer,
-		TransportDialKeepAlive:       config.TimeDurationVal(c.OpenBao.Transport.DialKeepAlive),
-		TransportDialTimeout:         config.TimeDurationVal(c.OpenBao.Transport.DialTimeout),
-		TransportDisableKeepAlives:   config.BoolVal(c.OpenBao.Transport.DisableKeepAlives),
-		TransportIdleConnTimeout:     config.TimeDurationVal(c.OpenBao.Transport.IdleConnTimeout),
-		TransportMaxIdleConns:        config.IntVal(c.OpenBao.Transport.MaxIdleConns),
-		TransportMaxIdleConnsPerHost: config.IntVal(c.OpenBao.Transport.MaxIdleConnsPerHost),
-		TransportMaxConnsPerHost:     config.IntVal(c.OpenBao.Transport.MaxConnsPerHost),
-		TransportTLSHandshakeTimeout: config.TimeDurationVal(c.OpenBao.Transport.TLSHandshakeTimeout),
-		K8SAuthRoleName:              config.StringVal(c.OpenBao.K8SAuthRoleName),
-		K8SServiceAccountTokenPath:   config.StringVal(c.OpenBao.K8SServiceAccountTokenPath),
-		K8SServiceAccountToken:       config.StringVal(c.OpenBao.K8SServiceAccountToken),
-		K8SServiceMountPath:          config.StringVal(c.OpenBao.K8SServiceMountPath),
-	}); err != nil {
-		return nil, fmt.Errorf("runner: %s", err)
-	}
-
-	return clients, nil
-}
-
-// newWatcher creates a new watcher.
-func newWatcher(c *config.Config, clients *dep.ClientSet) *watch.Watcher {
-	log.Printf("[INFO] (runner) creating watcher")
-
-	return watch.NewWatcher(&watch.NewWatcherInput{
-		Clients:            clients,
-		MaxStale:           config.TimeDurationVal(c.MaxStale),
-		Once:               c.Once,
-		BlockQueryWaitTime: config.TimeDurationVal(c.BlockQueryWaitTime),
-		RetryFuncMiso:      watch.RetryFunc(c.Miso.Retry.RetryFunc()),
-		FailLookupErrors:   c.ErrOnFailedLookup,
-		// TODO: Add a reasonable default retry - right now this only affects
-		// "local" dependencies like reading a file from disk.
-		RetryFuncDefault: nil,
-		RetryFuncOpenBao: watch.RetryFunc(c.OpenBao.Retry.RetryFunc()),
-	})
 }

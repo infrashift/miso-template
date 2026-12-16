@@ -36,7 +36,7 @@ func TestDedupWatch_AsksTheLeaderForNewData(t *testing.T) {
 	client, err := misoapi.NewClient(&misoapi.Config{Address: server.URL})
 	require.NoError(t, err)
 
-	watch := newDedupWatch("k", time.Second)
+	watch := newDedupWatch(t.Context(), "k", time.Second)
 	pair, err := watch.next(client)
 	require.NoError(t, err)
 	require.Nil(t, pair, "the old data must not appear")

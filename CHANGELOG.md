@@ -140,6 +140,10 @@ CalVer number.
   if a number is too large. `minimum` and `maximum` accept large unsigned
   numbers.
 - `in` gives `false` for a value that does not exist.
+- When an error stops the program, the program also stops its child process and
+  removes its PID file. In consul-template, the child process continued.
+- With deduplication, an instance that waits for a lock stops immediately. The
+  next leader can start sooner.
 
 ### Security
 

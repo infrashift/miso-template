@@ -79,6 +79,7 @@ Read these conditions before you use this mode:
 
 - When the child process stops, Miso Template also stops. It does not start the
   child process again. The scheduler or systemd must do that.
+- When an error stops Miso Template, it also stops the child process.
 - The child process must stay in the foreground.
 - The child process starts only after the program writes every template one time.
 - There can be only one child process. But each template can also have a command.

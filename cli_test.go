@@ -6,7 +6,10 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -15,15 +18,11 @@ import (
 	gatedio "github.com/hashicorp/go-gatedio"
 	"github.com/infrashift/miso-template/config"
 	"github.com/infrashift/miso-template/signals"
-	"github.com/infrashift/miso-template/test"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCLI_ParseFlags(t *testing.T) {
-	f, err := os.CreateTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(f.Name())
+	source := filepath.Join(t.TempDir(), "config.cue")
 
 	cases := []struct {
 		name string
@@ -33,7 +32,7 @@ func TestCLI_ParseFlags(t *testing.T) {
 	}{
 		{
 			"config",
-			[]string{"-config", f.Name()},
+			[]string{"-config", source},
 			&config.Config{},
 			false,
 		},
@@ -894,13 +893,14 @@ func TestCLI_ParseFlags(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			out := gatedio.NewByteBuffer()
-			cli := NewCLI(out, out)
-
-			a, _, _, _, err := cli.ParseFlags(tc.f)
+			o, err := parseOptions(tc.f)
 			if (err != nil) != tc.err {
 				t.Fatal(err)
 			}
+			if tc.err {
+				return
+			}
+			a := o.config
 			a.Finalize()
 
 			var e *config.Config
@@ -920,7 +920,7 @@ func TestCLI_ParseFlags(t *testing.T) {
 			}
 
 			if !reflect.DeepEqual(e, a) {
-				t.Errorf("Config diff: %soutput: %q", e.Diff(a), out)
+				t.Errorf("Config diff: %s", e.Diff(a))
 			}
 		})
 	}
@@ -935,7 +935,7 @@ func TestCLI_Run(t *testing.T) {
 		{
 			"help",
 			[]string{"-h"},
-			func(t *testing.T, i int, s string) {
+			func(t *testing.T, i int, _ string) {
 				if i != 0 {
 					t.Error("expected 0 exit")
 				}
@@ -944,7 +944,7 @@ func TestCLI_Run(t *testing.T) {
 		{
 			"version",
 			[]string{"-v"},
-			func(t *testing.T, i int, s string) {
+			func(t *testing.T, i int, _ string) {
 				if i != 0 {
 					t.Error("expected 0 exit")
 				}
@@ -976,104 +976,84 @@ func TestCLI_Run(t *testing.T) {
 	}
 
 	t.Run("once", func(t *testing.T) {
-		f, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(f.Name())
-		if _, err := f.WriteString(`{{ key "once-foo" }}`); err != nil {
-			t.Fatal(err)
-		}
-
-		dest, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(dest.Name())
-
+		source, dest := filepath.Join(t.TempDir(), "in"), filepath.Join(t.TempDir(), "out")
+		require.NoError(t, os.WriteFile(source, []byte(`{{ key "once-foo" }}`), 0o600))
 		testMiso.SetKVString(t, "once-foo", "bar")
-
-		out := gatedio.NewByteBuffer()
-		cli := NewCLI(out, out)
-
-		ch := make(chan int, 1)
-		go func() {
-			ch <- cli.Run([]string{
-				"miso-template",
-				"-once",
-				"-wait", "30s", // should not wait
-				"-miso-addr", testMiso.HTTPAddr,
-				"-openbao-renew-token=false",
-				"-template", f.Name() + ":" + dest.Name(),
-			})
-		}()
-
-		select {
-		case status := <-ch:
-			if status != ExitCodeOK {
-				t.Errorf("\nexp: %#v\nact: %#v", ExitCodeOK, status)
-			}
-			b, err := os.ReadFile(dest.Name())
-			if err != nil {
-				t.Errorf("\nerror reading file: %s\nout: %s", err, out.String())
-			}
-			contents := string(b)
-			if !strings.Contains("bar", contents) {
-				t.Errorf("\nexp: %v\nact: %v\nout: %s", "bar", contents, out.String())
-			}
-		case <-time.After(2 * time.Second):
-			t.Errorf("timeout: %q", out.String())
-		}
+		_, exit, out := startCLI(t, "",
+			"-once",
+			"-wait", "30s", // The once mode ignores this time.
+			"-openbao-renew-token=false",
+			"-template", source+":"+dest)
+		waitExit(t, ExitCodeOK, exit, out)
+		require.Equal(t, "bar", readFile(t, dest))
 	})
 
 	t.Run("reload", func(t *testing.T) {
-		f, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(f.Name())
-		if _, err := f.WriteString(`hello`); err != nil {
-			t.Fatal(err)
-		}
+		source, dest := filepath.Join(t.TempDir(), "in"), filepath.Join(t.TempDir(), "out")
+		require.NoError(t, os.WriteFile(source, []byte("first"), 0o600))
+		cli, exit, out := startCLI(t, "", "-template", source+":"+dest)
+		waitFor(t, dest, "first")
 
-		out := gatedio.NewByteBuffer()
-		cli := NewCLI(out, out)
-		defer cli.stop()
-
-		ch := make(chan int, 1)
-		go func() {
-			ch <- cli.Run([]string{
-				"miso-template",
-				"-dry",
-				"-miso-addr", testMiso.HTTPAddr,
-				"-template", f.Name(),
-			})
-		}()
-
-		// Wait for the file to be available
-		test.WaitForContents(t, 2*time.Second, f.Name(), "hello")
-
-		// Write new contents, which wil not be picked up until a reload
-		if _, err := f.WriteString(`world`); err != nil {
-			t.Fatal(err)
-		}
-
-		// Trigger a reload
+		// The program reads the source again only after the signal.
+		require.NoError(t, os.WriteFile(source, []byte("second"), 0o600))
 		cli.signalCh <- syscall.SIGHUP
-
-		// Wait for the file contents
-		test.WaitForContents(t, 2*time.Second, f.Name(), "helloworld")
-
-		// We are done now
+		waitFor(t, dest, "second")
 		cli.stop()
-
-		select {
-		case status := <-ch:
-			if status != ExitCodeOK {
-				t.Errorf("\nexp: %#v\nact: %#v", status, ExitCodeOK)
-			}
-		case <-time.After(2 * time.Second):
-			t.Errorf("timeout: %q", out.String())
-		}
+		waitExit(t, ExitCodeOK, exit, out)
 	})
+}
+
+// TestCLI_onceInFile checks that the option once also has an effect in a file.
+func TestCLI_onceInFile(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "out")
+	_, exit, out := startCLI(t, `once: true, template: [{contents: "x", destination: "`+dest+`"}]`)
+	waitExit(t, ExitCodeOK, exit, out)
+	require.Equal(t, "x", readFile(t, dest))
+}
+
+// TestCLI_errorStopsChild checks that an error of a template also stops the child
+// process and removes the PID file.
+func TestCLI_errorStopsChild(t *testing.T) {
+	dir := t.TempDir()
+	input, pid, childPID := filepath.Join(dir, "in"), filepath.Join(dir, "pid"), filepath.Join(dir, "child")
+	require.NoError(t, os.WriteFile(input, []byte("good"), 0o600))
+	cfg := `pid_file: "` + pid + `"
+exec: command: ["/bin/sh", "-c", "echo $$ > ` + childPID + `; exec sleep 30"]
+template: [{
+	contents: "{{ if eq (file \"` + input + `\") \"bad\" }}{{ parseInt \"x\" }}{{ end }}"
+	destination: "` + filepath.Join(dir, "out") + `"
+}]`
+	_, exit, out := startCLI(t, cfg)
+	require.Eventually(t, func() bool {
+		text, err := os.ReadFile(childPID) //nolint:gosec // G304: the test gives the path.
+		return err == nil && len(text) > 0
+	}, runTimeout, 20*time.Millisecond)
+	child, err := strconv.Atoi(strings.TrimSpace(readFile(t, childPID)))
+	require.NoError(t, err)
+	require.NoError(t, syscall.Kill(child, 0))
+	require.FileExists(t, pid)
+
+	require.NoError(t, os.WriteFile(input, []byte("bad"), 0o600))
+	waitExit(t, ExitCodeRunnerError, exit, out)
+	require.ErrorIs(t, syscall.Kill(child, 0), syscall.ESRCH)
+	require.NoFileExists(t, pid)
+}
+
+// TestUsage checks that the help has all the options and no other option.
+func TestUsage(t *testing.T) {
+	documented := map[string]bool{"v": true}
+	for _, match := range regexp.MustCompile(`(?m)^ {2}(?:-\w, )?-([\w-]+)`).FindAllStringSubmatch(usage, -1) {
+		documented[match[1]] = true
+		_, err := parseOptions([]string{"-" + match[1] + "=?"})
+		if err != nil {
+			require.NotContains(t, err.Error(), "not defined", match[1])
+		}
+	}
+	source, err := os.ReadFile("options.go")
+	require.NoError(t, err)
+	names := regexp.MustCompile(`f\.\w+\((?:&[\w.]+, )?"([\w-]+)"`).FindAllStringSubmatch(string(source), -1)
+	require.Greater(t, len(names), 70)
+	for _, match := range names {
+		require.True(t, documented[match[1]], "the help does not have the option -%s", match[1])
+	}
 }

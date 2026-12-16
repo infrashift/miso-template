@@ -6,6 +6,7 @@ package manager
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -96,6 +97,7 @@ func TestRunner_Receive(t *testing.T) {
 }
 
 func TestRunner_Run(t *testing.T) {
+	dir := t.TempDir()
 	cases := []struct {
 		name   string
 		before func(*testing.T, *Runner)
@@ -149,7 +151,7 @@ func TestRunner_Run(t *testing.T) {
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, _ *Runner, out string) {
 				if _, err := os.Stat("/foo/bar"); err == nil {
 					t.Errorf("expected file to not exist")
 				}
@@ -170,7 +172,7 @@ func TestRunner_Run(t *testing.T) {
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, r *Runner, _ string) {
 				select {
 				case <-r.RenderEventCh():
 				case <-time.After(time.Second):
@@ -205,7 +207,7 @@ func TestRunner_Run(t *testing.T) {
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, r *Runner, _ string) {
 				select {
 				case <-r.RenderEventCh():
 				case <-time.After(time.Second):
@@ -240,7 +242,7 @@ func TestRunner_Run(t *testing.T) {
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, r *Runner, _ string) {
 				select {
 				case <-r.RenderEventCh():
 				case <-time.After(time.Second):
@@ -324,7 +326,7 @@ func TestRunner_Run(t *testing.T) {
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, r *Runner, _ string) {
 				select {
 				case <-r.RenderEventCh():
 				case <-time.After(time.Second):
@@ -351,7 +353,7 @@ func TestRunner_Run(t *testing.T) {
 		},
 		{
 			"runs_commands",
-			func(t *testing.T, r *Runner) {
+			func(_ *testing.T, r *Runner) {
 				r.dry = false
 			},
 			&config.Config{
@@ -359,12 +361,12 @@ func TestRunner_Run(t *testing.T) {
 					&config.TemplateConfig{
 						Contents:    config.String("hello"),
 						Command:     []string{"echo 123"},
-						Destination: config.String("/tmp/ct-runs_commands_a"),
+						Destination: config.String(filepath.Join(dir, "ct-runs_commands_a")),
 					},
 					&config.TemplateConfig{
 						Contents:    config.String("world"),
 						Command:     []string{"echo 456"},
-						Destination: config.String("/tmp/ct-runs_commands_b"),
+						Destination: config.String(filepath.Join(dir, "ct-runs_commands_b")),
 					},
 				},
 			},
@@ -384,9 +386,6 @@ func TestRunner_Run(t *testing.T) {
 				if l := len(times); l != 2 {
 					t.Errorf("\nexp: %#v\nact: %#v", 2, l)
 				}
-
-				os.Remove("/tmp/ct-runs_commands_a")
-				os.Remove("/tmp/ct-runs_commands_b")
 			},
 			false,
 		},
@@ -394,7 +393,7 @@ func TestRunner_Run(t *testing.T) {
 			"no_command_if_same_template",
 			func(t *testing.T, r *Runner) {
 				r.dry = false
-				if err := os.WriteFile("/tmp/ct-no_command_if_same_template", []byte("hello"), 0o644); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "ct-no_command_if_same_template"), []byte("hello"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -403,22 +402,21 @@ func TestRunner_Run(t *testing.T) {
 					&config.TemplateConfig{
 						Contents:    config.String("hello"),
 						Command:     []string{"echo 123"},
-						Destination: config.String("/tmp/ct-no_command_if_same_template"),
+						Destination: config.String(filepath.Join(dir, "ct-no_command_if_same_template")),
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, _ *Runner, out string) {
 				exp := ""
 				if out != exp {
 					t.Errorf("\nexp: %#v\nact: %#v", exp, out)
 				}
-				os.Remove("/tmp/ct-no_command_if_same_template_a")
 			},
 			false,
 		},
 		{
 			"no_duplicate_commands",
-			func(t *testing.T, r *Runner) {
+			func(_ *testing.T, r *Runner) {
 				r.dry = false
 			},
 			&config.Config{
@@ -426,30 +424,28 @@ func TestRunner_Run(t *testing.T) {
 					&config.TemplateConfig{
 						Contents:    config.String("hello"),
 						Command:     []string{"echo 123"},
-						Destination: config.String("/tmp/ct-no_duplicate_commands_a"),
+						Destination: config.String(filepath.Join(dir, "ct-no_duplicate_commands_a")),
 					},
 					&config.TemplateConfig{
 						Contents:    config.String("world"),
 						Command:     []string{"echo 123"},
-						Destination: config.String("/tmp/ct-no_duplicate_commands_b"),
+						Destination: config.String(filepath.Join(dir, "ct-no_duplicate_commands_b")),
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, _ *Runner, out string) {
 				// There should only be one 123, even though the command was there
 				// twice
 				exp := "123\n"
 				if out != exp {
 					t.Errorf("\nexp: %#v\nact: %#v", exp, out)
 				}
-				os.Remove("/tmp/ct-no_duplicate_commands_a")
-				os.Remove("/tmp/ct-no_duplicate_commands_b")
 			},
 			false,
 		},
 		{
 			"env",
-			func(t *testing.T, r *Runner) {
+			func(_ *testing.T, r *Runner) {
 				r.dry = false
 				r.config.Miso.Address = config.String("1.2.3.4")
 			},
@@ -458,23 +454,21 @@ func TestRunner_Run(t *testing.T) {
 					&config.TemplateConfig{
 						Contents:    config.String("hello"),
 						Command:     []string{"env"},
-						Destination: config.String("/tmp/ct-env_a"),
+						Destination: config.String(filepath.Join(dir, "ct-env_a")),
 					},
 				},
 			},
-			func(t *testing.T, r *Runner, out string) {
+			func(t *testing.T, _ *Runner, out string) {
 				exp := "MISO_HTTP_ADDR=1.2.3.4"
 				if !strings.Contains(out, exp) {
 					t.Errorf("\nexp: %#v\nact: %#v", exp, out)
 				}
-				os.Remove("/tmp/ct-env_a")
 			},
 			false,
 		},
 	}
 
 	for i, tc := range cases {
-		tc := tc
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			var out bytes.Buffer
 
@@ -506,24 +500,16 @@ func TestRunner_Run(t *testing.T) {
 
 func TestRunner_Start(t *testing.T) {
 	t.Run("store_pid", func(t *testing.T) {
-		pid, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(pid.Name())
+		pid := filepath.Join(t.TempDir(), "pid")
 
-		out, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(out.Name())
+		out := filepath.Join(t.TempDir(), "out")
 
 		c := config.DefaultConfig().Merge(&config.Config{
-			PidFile: config.String(pid.Name()),
+			PidFile: config.String(pid),
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String("test"),
-					Destination: config.String(out.Name()),
+					Destination: config.String(out),
 				},
 			},
 		})
@@ -541,7 +527,7 @@ func TestRunner_Start(t *testing.T) {
 		case err := <-r.ErrCh:
 			t.Fatal(err)
 		case <-r.renderedCh:
-			c, err := os.ReadFile(pid.Name())
+			c, err := os.ReadFile(pid) //nolint:gosec // G304: the test gives the path.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -554,17 +540,13 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("run_no_deps", func(t *testing.T) {
-		out, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(out.Name())
+		out := filepath.Join(t.TempDir(), "out")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`test`),
-					Destination: config.String(out.Name()),
+					Destination: config.String(out),
 				},
 			},
 		})
@@ -582,7 +564,7 @@ func TestRunner_Start(t *testing.T) {
 		case err := <-r.ErrCh:
 			t.Fatal(err)
 		case <-r.renderedCh:
-			act, err := os.ReadFile(out.Name())
+			act, err := os.ReadFile(out) //nolint:gosec // G304: the test gives the path.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -598,11 +580,7 @@ func TestRunner_Start(t *testing.T) {
 	t.Run("single_dependency", func(t *testing.T) {
 		testMiso.SetKVString(t, "single-dep-foo", "bar")
 
-		out, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(out.Name())
+		out := filepath.Join(t.TempDir(), "out")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Miso: &config.MisoConfig{
@@ -611,7 +589,7 @@ func TestRunner_Start(t *testing.T) {
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`{{ key "single-dep-foo" }}`),
-					Destination: config.String(out.Name()),
+					Destination: config.String(out),
 				},
 			},
 		})
@@ -629,7 +607,7 @@ func TestRunner_Start(t *testing.T) {
 		case err := <-r.ErrCh:
 			t.Fatal(err)
 		case <-r.renderedCh:
-			act, err := os.ReadFile(out.Name())
+			act, err := os.ReadFile(out) //nolint:gosec // G304: the test gives the path.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -646,11 +624,7 @@ func TestRunner_Start(t *testing.T) {
 		testMiso.SetKVString(t, "multipass-foo", "multipass-bar")
 		testMiso.SetKVString(t, "multipass-bar", "zip")
 
-		out, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(out.Name())
+		out := filepath.Join(t.TempDir(), "out")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Miso: &config.MisoConfig{
@@ -659,7 +633,7 @@ func TestRunner_Start(t *testing.T) {
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`{{ key (key "multipass-foo") }}`),
-					Destination: config.String(out.Name()),
+					Destination: config.String(out),
 				},
 			},
 		})
@@ -677,7 +651,7 @@ func TestRunner_Start(t *testing.T) {
 		case err := <-r.ErrCh:
 			t.Fatal(err)
 		case <-r.renderedCh:
-			act, err := os.ReadFile(out.Name())
+			act, err := os.ReadFile(out) //nolint:gosec // G304: the test gives the path.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -691,11 +665,7 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("exec", func(t *testing.T) {
-		out, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(out.Name())
+		out := filepath.Join(t.TempDir(), "out")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Exec: &config.ExecConfig{
@@ -705,7 +675,7 @@ func TestRunner_Start(t *testing.T) {
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`test`),
-					Destination: config.String(out.Name()),
+					Destination: config.String(out),
 				},
 			},
 		})
@@ -746,11 +716,7 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("exec_once", func(t *testing.T) {
-		out, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(out.Name())
+		out := filepath.Join(t.TempDir(), "out")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Exec: &config.ExecConfig{
@@ -759,7 +725,7 @@ func TestRunner_Start(t *testing.T) {
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`test`),
-					Destination: config.String(out.Name()),
+					Destination: config.String(out),
 				},
 			},
 			Once: true,
@@ -804,12 +770,7 @@ func TestRunner_Start(t *testing.T) {
 	t.Run("exec-wait", func(t *testing.T) {
 		testMiso.SetKVString(t, "exec-wait-foo", "foo")
 
-		firstOut, err := os.CreateTemp("", "foo")
-		if err != nil {
-			t.Fatal(err)
-		}
-		os.Remove(firstOut.Name())       // remove os created file
-		defer os.Remove(firstOut.Name()) // remove template created file
+		firstOut := filepath.Join(t.TempDir(), "firstOut")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Miso: &config.MisoConfig{
@@ -821,12 +782,12 @@ func TestRunner_Start(t *testing.T) {
 			},
 			Exec: &config.ExecConfig{
 				// `cat filename` would fail if template hadn't rendered
-				Command: []string{`cat ` + firstOut.Name()},
+				Command: []string{`cat ` + firstOut},
 			},
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`{{ key "exec-wait-foo" }}`),
-					Destination: config.String(firstOut.Name()),
+					Destination: config.String(firstOut),
 				},
 			},
 		})
@@ -873,16 +834,8 @@ func TestRunner_Start(t *testing.T) {
 		testMiso.SetKVString(t, "multi-exec-wait-foo", "bar")
 		testMiso.SetKVString(t, "multi-exec-wait-bar", "bat")
 
-		firstOut, err := os.CreateTemp("", "foo")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(firstOut.Name())
-		secondOut, err := os.CreateTemp("", "bar")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(secondOut.Name())
+		firstOut := filepath.Join(t.TempDir(), "firstOut")
+		secondOut := filepath.Join(t.TempDir(), "secondOut")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Miso: &config.MisoConfig{
@@ -898,11 +851,11 @@ func TestRunner_Start(t *testing.T) {
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`{{ key "multi-exec-wait-foo" }}`),
-					Destination: config.String(firstOut.Name()),
+					Destination: config.String(firstOut),
 				},
 				&config.TemplateConfig{
 					Contents:    config.String(`{{ key "multi-exec-wait-bar" }}`),
-					Destination: config.String(secondOut.Name()),
+					Destination: config.String(secondOut),
 				},
 			},
 		})
@@ -986,7 +939,7 @@ func TestRunner_Start(t *testing.T) {
 		case err := <-r.ErrCh:
 			t.Fatal(err)
 		case <-r.renderedCh:
-			act, err := os.ReadFile(out2)
+			act, err := os.ReadFile(out2) //nolint:gosec // G304: the test gives the path.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1003,7 +956,7 @@ func TestRunner_Start(t *testing.T) {
 		case err := <-r.ErrCh:
 			t.Fatal(err)
 		case <-r.renderedCh:
-			act, err := os.ReadFile(out1)
+			act, err := os.ReadFile(out1) //nolint:gosec // G304: the test gives the path.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1039,7 +992,6 @@ func TestRunner_Start(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("timeout")
 			}
-
 		}
 
 		// Once it updates, it should not render again
@@ -1109,17 +1061,13 @@ func TestRunner_Start(t *testing.T) {
 	})
 
 	t.Run("parse_only", func(t *testing.T) {
-		out, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(out.Name())
+		out := filepath.Join(t.TempDir(), "out")
 
 		c := config.DefaultConfig().Merge(&config.Config{
 			Templates: &config.TemplateConfigs{
 				&config.TemplateConfig{
 					Contents:    config.String(`test`),
-					Destination: config.String(out.Name()),
+					Destination: config.String(out),
 				},
 			},
 			ParseOnly: true,
@@ -1137,7 +1085,6 @@ func TestRunner_Start(t *testing.T) {
 			t.Fatal("expected parse only to stop runner")
 		}
 	})
-
 }
 
 func TestRunner_quiescence(t *testing.T) {
@@ -1145,7 +1092,7 @@ func TestRunner_quiescence(t *testing.T) {
 
 	t.Run("min", func(t *testing.T) {
 		ch := make(chan *template.Template, 1)
-		q := newQuiescence(ch,
+		q := newQuiescence(ch, t.Context().Done(),
 			50*time.Millisecond, 250*time.Millisecond, tpl)
 
 		// Should not fire until we tick() it.
@@ -1174,7 +1121,7 @@ func TestRunner_quiescence(t *testing.T) {
 	// Single snooze case.
 	t.Run("snooze", func(t *testing.T) {
 		ch := make(chan *template.Template, 1)
-		q := newQuiescence(ch,
+		q := newQuiescence(ch, t.Context().Done(),
 			50*time.Millisecond, 250*time.Millisecond, tpl)
 
 		// Tick once with a small delay to simulate an update coming
@@ -1200,7 +1147,7 @@ func TestRunner_quiescence(t *testing.T) {
 	// Max time case.
 	t.Run("max", func(t *testing.T) {
 		ch := make(chan *template.Template, 1)
-		q := newQuiescence(ch,
+		q := newQuiescence(ch, t.Context().Done(),
 			50*time.Millisecond, 250*time.Millisecond, tpl)
 
 		// Keep ticking to service the min timer and make sure we get
@@ -1228,9 +1175,10 @@ func TestRunner_command(t *testing.T) {
 		name, out     string
 		input, parsed []string
 	}
-	os.Setenv("FOO", "bar")
+	t.Setenv("FOO", "bar")
 
-	parseTest := func(tc testCase) {
+	parseTest := func(t *testing.T, tc testCase) {
+		t.Helper()
 		out, _, err := child.CommandPrep(tc.input)
 		mismatchErr := "bad command parse\n   got: '%#v'\nwanted: '%#v'"
 		switch {
@@ -1242,17 +1190,18 @@ func TestRunner_command(t *testing.T) {
 			t.Errorf(mismatchErr, out, tc.parsed)
 		}
 	}
-	runTest := func(tc testCase) {
+	runTest := func(t *testing.T, tc testCase) {
+		t.Helper()
 		stdout := new(bytes.Buffer)
 		stderr := new(bytes.Buffer)
 		args, _, err := child.CommandPrep(tc.input)
 		switch {
-		case err == exec.ErrNotFound && len(args) == 0:
+		case errors.Is(err, exec.ErrNotFound) && len(args) == 0:
 			return // expected
 		case err != nil:
 			t.Fatal("unexpected error", err)
 		}
-		child, err := child.New(&child.NewInput{
+		process, err := child.New(&child.NewInput{
 			Stdin:   os.Stdin,
 			Stdout:  stdout,
 			Stderr:  stderr,
@@ -1262,12 +1211,11 @@ func TestRunner_command(t *testing.T) {
 		if err != nil {
 			t.Fatal("error creating child process:", err)
 		}
-		child.Start()
-		defer child.Stop()
-		if err != nil {
+		if err := process.Start(); err != nil {
 			t.Fatal("error starting child process:", err)
 		}
-		<-child.ExitCh()
+		defer process.Stop()
+		<-process.ExitCh()
 		switch {
 		case stderr.Len() > 0:
 			t.Errorf("unexpected error output: %s", stderr.String())
@@ -1370,20 +1318,18 @@ func TestRunner_command(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name),
 			func(t *testing.T) {
-				parseTest(tc)
+				parseTest(t, tc)
 				if len(tc.input) > 0 {
-					runTest(tc)
+					runTest(t, tc)
 				}
 			})
 	}
 }
 
 func TestRunner_commandPath(t *testing.T) {
-	PATH := os.Getenv("PATH")
-	defer os.Setenv("PATH", PATH)
-	os.Setenv("PATH", "")
+	t.Setenv("PATH", "")
 	cmd, _, err := child.CommandPrep([]string{"echo hi"})
-	if err != nil && err != exec.ErrNotFound {
+	if err != nil && !errors.Is(err, exec.ErrNotFound) {
 		t.Fatal(err)
 	}
 	if len(cmd) != 3 {
@@ -1397,7 +1343,6 @@ func TestRunner_commandPath(t *testing.T) {
 // TestRunner_stoppedWatcher verifies that dependencies can't be added to a
 // watcher that's been stopped after the first template rendering
 func TestRunner_stoppedWatcher(t *testing.T) {
-
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
 
@@ -1419,7 +1364,7 @@ func TestRunner_stoppedWatcher(t *testing.T) {
 				// We can't configure the default lease in tests because the
 				// field is global, so ensure there's a rotation_period and ttl
 				// that causes the runner to make multiple requests
-				w.Write([]byte(`{
+				_, err := w.Write([]byte(`{
   "data": {
     "data": {
       "secret": "foo"
@@ -1428,19 +1373,17 @@ func TestRunner_stoppedWatcher(t *testing.T) {
     "ttl": 1
   }
 }`))
+				if err != nil {
+					t.Error(err)
+				}
 			} else {
 				w.WriteHeader(http.StatusOK)
 			}
-
 		}))
 
 	t.Cleanup(openbaoServer.Close)
 
-	out, err := os.CreateTemp(t.TempDir(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(out.Name())
+	out := filepath.Join(t.TempDir(), "out")
 
 	c := config.DefaultConfig().Merge(&config.Config{
 		OpenBao: &config.OpenBaoConfig{
@@ -1450,7 +1393,7 @@ func TestRunner_stoppedWatcher(t *testing.T) {
 			&config.TemplateConfig{
 				Contents: config.String(
 					`{{with secret "secret/data/test1"}}{{ if .Data}}{{.Data.data.secret}}{{end}}{{end}}`),
-				Destination: config.String(out.Name()),
+				Destination: config.String(out),
 			},
 		},
 	})
@@ -1478,7 +1421,9 @@ func TestRunner_stoppedWatcher(t *testing.T) {
 	// been stopped, we fake that we've received on the DataCh so that we hit
 	// the code path that calls Run. This should never add a dependency to the
 	// watcher.
-	r.Run()
+	if err := r.Run(); err != nil {
+		t.Fatal(err)
+	}
 
 	if r.watcher.Size() != 0 {
 		t.Fatal("watcher had dependencies added after stop")

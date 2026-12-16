@@ -64,6 +64,14 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | `minimum`, `maximum` and the calculations gave an incorrect result for an unsigned number larger than the maximum of `int64`. | `template/funcs.go` | 4 | closed in phase 5 |
 | `in` caused a panic for a value that does not exist. The template package changes the panic to an error. | `template/funcs.go` | 4 | closed in phase 5 |
 | A template could lock the scratch and stop the program, because the methods of the lock were public. | `template/scratch.go` | 4 | closed in phase 5 |
+| When an error stopped the program, the child process continued without it. The PID file also stayed. | `cli.go` | 2 | closed in phase 5 |
+| A new error of a server was lost if the caller did not read the error before it. | `manager/runner.go` | 4 | closed in phase 5 |
+| After a stop, a runner with an error waited for a reader of the error without a limit. Each `wait` timer also left a goroutine. | `manager/runner.go` | 4 | closed in phase 5 |
+| `NewRunner` caused a panic for a configuration without default values. | `manager/runner.go` | 4 | closed in phase 5 |
+| With deduplication, an instance that waited for a lock stopped only after a maximum of 15 seconds. | `manager/dedup.go` | 3 | closed in phase 5 |
+| The deduplication ignored an error at the end of the compression. Then the other instances could get incomplete data. | `manager/dedup.go` | 4 | closed in phase 5 |
+| The tests of the runner and of the command read the token file of the user. | `manager/manager_test.go`, `main_test.go` | 3 | closed in phase 5 |
+| After `SIGHUP`, an error in the configuration file stops the program and its child process. The old configuration does not stay in use. | `cli.go` | 3 | open |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |
