@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# Dependabot makes pull requests for new versions of the dependencies. Each
+# pull request starts the full CI workflow, so a group holds all the updates of
+# one kind. A change of a major version gets its own pull request.
+#
+# The "licenses" gate fails if a new version has a license that ADR-0001 does
+# not accept.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/tools"]
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    ignore:
+      # go.mod replaces these modules with the local tree (ADR-0007).
+      - dependency-name: "github.com/infrashift/openmiso/*"
+    groups:
+      go-modules:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
