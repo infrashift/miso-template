@@ -31,6 +31,6 @@ description: "The program speaks to OpenMiso only, so the functions that OpenMis
 ## Consequences
 
 - The program does not work with HashiCorp Consul after phase 3.
-- The OpenMiso repository is private and has no module tags. Until it has them, `go.mod` needs a `replace` line to the local tree. The CI workflow must also get the OpenMiso modules. Ask the project owner before you push a tag.
+- The OpenMiso repository is private and has no module tags. Until it has them, `go.mod` needs a `replace` line to the local tree. The CI workflow checks out the pinned OpenMiso commit with the secret `OPENMISO_READ_TOKEN`. Ask the project owner before you push a tag.
 - The `replace` lines use the files in `../consul`, not a pinned commit. So a change in that tree can change this program.
 - The tests need the `miso` program of OpenMiso.

@@ -8,6 +8,11 @@ name: CI
 #   scripts/run.sh ci              every quality gate and the vulnerability report
 #
 # Outputs: bin/reports/ (SARIF and text reports).
+#
+# go.mod and the test server need the private OpenMiso repository in ../consul.
+# The secret OPENMISO_READ_TOKEN is a token that can only read the contents of
+# that repository. Dependabot has its own secrets, so it needs the same secret
+# there.
 on:
   push:
     branches: [miso-template]
@@ -25,6 +30,9 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: miso-template
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -32,13 +40,27 @@ jobs:
           # The ratchet gates compare with the fork commit, and the secrets
           # gate scans the history after it.
           fetch-depth: 0
+          path: miso-template
+          persist-credentials: false
+
+      - name: Read the pinned OpenMiso commit
+        id: openmiso
+        run: echo "commit=$(scripts/lock-value.sh MISO_COMMIT tools.lock)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout OpenMiso
+        uses: actions/checkout@v7
+        with:
+          repository: infrashift/openmiso
+          ref: ${{ steps.openmiso.outputs.commit }}
+          token: ${{ secrets.OPENMISO_READ_TOKEN }}
+          path: consul
           persist-credentials: false
 
       - name: Cache the toolchain
         uses: actions/cache@v6
         with:
-          path: .tools
-          key: tools-${{ runner.os }}-${{ hashFiles('tools.lock') }}
+          path: miso-template/.tools
+          key: tools-${{ runner.os }}-${{ hashFiles('miso-template/tools.lock') }}
           restore-keys: tools-${{ runner.os }}-
 
       - name: Install the toolchain
@@ -52,5 +74,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reports
-          path: bin/reports/
+          path: miso-template/bin/reports/
           if-no-files-found: ignore
