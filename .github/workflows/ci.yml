@@ -10,9 +10,8 @@ name: CI
 # Outputs: bin/reports/ (SARIF and text reports).
 #
 # go.mod and the test server need the private OpenMiso repository in ../consul.
-# The secret OPENMISO_READ_TOKEN is a token that can only read the contents of
-# that repository. Dependabot has its own secrets, so it needs the same secret
-# there.
+# The secret OPENMISO_DEPLOY_KEY is an SSH key that can only read that
+# repository. scripts/setup-ci-access.sh makes the key and sets the secret.
 on:
   push:
     branches: [miso-template]
@@ -52,7 +51,7 @@ jobs:
         with:
           repository: infrashift/openmiso
           ref: ${{ steps.openmiso.outputs.commit }}
-          token: ${{ secrets.OPENMISO_READ_TOKEN }}
+          ssh-key: ${{ secrets.OPENMISO_DEPLOY_KEY }}
           path: consul
           persist-credentials: false
 
