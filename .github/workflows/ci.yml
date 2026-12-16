@@ -1,41 +1,56 @@
-name: ci
+name: CI
 
+# A thin adapter. The workflow lives in the ZMakefile: this file only checks
+# out the code, runs Make targets through scripts/run.sh, and publishes the
+# reports that the targets write.
+#
+#   scripts/run.sh tools-install   install the toolchain from tools.lock into .tools/
+#   scripts/run.sh ci              every quality gate and the vulnerability report
+#
+# Outputs: bin/reports/ (SARIF and text reports).
 on:
-  pull_request:
   push:
-    branches:
-      - main
-      - release/**
+    branches: [miso-template]
+  pull_request:
+  workflow_dispatch:
 
-env:
-  CONSUL_LICENSE: ${{ secrets.CONSUL_LICENSE }}
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  run-tests:
-    name: Run test cases (with consul${{ matrix.consul-ent-tag }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        go: [^1]
-        consul-ent-tag: ["", "-enterprise"]
-
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
-
-      - name: Set up Go
-        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+      - name: Checkout
+        uses: actions/checkout@v7
         with:
-          go-version: ${{ matrix.go }}
-          cache: false
+          # The ratchet gates compare with the fork commit, and the secrets
+          # gate scans the history after it.
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install Consul${{ matrix.consul-ent-tag }}, Vault and Nomad for integration testing
-        run: |
-          curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo apt-key add -
-          sudo apt-add-repository "deb [arch=amd64] https://apt.releases.hashicorp.com $(lsb_release -cs) main"
-          sudo apt-get update && sudo apt-get install consul${{ matrix.consul-ent-tag }} vault nomad
+      - name: Cache the toolchain
+        uses: actions/cache@v6
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ hashFiles('tools.lock') }}
+          restore-keys: tools-${{ runner.os }}-
 
-      - name: Run tests
-        run: |
-          make test-race
+      - name: Install the toolchain
+        run: scripts/run.sh tools-install
+
+      - name: Run the CI workflow
+        run: scripts/run.sh ci
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: bin/reports/
+          if-no-files-found: ignore

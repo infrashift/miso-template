@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> This project is Miso Template, a hard fork of HashiCorp consul-template
+> 0.43.1 (MPL-2.0). It is not a HashiCorp product. The text below is the
+> HashiCorp README. Phase 3 of the [roadmap](.okfw/index.md) replaces it.
+
 
 ---
 # Consul Template

@@ -1,0 +1,25 @@
+---
+x-okfw-id: "01a27fb4-492b-785a-9336-49621f7a72ad"
+title: "Roadmap"
+type: "Roadmap"
+tags:
+  - "roadmap"
+x-okfw-created: "2026-12-16T10:34:11-06:00"
+x-okfw-timestamp: "2026-12-16T10:34:11-06:00"
+description: "The phases of Miso Template, with the state and the contents of each phase."
+---
+
+# Roadmap
+
+The project owner accepted this plan on 2026-12-16. All work is local. Ask the project owner before you make a repository on GitHub or push a branch.
+
+| Phase | State | Contents |
+|---|---|---|
+| 1 | Done (2026-12-16) | Build, gates, wiki and CI workflow ([ADR-0005](/decisions/adr-0005-build-system-quality-gates-and-releases--01a27fb4490e.md)). Remove the HashiCorp pipeline and the Dependabot configuration. |
+| 2 | In progress | Correct the reachable vulnerability. Update the modules. Make `zmake ci` fail on a reachable vulnerability. |
+| 3 | Open | Change the name ([ADR-0002](/decisions/adr-0002-name-and-command--01a27fb448fe.md)). Use OpenBao ([ADR-0003](/decisions/adr-0003-openbao-replaces-vault--01a27fb44903.md)) and OpenMiso ([ADR-0007](/decisions/adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md)). Remove the Nomad functions ([ADR-0004](/decisions/adr-0004-remove-the-nomad-functions--01a27fb44909.md)). Write the documents in STE. |
+| 4 | Open | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
+| 5 | Open | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
+| 6 | Open | Use the fork in OpenRonin. |
+
+[ADR-0001](/decisions/adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) has the license policy.

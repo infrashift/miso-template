@@ -63,3 +63,8 @@ Icon
 Network Trash Folder
 Temporary Items
 .apdisk
+
+### Miso Template ###
+.tools/
+.claude/*.lock
+.claude/settings.local.json

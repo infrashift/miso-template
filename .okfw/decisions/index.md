@@ -1,0 +1,14 @@
+# decisions
+
+<!-- okfw:generated — maintained by okfw; edits here are overwritten -->
+
+## Concepts
+
+* [ADR-0001: Hard fork and license policy](adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) - The fork starts at consul-template v0.43.1. It can use a later upstream change only while the upstream license is MPL-2.0.
+* [ADR-0002: Name and command](adr-0002-name-and-command--01a27fb448fe.md) - The project is OpenMiso Template, and the command is miso-template.
+* [ADR-0003: OpenBao replaces Vault](adr-0003-openbao-replaces-vault--01a27fb44903.md) - The program uses the OpenBao client, and its settings, variables, messages and documents say OpenBao, not Vault.
+* [ADR-0004: Remove the Nomad functions](adr-0004-remove-the-nomad-functions--01a27fb44909.md) - The six template functions that read Nomad services and variables go away, with the Nomad API client.
+* [ADR-0005: Build system, quality gates and releases](adr-0005-build-system-quality-gates-and-releases--01a27fb4490e.md) - zmake with Make parity runs the same gates as OpenMiso, and one CI workflow runs them.
+* [ADR-0006: CUE replaces HCL](adr-0006-cue-replaces-hcl--01a27fb44913.md) - The configuration files use CUE, as in OpenMiso and OpenRonin.
+* [ADR-0007: The OpenMiso client replaces the Consul client](adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md) - The program speaks to OpenMiso only, so the functions that OpenMiso does not have go away.
+

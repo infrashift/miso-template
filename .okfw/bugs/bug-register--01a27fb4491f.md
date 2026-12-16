@@ -1,0 +1,27 @@
+---
+x-okfw-id: "01a27fb4-491f-7216-a68a-14ff4c15744d"
+title: "Bug register"
+type: "Register"
+tags:
+  - "bugs"
+x-okfw-created: "2026-12-16T10:34:11-06:00"
+x-okfw-timestamp: "2026-12-16T10:34:11-06:00"
+description: "The bugs and unsafe defaults of consul-template 0.43.1, with their state."
+---
+
+# Bug register
+
+The rows come from a review of the code on 2026-12-16. No test proves a row until its state says so. The severity goes from 1 (highest) to 5.
+
+| Problem | Place | Severity | State |
+|---|---|---|---|
+| A new rendered file has the mode 0644, so each user of the computer can read its secrets. | `renderer/renderer.go` | 2 | open, phase 4 |
+| `writeToFile` can write each file that the process can write. `sandbox_path` applies only to `file`. | `template/funcs.go` | 2 | open, phase 4 |
+| `plugin` can start each program. A configuration must block it by name. | `template/funcs.go` | 2 | open, phase 4 |
+| With deduplication, the values of Nomad variables go to the Consul KV store. | `dependency/nomad_var_get.go`, `manager/dedup.go` | 2 | open, phase 3 removes it |
+| Each command that the program starts gets the Consul token in its environment. | `manager/runner.go` | 3 | open, phase 4 |
+| The owner of a rendered file changes after the file is in place. For a short time, the file has the wrong owner. | `renderer/renderer.go` | 4 | open, phase 4 |
+| The file query opens its path again after the sandbox check. A symbolic link can replace the file between the two steps. | `dependency/file.go` | 4 | open, phase 4 |
+| The PID file has the mode 0666 before the umask applies. | `manager/runner.go` | 5 | open, phase 4 |
+| GO-2026-7051 in `golang.org/x/net` v0.60.0 is reachable. Version v0.64.0 corrects it. | `go.mod` | 2 | open, phase 2 |
+| When two packages run their tests at the same time, the test servers can fail to start, because the packages use the same ports. | `scripts/test.sh` | 5 | closed: one package at a time |
