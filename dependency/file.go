@@ -4,23 +4,15 @@
 package dependency
 
 import (
-	stderrors "errors"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"time"
-
-	"github.com/pkg/errors"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*FileQuery)(nil)
-
-	// FileQuerySleepTime is the amount of time to sleep between queries, since
-	// the fsnotify library is not compatible with solaris and other OSes yet.
-	FileQuerySleepTime = 2 * time.Second
-)
+// FileQuerySleepTime is the time between two examinations of a file.
+const FileQuerySleepTime = 2 * time.Second
 
 // FileQuery represents a local file dependency.
 type FileQuery struct {
@@ -35,8 +27,7 @@ type FileQuery struct {
 	path string
 	stat os.FileInfo
 
-	// interval is the time between two examinations of the file. The default is
-	// FileQuerySleepTime.
+	// interval is the time between two examinations of the file.
 	interval time.Duration
 }
 
@@ -52,9 +43,10 @@ func NewSandboxFileQuery(sandbox, path string) (*FileQuery, error) {
 		return nil, fmt.Errorf("file: invalid format: %q", path)
 	}
 	return &FileQuery{
-		stopCh:  make(chan struct{}, 1),
-		sandbox: sandbox,
-		path:    path,
+		stopCh:   make(chan struct{}, 1),
+		sandbox:  sandbox,
+		path:     path,
+		interval: FileQuerySleepTime,
 	}, nil
 }
 
@@ -67,7 +59,7 @@ func (d *FileQuery) statFile() (info os.FileInfo, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = stderrors.Join(err, root.Close()) }()
+	defer func() { err = errors.Join(err, root.Close()) }()
 	return root.Stat(d.path)
 }
 
@@ -80,22 +72,22 @@ func (d *FileQuery) readFile() (contents []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = stderrors.Join(err, root.Close()) }()
+	defer func() { err = errors.Join(err, root.Close()) }()
 	return root.ReadFile(d.path)
 }
 
 // Fetch retrieves this dependency and returns the result or any errors that
 // occur in the process.
-func (d *FileQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *FileQuery) Fetch(_ *ClientSet, _ *QueryOptions) (any, *ResponseMetadata, error) {
 	log.Printf("[TRACE] %s: READ %s", d, d.path)
 
 	data, err := d.nextContents()
 	switch {
-	case stderrors.Is(err, ErrStopped):
+	case errors.Is(err, ErrStopped):
 		log.Printf("[TRACE] %s: stopped", d)
 		return "", nil, ErrStopped
 	case err != nil:
-		return "", nil, errors.Wrap(err, d.String())
+		return "", nil, fmt.Errorf("%s: %w", d, err)
 	}
 	log.Printf("[TRACE] %s: reported change", d)
 	return respWithMetadata(string(data))
@@ -141,11 +133,7 @@ func (d *FileQuery) nextContents() ([]byte, error) {
 // waitForChange waits until the file is different from the last fetch. The first
 // fetch does not wait. After a stop, it gives ErrStopped.
 func (d *FileQuery) waitForChange() (os.FileInfo, error) {
-	interval := d.interval
-	if interval == 0 {
-		interval = FileQuerySleepTime
-	}
-	for wait := time.Duration(0); !d.stopped(wait); wait = interval {
+	for wait := time.Duration(0); !d.stopped(wait); wait = d.interval {
 		info, err := d.statFile()
 		if err != nil {
 			return nil, err
@@ -158,7 +146,7 @@ func (d *FileQuery) waitForChange() (os.FileInfo, error) {
 		}
 		// A write can first make the file empty and then add the new contents. So
 		// wait a moment and examine the file again.
-		if d.stopped(FileQuerySleepTime) {
+		if d.stopped(min(d.interval, FileQuerySleepTime)) {
 			return nil, ErrStopped
 		}
 		if later, err := d.statFile(); err == nil {
@@ -171,12 +159,8 @@ func (d *FileQuery) waitForChange() (os.FileInfo, error) {
 
 // stopped waits for the duration, or until a call of Stop. It reports the stop.
 func (d *FileQuery) stopped(wait time.Duration) bool {
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-d.stopCh:
+	if pause(d.stopCh, wait) != nil {
 		return true
-	case <-timer.C:
 	}
 	// With no time to wait, the two channels can be ready. The stop has priority.
 	select {

@@ -22,7 +22,7 @@ import (
 // ClientSet is a collection of clients that dependencies use to communicate
 // with remote services like OpenMiso or OpenBao.
 type ClientSet struct {
-	sync.RWMutex
+	lock sync.RWMutex
 
 	openbao      *openbaoClient
 	openbaoLease OpenBaoLease
@@ -172,12 +172,12 @@ func (c *ClientSet) CreateMisoClient(i *CreateMisoClientInput) error {
 	}
 
 	// Save the data on ourselves
-	c.Lock()
+	c.lock.Lock()
 	c.miso = &misoClient{
 		client:    client,
 		transport: transport,
 	}
-	c.Unlock()
+	c.lock.Unlock()
 
 	return nil
 }
@@ -251,12 +251,12 @@ func (c *ClientSet) CreateOpenBaoClient(i *CreateOpenBaoClientInput) error {
 	}
 
 	// Save the data on ourselves
-	c.Lock()
+	c.lock.Lock()
 	c.openbao = &openbaoClient{
 		client:     client,
 		httpClient: openbaoConfig.HttpClient,
 	}
-	c.Unlock()
+	c.lock.Unlock()
 
 	return nil
 }
@@ -345,22 +345,38 @@ func newTLSConfig(service string, i *tlsSettings) (*tls.Config, error) {
 
 // Miso returns the OpenMiso client for this set.
 func (c *ClientSet) Miso() *misoapi.Client {
-	c.RLock()
-	defer c.RUnlock()
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 	return c.miso.client
 }
 
 // OpenBao returns the OpenBao client for this set.
 func (c *ClientSet) OpenBao() *openbaoapi.Client {
-	c.RLock()
-	defer c.RUnlock()
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 	return c.openbao.client
+}
+
+// CopyOpenBaoClient gives a copy of the client with the same connections, headers
+// and token. The caller can change the copy while other queries use the client.
+// Clone of the OpenBao client reads the environment, so this function does not
+// use it (ADR-0003).
+func CopyOpenBaoClient(client *openbaoapi.Client) (*openbaoapi.Client, error) {
+	config := client.CloneConfig()
+	config.DisableEnvironment = true
+	clone, err := openbaoapi.NewClient(config)
+	if err != nil {
+		return nil, err
+	}
+	clone.SetHeaders(client.Headers())
+	clone.SetToken(client.Token())
+	return clone, nil
 }
 
 // Stop closes all idle connections for any attached clients.
 func (c *ClientSet) Stop() {
-	c.Lock()
-	defer c.Unlock()
+	c.lock.Lock()
+	defer c.lock.Unlock()
 
 	if c.miso != nil {
 		c.miso.transport.CloseIdleConnections()

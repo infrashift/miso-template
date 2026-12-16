@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"context"
-	"encoding/gob"
 	"fmt"
 	"log"
 	"net/url"
@@ -16,22 +15,10 @@ import (
 	"github.com/infrashift/openmiso/api"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*ListPeeringQuery)(nil)
-
-	// ListPeeringQueryRe is the regular expression to use.
-	ListPeeringQueryRe = regexp.MustCompile(`\A` + queryRe + `\z`)
-)
-
-func init() {
-	gob.Register([]*Peering{})
-	gob.Register([]*PeeringStreamStatus{})
-	gob.Register([]*PeeringRemoteInfo{})
-}
+// ListPeeringQueryRe is the regular expression to use.
+var ListPeeringQueryRe = regexp.MustCompile(`\A` + queryRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // ListPeeringQuery fetches all peering for a OpenMiso cluster.
-// https://developer.hashicorp.com/miso/api-docs/peering#list-all-peerings
 type ListPeeringQuery struct {
 	stopCh chan struct{}
 
@@ -52,6 +39,7 @@ type Peering struct {
 	Remote              PeeringRemoteInfo
 }
 
+// PeeringStreamStatus is the state of the connection to the peer.
 type PeeringStreamStatus struct {
 	ImportedServices []string
 	ExportedServices []string
@@ -60,11 +48,13 @@ type PeeringStreamStatus struct {
 	LastSend         *time.Time
 }
 
+// PeeringRemoteInfo is the location of the peer.
 type PeeringRemoteInfo struct {
 	Partition  string
 	Datacenter string
 }
 
+// NewListPeeringQuery parses the options of the query.
 func NewListPeeringQuery(s string) (*ListPeeringQuery, error) {
 	if s != "" && !ListPeeringQueryRe.MatchString(s) {
 		return nil, fmt.Errorf("list.peering: invalid format: %q", s)
@@ -83,7 +73,8 @@ func NewListPeeringQuery(s string) (*ListPeeringQuery, error) {
 	}, nil
 }
 
-func (l *ListPeeringQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+// Fetch gets the data. With a wait index, it waits for a change.
+func (l *ListPeeringQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-l.stopCh:
 		return nil, nil, ErrStopped
@@ -146,26 +137,25 @@ func toPeering(p *api.Peering) *Peering {
 	}
 }
 
+// String gives the name of the dependency.
 func (l *ListPeeringQuery) String() string {
-	partitionStr := l.partition
-
-	if len(partitionStr) > 0 {
-		partitionStr = fmt.Sprintf("?partition=%s", partitionStr)
-	} else {
+	if l.partition == "" {
 		return "list.peerings"
 	}
-
-	return fmt.Sprintf("list.peerings%s", partitionStr)
+	return "list.peerings?partition=" + l.partition
 }
 
+// Stop stops a fetch that waits.
 func (l *ListPeeringQuery) Stop() {
 	close(l.stopCh)
 }
 
+// Type gives the type of the dependency.
 func (l *ListPeeringQuery) Type() Type {
 	return TypeMiso
 }
 
+// CanShare reports if instances of Miso Template can share the data.
 func (l *ListPeeringQuery) CanShare() bool {
 	return false
 }

@@ -4,17 +4,16 @@
 package dependency
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
-
-func init() {
-	FileQuerySleepTime = 50 * time.Millisecond
-}
 
 func TestNewFileQuery(t *testing.T) {
 	cases := []struct {
@@ -48,6 +47,7 @@ func TestNewFileQuery(t *testing.T) {
 
 			if act != nil {
 				act.stopCh = nil
+				act.interval = 0
 			}
 
 			assert.Equal(t, tc.exp, act)
@@ -56,14 +56,8 @@ func TestNewFileQuery(t *testing.T) {
 }
 
 func TestFileQuery_Fetch(t *testing.T) {
-	f, err := os.CreateTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.WriteString("hello world"); err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(path, []byte("hello world"), 0o600))
 
 	cases := []struct {
 		name string
@@ -79,7 +73,7 @@ func TestFileQuery_Fetch(t *testing.T) {
 		},
 		{
 			"contents",
-			f.Name(),
+			path,
 			"hello world",
 			false,
 		},
@@ -102,13 +96,7 @@ func TestFileQuery_Fetch(t *testing.T) {
 	}
 
 	t.Run("stops", func(t *testing.T) {
-		f, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(f.Name())
-
-		d, err := NewFileQuery(f.Name())
+		d, err := NewFileQuery(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +116,7 @@ func TestFileQuery_Fetch(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			if err != ErrStopped {
+			if !errors.Is(err, ErrStopped) {
 				t.Fatal(err)
 			}
 		case <-time.After(100 * time.Millisecond):
@@ -136,32 +124,15 @@ func TestFileQuery_Fetch(t *testing.T) {
 		}
 	})
 
-	syncWriteFile := func(name string, data []byte, perm os.FileMode) error {
-		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_SYNC, perm)
-		if err == nil {
-			_, err = f.Write(data)
-			if err1 := f.Close(); err1 != nil && err == nil {
-				err = err1
-			}
-		}
-		return err
-	}
 	t.Run("fires_changes", func(t *testing.T) {
-		f, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := syncWriteFile(f.Name(), []byte("hello"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		defer os.Remove(f.Name())
+		path := filepath.Join(t.TempDir(), "file")
+		require.NoError(t, os.WriteFile(path, []byte("hello"), 0o600))
 
-		d, err := NewFileQuery(f.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
+		d, err := NewFileQuery(path)
+		require.NoError(t, err)
+		d.interval = 50 * time.Millisecond
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			for {
@@ -181,7 +152,7 @@ func TestFileQuery_Fetch(t *testing.T) {
 		case <-dataCh:
 		}
 
-		if err := syncWriteFile(f.Name(), []byte("goodbye"), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte("goodbye"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 

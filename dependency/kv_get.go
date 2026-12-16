@@ -8,17 +8,10 @@ import (
 	"log"
 	"net/url"
 	"regexp"
-
-	"github.com/pkg/errors"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*KVGetQuery)(nil)
-
-	// KVGetQueryRe is the regular expression to use.
-	KVGetQueryRe = regexp.MustCompile(`\A` + keyRe + queryRe + dcRe + `\z`)
-)
+// KVGetQueryRe is the regular expression to use.
+var KVGetQueryRe = regexp.MustCompile(`\A` + keyRe + queryRe + dcRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // KVGetQuery queries the KV store for a single key.
 type KVGetQuery struct {
@@ -52,7 +45,7 @@ func NewKVGetQuery(s string) (*KVGetQuery, error) {
 }
 
 // Fetch queries the OpenMiso API defined by the given client.
-func (d *KVGetQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *KVGetQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -74,7 +67,7 @@ func (d *KVGetQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{},
 	// error.
 	pair, qm, err := clients.Miso().KV().Get(d.key, opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	rm := &ResponseMetadata{
@@ -89,7 +82,7 @@ func (d *KVGetQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{},
 	}
 
 	value := string(pair.Value)
-	log.Printf("[TRACE] %s: returned %q", d, value)
+	log.Printf("[TRACE] %s: returned %d bytes", d, len(value))
 	return value, rm, nil
 }
 

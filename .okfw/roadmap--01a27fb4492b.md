@@ -44,4 +44,5 @@ When the code of a package is clean, its path goes in `.lint-clean-code`. Then t
 
 1. Done: `version`, `signals`, `child`, `logging` and `renderer`. Support only Linux ([ADR-0009](/decisions/adr-0009-linux-only--01a28065e171.md)).
 2. Done: `watch` and `test`.
-3. Next: `dependency`, `config`, `template`, `manager` and the main package.
+3. Done: `dependency`.
+4. Next: `config`, `template`, `manager` and the main package.

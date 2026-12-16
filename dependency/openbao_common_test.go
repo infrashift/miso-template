@@ -6,11 +6,10 @@ package dependency
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -49,7 +48,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 		t.Fatalf("renewable duration is not within 80%% to 95%% of lease duration: %f", nonRenewableDurSec)
 	}
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"rotation_period": json.Number("60"),
 		"ttl":             json.Number("30"),
 	}
@@ -62,7 +61,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 		t.Fatalf("renewable duration is not 31: %f", nonRenewableRotatedDurSec)
 	}
 
-	data = map[string]interface{}{
+	data = map[string]any{
 		"rotation_period": json.Number("30"),
 		"ttl":             json.Number("5"),
 	}
@@ -75,7 +74,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 		t.Fatalf("renewable duration is not 6: %f", nonRenewableRotatedDurSeconds)
 	}
 	// Test TTL=0 case - should return error
-	data = map[string]interface{}{
+	data = map[string]any{
 		"rotation_period": json.Number("30"),
 		"ttl":             json.Number("0"),
 	}
@@ -91,7 +90,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 	rawExpiration := time.Now().Unix() + 100
 	expiration := strconv.FormatInt(rawExpiration, 10)
 
-	data = map[string]interface{}{
+	data = map[string]any{
 		"expiration":  json.Number(expiration),
 		"certificate": "foobar",
 	}
@@ -107,7 +106,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 	t.Run("secret ID handling", func(t *testing.T) {
 		t.Run("normal case", func(t *testing.T) {
 			// Secret ID TTL handling
-			data := map[string]interface{}{
+			data := map[string]any{
 				"secret_id":     "abc",
 				"secret_id_ttl": json.Number("60"),
 			}
@@ -124,7 +123,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 		t.Run("0 ttl", func(t *testing.T) {
 			const leaseDuration = 1000
 
-			data := map[string]interface{}{
+			data := map[string]any{
 				"secret_id":     "abc",
 				"secret_id_ttl": json.Number("0"),
 			}
@@ -141,7 +140,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 		t.Run("ttl missing", func(t *testing.T) {
 			const leaseDuration = 1000
 
-			data := map[string]interface{}{
+			data := map[string]any{
 				"secret_id": "abc",
 			}
 
@@ -156,50 +155,23 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 	})
 }
 
-func setupOpenBaoPKI(clients *ClientSet) {
-	err := clients.OpenBao().Sys().Mount("pki", &api.MountInput{
-		Type: "pki",
+// setUpPKI makes a root certificate and a role.
+func setUpPKI(client *api.Client) error {
+	if err := client.Sys().Mount("pki", &api.MountInput{Type: "pki"}); err != nil {
+		return err
+	}
+	if _, err := client.Logical().Write("pki/root/generate/internal", map[string]any{
+		"common_name": "example.com",
+		"ttl":         "48h",
+	}); err != nil {
+		return err
+	}
+	_, err := client.Logical().Write("pki/roles/example-dot-com", map[string]any{
+		"allowed_domains":     "example.com",
+		"allow_subdomains":    "true",
+		"not_before_duration": "1s",
 	})
-	switch {
-	case err == nil:
-	case strings.Contains(err.Error(), "path is already in use"):
-		// for idempotency
-		return
-	default:
-		panic(err)
-	}
-
-	vc := clients.OpenBao()
-
-	_, err = vc.Logical().Write("pki/root/generate/internal",
-		map[string]interface{}{
-			"common_name": "example.com",
-			"ttl":         "48h",
-		})
-	if err != nil {
-		panic(err)
-	}
-
-	for needCA, count := true, 0; needCA && count < 5; count++ {
-		l, err := vc.Logical().List("pki/keys")
-		if err != nil && !strings.Contains(err.Error(), "connection refused") {
-			panic(err)
-		}
-		if l != nil {
-			needCA = false
-		}
-		time.Sleep(time.Millisecond)
-	}
-
-	_, err = vc.Logical().Write("pki/roles/example-dot-com",
-		map[string]interface{}{
-			"allowed_domains":     "example.com",
-			"allow_subdomains":    "true",
-			"not_before_duration": "1s",
-		})
-	if err != nil {
-		panic(err)
-	}
+	return err
 }
 
 // TestRenewSecretBoundedOnRenewalFailure verifies that renewSecret does not
@@ -213,11 +185,11 @@ func TestRenewSecretBoundedOnRenewalFailure(t *testing.T) {
 		if r.Method == http.MethodPut && r.URL.Path == "/v1/sys/leases/renew" {
 			atomic.AddInt32(&renewAttempts, 1)
 			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintln(w, `{"errors":["failed to renew entry: bad renew_statement"]}`)
+			writeText(w, `{"errors":["failed to renew entry: bad renew_statement"]}`)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintln(w, `{}`)
+		writeText(w, `{}`)
 	}))
 	defer srv.Close()
 
@@ -242,10 +214,8 @@ func TestRenewSecretBoundedOnRenewalFailure(t *testing.T) {
 		LeaseDuration: 60,
 		Renewable:     true,
 	}
-	secret := transformSecret(openbaoSecret)
 	stopCh := make(chan struct{})
 	d := &renewalTestDep{
-		secret:        secret,
 		openbaoSecret: openbaoSecret,
 		stopCh:        stopCh,
 	}
@@ -284,17 +254,24 @@ func TestRenewSecretBoundedOnRenewalFailure(t *testing.T) {
 // renewalTestDep is a minimal implementation of the renewer interface for
 // use in TestRenewSecretBoundedOnRenewalFailure.
 type renewalTestDep struct {
-	secret        *Secret
 	openbaoSecret *api.Secret
 	stopCh        chan struct{}
 }
 
-func (d *renewalTestDep) stopChan() chan struct{}                  { return d.stopCh }
-func (d *renewalTestDep) secrets() (ours *Secret, raw *api.Secret) { return d.secret, d.openbaoSecret }
-func (d *renewalTestDep) CanShare() bool                           { return false }
-func (d *renewalTestDep) Fetch(*ClientSet, *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *renewalTestDep) stopChan() <-chan struct{} { return d.stopCh }
+func (d *renewalTestDep) rawSecret() *api.Secret    { return d.openbaoSecret }
+func (d *renewalTestDep) CanShare() bool            { return false }
+func (d *renewalTestDep) Fetch(*ClientSet, *QueryOptions) (any, *ResponseMetadata, error) {
 	return nil, nil, nil
 }
 func (d *renewalTestDep) Stop()          {}
 func (d *renewalTestDep) String() string { return "test.renewal" }
 func (d *renewalTestDep) Type() Type     { return TypeOpenBao }
+
+// writeText writes the body of a response. A problem causes an error in the
+// client of the test.
+func writeText(w http.ResponseWriter, text string) {
+	if _, err := io.WriteString(w, text); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}

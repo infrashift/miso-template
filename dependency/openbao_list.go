@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/openbao/openbao/api/v2"
-	"github.com/pkg/errors"
 )
 
 // OpenBaoListQuery is the dependency to OpenBao for a secret
@@ -38,7 +37,7 @@ func NewOpenBaoListQuery(s string) (*OpenBaoListQuery, error) {
 }
 
 // Fetch queries the OpenBao API
-func (d *OpenBaoListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *OpenBaoListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -76,7 +75,7 @@ func (d *OpenBaoListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 	})
 	secret, err := clients.OpenBao().Logical().List(secretsPath)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	result, err := d.keys(secret)
@@ -99,7 +98,7 @@ func (d *OpenBaoListQuery) keys(secret *api.Secret) ([]string, error) {
 		log.Printf("[TRACE] %s: no keys", d)
 		return nil, nil
 	}
-	list, ok := keys.([]interface{})
+	list, ok := keys.([]any)
 	if !ok {
 		log.Printf("[TRACE] %s: not list", d)
 		return nil, fmt.Errorf("%s: unexpected response", d)

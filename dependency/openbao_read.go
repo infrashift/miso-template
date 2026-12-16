@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/openbao/openbao/api/v2"
-	"github.com/pkg/errors"
 )
 
 // OpenBaoReadQuery is the dependency to OpenBao for a secret
@@ -53,35 +52,20 @@ func NewOpenBaoReadQuery(s string) (*OpenBaoReadQuery, error) {
 
 // Fetch queries the OpenBao API
 func (d *OpenBaoReadQuery) Fetch(clients *ClientSet, _ *QueryOptions,
-) (interface{}, *ResponseMetadata, error) {
-	select {
-	case <-d.stopCh:
-		return nil, nil, ErrStopped
-	default:
-	}
-	select {
-	case dur := <-d.sleepCh:
-		select {
-		case <-time.After(dur):
-			break
-		case <-d.stopCh:
-			return nil, nil, ErrStopped
-		}
-	default:
+) (any, *ResponseMetadata, error) {
+	if err := pauseNext(d.stopCh, d.sleepCh); err != nil {
+		return nil, nil, err
 	}
 
-	firstRun := d.secret == nil
-
-	if !firstRun && openbaoSecretRenewable(d.secret) {
-		err := renewSecret(clients, d)
-		if err != nil {
-			return nil, nil, errors.Wrap(err, d.String())
+	if d.secret != nil && openbaoSecretRenewable(d.secret) {
+		if err := renewSecret(clients, d); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", d, err)
 		}
 	}
 
 	err := d.fetchSecret(clients)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	if !openbaoSecretRenewable(d.secret) {
@@ -102,18 +86,18 @@ func (d *OpenBaoReadQuery) fetchSecret(clients *ClientSet) error {
 	if err == nil {
 		printOpenBaoWarnings(d, openbaoSecret.Warnings)
 		d.openbaoSecret = openbaoSecret
-		// the cloned secret which will be exposed to the template
+		// The templates use this copy.
 		d.secret = transformSecret(openbaoSecret)
 	}
 	return err
 }
 
-func (d *OpenBaoReadQuery) stopChan() chan struct{} {
+func (d *OpenBaoReadQuery) stopChan() <-chan struct{} {
 	return d.stopCh
 }
 
-func (d *OpenBaoReadQuery) secrets() (secret *Secret, raw *api.Secret) {
-	return d.secret, d.openbaoSecret
+func (d *OpenBaoReadQuery) rawSecret() *api.Secret {
+	return d.openbaoSecret
 }
 
 // CanShare returns if this dependency is shareable.
@@ -161,7 +145,7 @@ func (d *OpenBaoReadQuery) readSecret(clients *ClientSet) (*api.Secret, error) {
 	openbaoSecret, err := openbaoClient.Logical().ReadWithData(d.secretPath,
 		d.queryValues)
 	if err != nil {
-		return nil, errors.Wrap(err, d.String())
+		return nil, err
 	}
 	if openbaoSecret == nil || deletedKVv2(openbaoSecret) {
 		return nil, fmt.Errorf("no secret exists at %s", d.secretPath)
@@ -169,25 +153,19 @@ func (d *OpenBaoReadQuery) readSecret(clients *ClientSet) (*api.Secret, error) {
 	return openbaoSecret, nil
 }
 
+// deletedKVv2 reports that the server deleted the secret.
 func deletedKVv2(s *api.Secret) bool {
-	switch md := s.Data["metadata"].(type) {
-	case map[string]interface{}:
-		deletionTime, ok := md["deletion_time"].(string)
-		if !ok {
-			// Key not present or not a string, end early
-			return false
-		}
-		t, err := time.Parse(time.RFC3339, deletionTime)
-		if err != nil {
-			// Deletion time is either empty, or not a valid string.
-			return false
-		}
-
-		// If now is 'after' the deletion time, then the secret
-		// should be deleted.
-		return time.Now().After(t)
+	metadata, ok := s.Data["metadata"].(map[string]any)
+	if !ok {
+		return false
 	}
-	return false
+	text, ok := metadata["deletion_time"].(string)
+	if !ok {
+		return false
+	}
+	// The text is empty for an active secret.
+	deletion, err := time.Parse(time.RFC3339, text)
+	return err == nil && time.Now().After(deletion)
 }
 
 // shimKVv2Path aligns the supported legacy path to KV v2 specs by inserting

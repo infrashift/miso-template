@@ -4,27 +4,15 @@
 package dependency
 
 import (
-	"encoding/gob"
 	"fmt"
 	"log"
 	"net/url"
 	"regexp"
 	"sort"
-
-	"github.com/pkg/errors"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*CatalogNodesQuery)(nil)
-
-	// CatalogNodesQueryRe is the regular expression to use.
-	CatalogNodesQueryRe = regexp.MustCompile(`\A` + queryRe + dcRe + nearRe + `\z`)
-)
-
-func init() {
-	gob.Register([]*Node{})
-}
+// CatalogNodesQueryRe is the regular expression to use.
+var CatalogNodesQueryRe = regexp.MustCompile(`\A` + queryRe + dcRe + nearRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // Node is a node entry in OpenMiso
 type Node struct {
@@ -70,7 +58,7 @@ func NewCatalogNodesQuery(s string) (*CatalogNodesQuery, error) {
 
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of Node objects
-func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -90,7 +78,7 @@ func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (inter
 	})
 	n, qm, err := clients.Miso().Catalog().Nodes(opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	log.Printf("[TRACE] %s: returned %d results", d, len(n))

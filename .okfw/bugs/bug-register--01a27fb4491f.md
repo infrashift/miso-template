@@ -43,6 +43,13 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | After one error of the token file or the token renewal, the program did not try again. It had no reader for the channel of the server errors. | `watch/view.go`, `manager/runner.go` | 2 | closed in phase 5 |
 | After an error during the unwrap, the OpenBao client used the wrapped token for all its requests. | `watch/openbao_token.go` | 3 | closed in phase 5 |
 | A view did not stop if no code read the channel of the server errors. | `watch/view.go` | 4 | closed in phase 5 |
+| After a stop, a write query and a certificate query waited until the end of the lease. Then they sent one more request, which could make a credential. | `dependency/openbao_write.go`, `dependency/openbao_pki.go` | 2 | closed in phase 5 |
+| In the daemon mode, the program repeated a write to a KV version 1 engine up to 10 times each second. | `dependency/openbao_write.go` | 2 | closed in phase 5 |
+| The renewal of a secret changed the data while a template read it. | `dependency/openbao_common.go` | 4 | closed in phase 5 |
+| The check of the KV version changed the shared OpenBao client. | `dependency/openbao_common.go` | 4 | closed in phase 5 |
+| Gob did not know the type of `partitions`, so the deduplication mode could not write the data. | `dependency/miso_partitions.go` | 3 | closed in phase 5 |
+| The trace log contained the values of the OpenMiso keys. | `dependency/kv_get.go` | 3 | closed in phase 5 |
+| The tests of `pkiCert` did not run, because the file had the build tag `ignore`. | `dependency/openbao_pki_test.go` | 3 | closed in phase 5 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

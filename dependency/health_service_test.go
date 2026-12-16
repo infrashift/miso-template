@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
-	"unsafe"
 
 	"github.com/infrashift/miso-template/test"
 
 	"github.com/infrashift/openmiso/api"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewHealthServiceQuery(t *testing.T) {
@@ -22,8 +22,8 @@ func TestNewHealthServiceQuery(t *testing.T) {
 		exp  *HealthServiceQuery
 		err  error
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("empty", tenancy),
 				"",
@@ -227,7 +227,7 @@ func TestNewHealthServiceQuery(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			act, err := NewHealthServiceQuery(tc.i)
 			assert.Equal(t, tc.err, err)
@@ -265,8 +265,8 @@ func TestHealthConnectServiceQuery_Fetch(t *testing.T) {
 		in   string
 		exp  []*HealthService
 	}
-	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("connect-service", tenancy),
 				"conn-enabled-service-default-default",
@@ -314,8 +314,8 @@ func TestHealthConnectServiceQuery_Fetch(t *testing.T) {
 		}
 	})
 
-	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("connect-service", tenancy),
 				"conn-enabled-service-default-default",
@@ -342,7 +342,7 @@ func TestHealthConnectServiceQuery_Fetch(t *testing.T) {
 	})...)
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewHealthConnectQuery(tc.in)
 			if err != nil {
@@ -356,7 +356,7 @@ func TestHealthConnectServiceQuery_Fetch(t *testing.T) {
 				t.Fatal(err)
 			}
 			var act []*HealthService
-			if act = res.([]*HealthService); len(act) != 1 {
+			if act = cast[[]*HealthService](t, res); len(act) != 1 {
 				t.Fatal("Expected 1 result, got ", len(act))
 			}
 			// blank out fields we don't want to test
@@ -378,8 +378,8 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 		i    string
 		exp  []*HealthService
 	}
-	cases := tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("miso", tenancy),
 				"miso",
@@ -510,8 +510,8 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 		}
 	})
 
-	cases = append(cases, tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases = append(cases, tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("miso", tenancy),
 				"miso",
@@ -643,7 +643,7 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 	})...)
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewHealthServiceQuery(tc.i)
 			if err != nil {
@@ -656,7 +656,7 @@ func TestHealthServiceQuery_Fetch(t *testing.T) {
 			}
 
 			if act != nil {
-				for _, v := range act.([]*HealthService) {
+				for _, v := range cast[[]*HealthService](t, act) {
 					v.NodeID = ""
 					v.Checks = nil
 					// delete any version data from ServiceMeta
@@ -679,8 +679,8 @@ func TestHealthServiceQuery_String(t *testing.T) {
 		i    string
 		exp  string
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("name", tenancy),
 				"name",
@@ -765,7 +765,7 @@ func TestHealthServiceQuery_String(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewHealthServiceQuery(tc.i)
 			if err != nil {
@@ -783,8 +783,8 @@ func TestHealthServiceQueryConnect_String(t *testing.T) {
 		in   string
 		exp  string
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("name", tenancy),
 				NewHealthServiceQuery,
@@ -813,7 +813,7 @@ func TestHealthServiceQueryConnect_String(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := tc.fact(tc.in)
 			if err != nil {
@@ -824,46 +824,26 @@ func TestHealthServiceQueryConnect_String(t *testing.T) {
 	}
 }
 
-// Test that if new fields are added to the struct, the String() method
-// is also updated. This test uses reflection to iterate over the fields
-// in order to catch the case where someone adds a new field but doesn't
-// know they need to also update String().
-func TestHealthServiceQuery_String_Reflection(t *testing.T) {
-	query := HealthServiceQuery{}
-	val := reflect.ValueOf(&query).Elem()
-	// prev is set to the previous output of String()
-	prev := query.String()
-	// Iterate over each field using reflection.
-	for i := 0; i < val.NumField(); i++ {
-		field := val.Field(i)
-		fieldName := val.Type().Field(i).Name
-		// Need to use this to be able to set private fields.
-		field = reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem()
-		setField := false
-		if field.CanSet() {
-			// Set the fields to something, so we can see if String() changes.
-			// If a string or []string, set to field name, if a bool, set to true.
-			switch {
-			case field.Type().Kind() == reflect.String:
-				field.SetString(fieldName)
-				setField = true
-			case field.Type().Kind() == reflect.Bool:
-				field.SetBool(true)
-				setField = true
-			case field.Type() == reflect.TypeOf([]string{}):
-				field.Set(reflect.ValueOf([]string{fieldName}))
-				setField = true
-			}
-		}
-
-		// As new fields are set, the value of String() should change.
-		if setField && prev == query.String() {
-			t.Fatalf("Expected output of String() to change after setting field %q, but got same value as before: %q."+
-				" This likely means you've added a field but haven't updated String(). If the field should change the query, "+
-				"e.g. you add namespace to query a specific Miso namespace, but you don't update String() then other queries"+
-				" using the same function will return the same data because String() is used as the cache key. To fix, update"+
-				" String() to change based on your new field.", fieldName, prev)
-		}
-		prev = query.String()
+// The name of the query is the key of its data, so each field must change the
+// name. If you add a field to the query, also add a case here and change String.
+func TestHealthServiceQuery_String_fields(t *testing.T) {
+	queries := []HealthServiceQuery{
+		{},
+		{dc: "a"},
+		{filters: []string{"a"}},
+		{name: "a"},
+		{near: "a"},
+		{tag: "a"},
+		{connect: true},
+		{partition: "a"},
+		{peer: "a"},
+		{namespace: "a"},
+	}
+	// The first query has no field. The field stopCh does not change the data.
+	require.Equal(t, len(queries), reflect.TypeFor[HealthServiceQuery]().NumField())
+	names := make(map[string]bool)
+	for _, query := range queries {
+		require.False(t, names[query.String()], query.String())
+		names[query.String()] = true
 	}
 }

@@ -4,27 +4,15 @@
 package dependency
 
 import (
-	"encoding/gob"
 	"fmt"
 	"log"
 	"net/url"
 	"regexp"
 	"sort"
-
-	"github.com/pkg/errors"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*CatalogServicesQuery)(nil)
-
-	// CatalogServicesQueryRe is the regular expression to use for CatalogServicesQuery.
-	CatalogServicesQueryRe = regexp.MustCompile(`\A` + queryRe + dcRe + `\z`)
-)
-
-func init() {
-	gob.Register([]*CatalogSnippet{})
-}
+// CatalogServicesQueryRe is the regular expression to use for CatalogServicesQuery.
+var CatalogServicesQueryRe = regexp.MustCompile(`\A` + queryRe + dcRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // CatalogSnippet is a catalog entry in Miso.
 type CatalogSnippet struct {
@@ -64,7 +52,7 @@ func NewCatalogServicesQuery(s string) (*CatalogServicesQuery, error) {
 
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of CatalogService objects.
-func (d *CatalogServicesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *CatalogServicesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -88,7 +76,7 @@ func (d *CatalogServicesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (in
 
 	entries, qm, err := clients.Miso().Catalog().Services(opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	log.Printf("[TRACE] %s: returned %d results", d, len(entries))
@@ -129,7 +117,7 @@ func (d *CatalogServicesQuery) String() string {
 		name = name + "@ns=" + d.namespace
 	}
 
-	if len(name) == 0 {
+	if name == "" {
 		return "catalog.services"
 	}
 

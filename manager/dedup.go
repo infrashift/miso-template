@@ -106,6 +106,7 @@ type DedupManager struct {
 
 // NewDedupManager creates a new Dedup manager
 func NewDedupManager(config *config.DedupConfig, clients *dep.ClientSet, brain *template.Brain, templates []*template.Template) (*DedupManager, error) {
+	dep.RegisterTypes()
 	d := &DedupManager{
 		config:    config,
 		clients:   clients,

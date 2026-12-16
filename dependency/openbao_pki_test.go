@@ -1,8 +1,6 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-//go:build ignore
-
 package dependency
 
 import (
@@ -10,19 +8,22 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
-	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/infrashift/miso-template/renderer"
 	"github.com/openbao/openbao/api/v2"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_OpenBaoPKI_uniqueID(t *testing.T) {
-	d1, _ := NewOpenBaoPKIQuery("pki/issue/example-dot-com", "/unique_1", nil)
+	d1, err := NewOpenBaoPKIQuery("pki/issue/example-dot-com", "/unique_1", nil)
+	require.NoError(t, err)
 	id1 := d1.String()
-	d2, _ := NewOpenBaoPKIQuery("pki/issue/example-dot-com", "/unique_2", nil)
+	d2, err := NewOpenBaoPKIQuery("pki/issue/example-dot-com", "/unique_2", nil)
+	require.NoError(t, err)
 	id2 := d2.String()
 	if id1 == id2 {
 		t.Errorf("IDs should be unique.\n%s\n%s", id1, id2)
@@ -56,7 +57,7 @@ func Test_OpenBaoPKI_notGoodFor(t *testing.T) {
 	}
 }
 
-func Test_VaulkPKI_goodFor(t *testing.T) {
+func Test_OpenBaoPKI_goodFor(t *testing.T) {
 	tests := map[string]struct {
 		CertificateTTL time.Duration
 	}{
@@ -81,7 +82,7 @@ func Test_VaulkPKI_goodFor(t *testing.T) {
 			t.Errorf("%v: should be true", name)
 		}
 
-		ratio := dur.Seconds() / (NotAfter.Sub(NotBefore).Seconds())
+		ratio := dur.Seconds() / NotAfter.Sub(NotBefore).Seconds()
 		// allow for a .01 epsilon for floating point comparison to prevent flakey tests
 		if ratio < (DefaultOpenBaoLeaseRenewalThreshold-.04) || ratio > (DefaultOpenBaoLeaseRenewalThreshold+.04) {
 			t.Errorf(
@@ -139,7 +140,7 @@ func Test_OpenBaoPKI_pemsCert(t *testing.T) {
 func Test_OpenBaoPKI_fetchPEM(t *testing.T) {
 	clients := testClients
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"common_name": "foo.example.com",
 		"ttl":         "2h",
 		"ip_sans":     "127.0.0.1,192.168.2.2",
@@ -170,12 +171,7 @@ func Test_OpenBaoPKI_fetchPEM(t *testing.T) {
 func Test_OpenBaoPKI_refetch(t *testing.T) {
 	t.Parallel() // have time waits, so parallel might help
 
-	f, err := os.CreateTemp("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Remove(f.Name())
-	defer os.Remove(f.Name())
+	path := filepath.Join(t.TempDir(), "cert")
 
 	clients := testClients
 	TTL := "2s"
@@ -185,12 +181,12 @@ func Test_OpenBaoPKI_refetch(t *testing.T) {
 	}
 
 	/// above is prep work
-	data := map[string]interface{}{
+	data := map[string]any{
 		"common_name": "foo.example.com",
 		"ttl":         TTL,
 		"ip_sans":     "127.0.0.1,192.168.2.2",
 	}
-	d, err := NewOpenBaoPKIQuery("pki/issue/example-dot-com", f.Name(), data)
+	d, err := NewOpenBaoPKIQuery("pki/issue/example-dot-com", path, data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +207,7 @@ func Test_OpenBaoPKI_refetch(t *testing.T) {
 	allPems1 := strings.Join([]string{pems1.Cert, pems1.Key, pems1.CA}, "\n")
 	_, err = renderer.Render(&renderer.RenderInput{
 		Contents: []byte(allPems1),
-		Path:     f.Name(),
+		Path:     path,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -374,6 +370,6 @@ const (
 	badPlusGarbo = `
 aa983w4;/amndsfm908q26035vc;ng902338(%@%!@QY!&DVLMNSALX>PT(RQ!QO*%@
 X` + badCert + `X
-!Q)(*@^YUO!Q#MN%$#WP(G^&+_!%)!+^%$Y	:!#QLKENFVJ)	!#*&%YHTM
+!Q)(*@^YXO!Q#MN%$#WP(G^&+_!%)!+^%$Y	:!#QLKENFVJ)	!#*&%YHTM
 `
 )

@@ -41,69 +41,70 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	os.Exit(run(m))
+}
+
+// run starts the servers and runs the tests. It stops the servers before it
+// returns.
+func run(m *testing.M) int {
 	log.SetOutput(io.Discard)
-	runTestOpenBao()
-	runTestOpenBaoTLS()
 	tb := &test.TestingTB{}
-	runTestMiso(tb)
-	clients := NewClientSet()
+	defer tb.DoCleanup()
+	defer stopServers()
+	if err := startServers(tb); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return m.Run()
+}
 
-	defer func() {
-		// Attempt to recover from a panic and stop the server. If we don't
-		// stop it, the panic will cause the server to remain running in
-		// the background. Here we catch the panic and the re-raise it.
-		// This doesn't do anything if we get panics in individual test cases
-		if r := recover(); r != nil {
-			stopTestClients()
-			panic(r)
-		}
-	}()
-
-	if err := clients.CreateMisoClient(&CreateMisoClientInput{
-		Address: testMiso.HTTPAddr,
-	}); err != nil {
-		stopTestClients()
-		Fatalf("failed to create miso client: %v\n", err)
+func startServers(tb testutil.TestingTB) error {
+	if err := startOpenBao(); err != nil {
+		return err
+	}
+	if err := startOpenBaoTLS(); err != nil {
+		return err
+	}
+	if err := startMiso(tb); err != nil {
+		return err
 	}
 
-	if err := clients.CreateOpenBaoClient(&CreateOpenBaoClientInput{
+	testClients = NewClientSet()
+	if err := testClients.CreateMisoClient(&CreateMisoClientInput{Address: testMiso.HTTPAddr}); err != nil {
+		return err
+	}
+	if err := testClients.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 		Address: openbaoAddr,
 		Token:   openbaoToken,
 	}); err != nil {
-		stopTestClients()
-		Fatalf("failed to create openbao client: %v\n", err)
+		return err
 	}
 	// The tests of the list query do not wait between two requests.
-	clients.SetOpenBaoLease(testLease())
-	testClients = clients
+	testClients.SetOpenBaoLease(testLease())
 
 	if err := testClients.createMisoPartitions(); err != nil {
-		stopTestClients()
-		Fatalf("failed to create miso partitions: %v\n", err)
+		return err
 	}
-
 	if err := testClients.createMisoNs(); err != nil {
-		stopTestClients()
-		Fatalf("failed to create miso namespaces: %v\n", err)
+		return err
 	}
-
-	setupOpenBaoPKI(clients)
-
-	if err := testClients.createMisoTestResources(); err != nil {
-		stopTestClients()
-		Fatalf("failed to create miso test resources: %v\n", err)
+	if err := setUpPKI(testClients.OpenBao()); err != nil {
+		return err
 	}
-
-	exit := m.Run()
-
-	tb.DoCleanup()
-	stopTestClients()
-	os.Exit(exit)
+	return testClients.createMisoTestResources()
 }
 
-func stopTestClients() {
-	if err := errors.Join(testMiso.Stop(), testOpenBao.Stop(), testOpenBaoTLS.Stop()); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to stop the test servers: %v\n", err)
+func stopServers() {
+	if testMiso != nil {
+		test.StopMiso(testMiso)
+	}
+	for _, server := range []*test.OpenBaoServer{testOpenBao, testOpenBaoTLS} {
+		if server == nil {
+			continue
+		}
+		if err := server.Stop(); err != nil {
+			fmt.Fprintln(os.Stderr, "stop openbao:", err)
+		}
 	}
 }
 
@@ -222,33 +223,28 @@ func (c *ClientSet) createMisoPeerings(tenancy *test.Tenancy) error {
 	return nil
 }
 
-func runTestMiso(tb testutil.TestingTB) {
-	cfg := func(c *testutil.TestServerConfig) {
+func startMiso(tb testutil.TestingTB) error {
+	quiet := func(c *testutil.TestServerConfig) {
 		c.LogLevel = "warn"
 		c.Stdout = io.Discard
 		c.Stderr = io.Discard
 	}
-	// Retry up to 3 times; the SDK's waitForAPI has only a 2-second window
-	// which can be exceeded on slow CI runners.
-	var (
-		miso *testutil.TestServer
-		err  error
-	)
-	for attempt := 1; attempt <= 3; attempt++ {
-		miso, err = testutil.NewTestServerConfigT(tb, cfg)
-		if err == nil {
-			break
+	// The test server waits only 2 seconds for its API. A slow computer can need
+	// more than one start.
+	var problems error
+	for attempt := 1; attempt <= 3 && testMiso == nil; attempt++ {
+		server, err := testutil.NewTestServerConfigT(tb, quiet)
+		if err != nil {
+			problems = errors.Join(problems, err)
+			time.Sleep(time.Duration(attempt) * time.Second)
+			continue
 		}
-		fmt.Printf("miso start attempt %d/3 failed: %v — retrying\n", attempt, err)
-		time.Sleep(time.Duration(attempt) * time.Second)
+		testMiso = server
 	}
-	if err != nil {
-		Fatalf("failed to start miso server: %v", err)
+	if testMiso == nil {
+		return fmt.Errorf("miso did not start: %w", problems)
 	}
-	testMiso = miso
-	if err := test.WaitForMisoLeader(testMiso.HTTPAddr); err != nil {
-		Fatalf("%v", err)
-	}
+	return test.WaitForMisoLeader(testMiso.HTTPAddr)
 }
 
 // openbaoServer is a secrets engine of the test server.
@@ -256,19 +252,18 @@ type openbaoServer struct {
 	secretsPath string
 }
 
-func runTestOpenBao() {
-	server, err := test.StartOpenBao(openbaoAddr, openbaoToken, &http.Client{Timeout: time.Second})
-	if err != nil {
-		Fatalf("%v", err)
-	}
-	testOpenBao = server
+func startOpenBao() (err error) {
+	testOpenBao, err = test.StartOpenBao(openbaoAddr, openbaoToken, &http.Client{Timeout: time.Second})
+	return err
 }
 
-func runTestOpenBaoTLS() {
+func startOpenBaoTLS() error {
 	dir, err := os.MkdirTemp("", "")
 	if err != nil {
-		Fatalf("error creating temp dir: %v", err)
+		return err
 	}
+	// OpenBao keeps this file name.
+	testOpenBaoCA = filepath.Join(dir, "vault-ca.pem")
 
 	// The server makes its own certificate. The health check does not verify it.
 	client := &http.Client{
@@ -277,14 +272,9 @@ func runTestOpenBaoTLS() {
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // G402: a test server on this computer.
 		},
 	}
-	server, err := test.StartOpenBao(openbaoHTTPSAddr, openbaoToken, client,
+	testOpenBaoTLS, err = test.StartOpenBao(openbaoHTTPSAddr, openbaoToken, client,
 		"-dev-listen-address", openbaoHTTPSListen, "-dev-tls", "-dev-tls-cert-dir", dir)
-	if err != nil {
-		Fatalf("%v", err)
-	}
-	testOpenBaoTLS = server
-	// OpenBao keeps this file name.
-	testOpenBaoCA = filepath.Join(dir, "vault-ca.pem")
+	return err
 }
 
 func testOpenBaoServer(t *testing.T, secretsPath, version string,
@@ -300,7 +290,7 @@ func testOpenBaoServer(t *testing.T, secretsPath, version string,
 	return testClients, &openbaoServer{secretsPath: secretsPath}
 }
 
-func (v *openbaoServer) CreateSecret(path string, data map[string]interface{},
+func (v *openbaoServer) CreateSecret(path string, data map[string]any,
 ) error {
 	q, err := NewOpenBaoWriteQuery(v.secretsPath+"/"+path, data)
 	if err != nil {
@@ -347,11 +337,6 @@ func TestDeepCopyAndSortTags(t *testing.T) {
 	if !reflect.DeepEqual(result, expected) {
 		t.Errorf("expected %#v to be %#v", result, expected)
 	}
-}
-
-func Fatalf(format string, args ...interface{}) {
-	fmt.Printf(format, args...)
-	os.Exit(1)
 }
 
 func (c *ClientSet) createMisoPartitions() error {

@@ -4,16 +4,13 @@
 package dependency
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 )
-
-func init() {
-	CatalogDatacentersQuerySleepTime = 50 * time.Millisecond
-}
 
 func TestNewCatalogDatacentersQuery(t *testing.T) {
 	cases := []struct {
@@ -23,7 +20,7 @@ func TestNewCatalogDatacentersQuery(t *testing.T) {
 	}{
 		{
 			"empty",
-			&CatalogDatacentersQuery{},
+			&CatalogDatacentersQuery{interval: DefaultNonBlockingQuerySleepTime},
 			false,
 		},
 	}
@@ -77,7 +74,8 @@ func TestCatalogDatacentersQuery_Fetch(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		d.interval = 50 * time.Millisecond
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			for {
@@ -100,7 +98,7 @@ func TestCatalogDatacentersQuery_Fetch(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			if err != ErrStopped {
+			if !errors.Is(err, ErrStopped) {
 				t.Fatal(err)
 			}
 		case <-time.After(100 * time.Millisecond):
@@ -119,7 +117,8 @@ func TestCatalogDatacentersQuery_Fetch(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		d.interval = 50 * time.Millisecond
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			data, _, err := d.Fetch(testClients, &QueryOptions{WaitIndex: qm.LastIndex})

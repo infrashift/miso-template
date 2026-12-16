@@ -4,7 +4,6 @@
 package dependency
 
 import (
-	"encoding/gob"
 	"fmt"
 	"log"
 	"net/url"
@@ -13,35 +12,32 @@ import (
 	"strings"
 
 	"github.com/infrashift/openmiso/api"
-	"github.com/pkg/errors"
 )
 
+// These are the filters for the state of a service.
 const (
 	HealthAny      = "any"
 	HealthPassing  = "passing"
 	HealthWarning  = "warning"
 	HealthCritical = "critical"
 	HealthMaint    = "maintenance"
+)
 
+// These are the parameters of a query.
+const (
 	QueryNamespace = "ns"
 	QueryPartition = "partition"
 	QueryPeer      = "peer"
+)
 
+// These are the names of the checks for the maintenance mode.
+const (
 	NodeMaint    = "_node_maintenance"
 	ServiceMaint = "_service_maintenance:"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*HealthServiceQuery)(nil)
-
-	// HealthServiceQueryRe is the regular expression to use.
-	HealthServiceQueryRe = regexp.MustCompile(`\A` + tagRe + serviceNameRe + queryRe + dcRe + nearRe + filterRe + `\z`)
-)
-
-func init() {
-	gob.Register([]*HealthService{})
-}
+// HealthServiceQueryRe is the regular expression to use.
+var HealthServiceQueryRe = regexp.MustCompile(`\A` + tagRe + serviceNameRe + queryRe + dcRe + nearRe + filterRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // HealthService is a service entry in Miso.
 type HealthService struct {
@@ -82,7 +78,7 @@ func NewHealthServiceQuery(s string) (*HealthServiceQuery, error) {
 	return healthServiceQuery(s, false)
 }
 
-// NewHealthConnect Query processes the strings to build a connect dependency.
+// NewHealthConnectQuery processes the strings to build a connect dependency.
 func NewHealthConnectQuery(s string) (*HealthServiceQuery, error) {
 	return healthServiceQuery(s, true)
 }
@@ -94,27 +90,9 @@ func healthServiceQuery(s string, connect bool) (*HealthServiceQuery, error) {
 
 	m := regexpMatch(HealthServiceQueryRe, s)
 
-	var filters []string
-	if filter := m["filter"]; filter != "" {
-		split := strings.Split(filter, ",")
-		for _, f := range split {
-			f = strings.TrimSpace(f)
-			switch f {
-			case HealthAny,
-				HealthPassing,
-				HealthWarning,
-				HealthCritical,
-				HealthMaint:
-				filters = append(filters, f)
-			case "":
-			default:
-				return nil, fmt.Errorf(
-					"health.service: invalid filter: %q in %q", f, s)
-			}
-		}
-		sort.Strings(filters)
-	} else {
-		filters = []string{HealthPassing}
+	filters, err := parseFilters(m["filter"])
+	if err != nil {
+		return nil, fmt.Errorf("health.service: %w in %q", err, s)
 	}
 
 	queryParams, err := GetMisoQueryOpts(m, "health.service")
@@ -122,7 +100,7 @@ func healthServiceQuery(s string, connect bool) (*HealthServiceQuery, error) {
 		return nil, err
 	}
 
-	qry := &HealthServiceQuery{
+	return &HealthServiceQuery{
 		stopCh:    make(chan struct{}, 1),
 		dc:        m["dc"],
 		filters:   filters,
@@ -133,14 +111,32 @@ func healthServiceQuery(s string, connect bool) (*HealthServiceQuery, error) {
 		namespace: queryParams.Get(QueryNamespace),
 		peer:      queryParams.Get(QueryPeer),
 		partition: queryParams.Get(QueryPartition),
-	}
+	}, nil
+}
 
-	return qry, nil
+// parseFilters gives the sorted states of a filter. Without a filter, the
+// query gets only the healthy services.
+func parseFilters(text string) ([]string, error) {
+	if text == "" {
+		return []string{HealthPassing}, nil
+	}
+	var filters []string
+	for state := range strings.SplitSeq(text, ",") {
+		switch state = strings.TrimSpace(state); state {
+		case HealthAny, HealthPassing, HealthWarning, HealthCritical, HealthMaint:
+			filters = append(filters, state)
+		case "":
+		default:
+			return nil, fmt.Errorf("invalid filter: %q", state)
+		}
+	}
+	sort.Strings(filters)
+	return filters, nil
 }
 
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of HealthService objects.
-func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -166,9 +162,7 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (inte
 	}
 	log.Printf("[TRACE] %s: GET %s", d, u)
 
-	// Check if a user-supplied filter was given. If so, we may be querying for
-	// more than healthy services, so we need to implement client-side
-	// filtering.
+	// With a different filter, get all the services and select them here.
 	passingOnly := len(d.filters) == 1 && d.filters[0] == HealthPassing
 
 	nodes := clients.Miso().Health().Service
@@ -177,47 +171,16 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (inte
 	}
 	entries, qm, err := nodes(d.name, d.tag, passingOnly, opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	log.Printf("[TRACE] %s: returned %d results", d, len(entries))
 
 	list := make([]*HealthService, 0, len(entries))
 	for _, entry := range entries {
-		// Get the status of this service from its checks.
-		status := entry.Checks.AggregatedStatus()
-
-		// If we are not checking only healthy services, filter out services
-		// that do not match the given filter.
-		if !acceptStatus(d.filters, status) {
-			continue
+		if status := entry.Checks.AggregatedStatus(); acceptStatus(d.filters, status) {
+			list = append(list, newHealthService(entry, status))
 		}
-
-		// Get the address of the service, falling back to the address of the
-		// node.
-		address := entry.Service.Address
-		if address == "" {
-			address = entry.Node.Address
-		}
-
-		list = append(list, &HealthService{
-			Node:                   entry.Node.Node,
-			NodeID:                 entry.Node.ID,
-			NodeAddress:            entry.Node.Address,
-			NodeTaggedAddresses:    entry.Node.TaggedAddresses,
-			NodeMeta:               entry.Node.Meta,
-			ServiceMeta:            entry.Service.Meta,
-			Address:                address,
-			ServiceTaggedAddresses: entry.Service.TaggedAddresses,
-			ID:                     entry.Service.ID,
-			Name:                   entry.Service.Service,
-			Tags: ServiceTags(
-				deepCopyAndSortTags(entry.Service.Tags)),
-			Status:  status,
-			Checks:  entry.Checks,
-			Port:    entry.Service.Port,
-			Weights: entry.Service.Weights,
-		})
 	}
 
 	log.Printf("[TRACE] %s: returned %d results after filtering", d, len(list))
@@ -227,12 +190,33 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (inte
 		sort.Stable(ByNodeThenID(list))
 	}
 
-	rm := &ResponseMetadata{
-		LastIndex:   qm.LastIndex,
-		LastContact: qm.LastContact,
-	}
+	return list, &ResponseMetadata{LastIndex: qm.LastIndex, LastContact: qm.LastContact}, nil
+}
 
-	return list, rm, nil
+// newHealthService gives the data for the templates.
+func newHealthService(entry *api.ServiceEntry, status string) *HealthService {
+	// Without an address of the service, use the address of the node.
+	address := entry.Service.Address
+	if address == "" {
+		address = entry.Node.Address
+	}
+	return &HealthService{
+		Node:                   entry.Node.Node,
+		NodeID:                 entry.Node.ID,
+		NodeAddress:            entry.Node.Address,
+		NodeTaggedAddresses:    entry.Node.TaggedAddresses,
+		NodeMeta:               entry.Node.Meta,
+		ServiceMeta:            entry.Service.Meta,
+		Address:                address,
+		ServiceTaggedAddresses: entry.Service.TaggedAddresses,
+		ID:                     entry.Service.ID,
+		Name:                   entry.Service.Service,
+		Tags:                   ServiceTags(deepCopyAndSortTags(entry.Service.Tags)),
+		Status:                 status,
+		Checks:                 entry.Checks,
+		Port:                   entry.Service.Port,
+		Weights:                entry.Service.Weights,
+	}
 }
 
 // CanShare returns a boolean if this dependency is shareable.

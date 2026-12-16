@@ -9,17 +9,10 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-
-	"github.com/pkg/errors"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*KVKeysQuery)(nil)
-
-	// KVKeysQueryRe is the regular expression to use.
-	KVKeysQueryRe = regexp.MustCompile(`\A` + prefixRe + queryRe + dcRe + `\z`)
-)
+// KVKeysQueryRe is the regular expression to use.
+var KVKeysQueryRe = regexp.MustCompile(`\A` + prefixRe + queryRe + dcRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // KVKeysQuery queries the KV store for a single key.
 type KVKeysQuery struct {
@@ -53,7 +46,7 @@ func NewKVKeysQuery(s string) (*KVKeysQuery, error) {
 }
 
 // Fetch queries the OpenMiso API defined by the given client.
-func (d *KVKeysQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *KVKeysQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -73,7 +66,7 @@ func (d *KVKeysQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}
 
 	list, qm, err := clients.Miso().KV().Keys(d.prefix, "", opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	keys := make([]string, len(list))

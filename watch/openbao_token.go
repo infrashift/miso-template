@@ -118,7 +118,7 @@ func unpackToken(client *api.Client, text string, unwrap bool) (string, error) {
 
 	// The request needs the wrapped token as its token. Use a copy of the client,
 	// because other queries use the client at the same time.
-	unwrapper, err := client.CloneWithHeaders()
+	unwrapper, err := dep.CopyOpenBaoClient(client)
 	if err != nil {
 		return "", fmt.Errorf("openbao unwrap: %w", err)
 	}

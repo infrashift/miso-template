@@ -5,6 +5,7 @@ package dependency
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ func TestNewOpenBaoWriteQuery(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
-		d    map[string]interface{}
+		d    map[string]any
 		exp  *OpenBaoWriteQuery
 		err  bool
 	}{
@@ -35,22 +36,22 @@ func TestNewOpenBaoWriteQuery(t *testing.T) {
 			&OpenBaoWriteQuery{
 				path:     "path",
 				data:     nil,
-				dataHash: "da39a3ee",
+				dataHash: "e3b0c442",
 			},
 			false,
 		},
 		{
 			"data",
 			"data",
-			map[string]interface{}{
+			map[string]any{
 				"foo": "bar",
 			},
 			&OpenBaoWriteQuery{
 				path: "data",
-				data: map[string]interface{}{
+				data: map[string]any{
 					"foo": "bar",
 				},
-				dataHash: "ab03a894",
+				dataHash: "384d367e",
 			},
 			false,
 		},
@@ -82,7 +83,7 @@ func TestOpenBaoWriteSecretKV_Fetch(t *testing.T) {
 		secretsPath := openbao.secretsPath
 
 		path := secretsPath + "/foo"
-		exp := map[string]interface{}{
+		exp := map[string]any{
 			"bar": "zed",
 		}
 
@@ -115,7 +116,7 @@ func TestOpenBaoWriteSecretKV_Fetch(t *testing.T) {
 		secretsPath := openbao.secretsPath
 
 		path := secretsPath + "/data/foo"
-		exp := map[string]interface{}{
+		exp := map[string]any{
 			"bar": "zed",
 		}
 
@@ -147,7 +148,7 @@ func TestOpenBaoWriteSecretKV_Fetch(t *testing.T) {
 		secretsPath := openbao.secretsPath
 
 		path := secretsPath + "/foo"
-		exp := map[string]interface{}{
+		exp := map[string]any{
 			"bar": "zed",
 		}
 
@@ -193,18 +194,18 @@ func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
-		d    map[string]interface{}
-		exp  interface{}
+		d    map[string]any
+		exp  any
 		err  bool
 	}{
 		{
 			"encrypt",
 			"transit/encrypt/test",
-			map[string]interface{}{
+			map[string]any{
 				"plaintext": b64("test"),
 			},
 			&Secret{
-				Data: map[string]interface{}{
+				Data: map[string]any{
 					"ciphertext":  "",
 					"key_version": "",
 				},
@@ -233,13 +234,13 @@ func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 			}
 
 			if act != nil {
-				act.(*Secret).RequestID = ""
-				act.(*Secret).LeaseID = ""
-				act.(*Secret).LeaseDuration = 0
-				act.(*Secret).Renewable = false
-				if act.(*Secret).Data["ciphertext"] != "" {
-					act.(*Secret).Data["ciphertext"] = ""
-					act.(*Secret).Data["key_version"] = ""
+				cast[*Secret](t, act).RequestID = ""
+				cast[*Secret](t, act).LeaseID = ""
+				cast[*Secret](t, act).LeaseDuration = 0
+				cast[*Secret](t, act).Renewable = false
+				if cast[*Secret](t, act).Data["ciphertext"] != "" {
+					cast[*Secret](t, act).Data["ciphertext"] = ""
+					cast[*Secret](t, act).Data["key_version"] = ""
 				}
 			}
 
@@ -248,14 +249,14 @@ func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 	}
 
 	t.Run("stops", func(t *testing.T) {
-		d, err := NewOpenBaoWriteQuery("transit/encrypt/test", map[string]interface{}{
+		d, err := NewOpenBaoWriteQuery("transit/encrypt/test", map[string]any{
 			"plaintext": b64("test"),
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			for {
@@ -281,7 +282,7 @@ func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			if err != ErrStopped {
+			if !errors.Is(err, ErrStopped) {
 				t.Fatal(err)
 			}
 		case <-time.After(100 * time.Millisecond):
@@ -290,7 +291,7 @@ func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 	})
 
 	t.Run("fires_changes", func(t *testing.T) {
-		d, err := NewOpenBaoWriteQuery("transit/encrypt/test", map[string]interface{}{
+		d, err := NewOpenBaoWriteQuery("transit/encrypt/test", map[string]any{
 			"plaintext": b64("test"),
 		})
 		if err != nil {
@@ -302,7 +303,7 @@ func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			data, _, err := d.Fetch(clients, &QueryOptions{WaitIndex: qm.LastIndex})
@@ -322,7 +323,7 @@ func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 
 	t.Run("nonrenewable-sleeper", func(t *testing.T) {
 		d, err := NewOpenBaoWriteQuery("transit/encrypt/test",
-			map[string]interface{}{
+			map[string]any{
 				"plaintext": b64("test"),
 			})
 		if err != nil {
@@ -361,22 +362,22 @@ func TestOpenBaoWriteQuery_String(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
-		d    map[string]interface{}
+		d    map[string]any
 		exp  string
 	}{
 		{
 			"path_nil_data",
 			"path",
 			nil,
-			"openbao.write(path -> da39a3ee)",
+			"openbao.write(path -> e3b0c442)",
 		},
 		{
 			"path_data",
 			"path",
-			map[string]interface{}{
+			map[string]any{
 				"foo": "bar",
 			},
-			"openbao.write(path -> ab03a894)",
+			"openbao.write(path -> 384d367e)",
 		},
 	}
 

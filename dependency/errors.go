@@ -8,9 +8,7 @@ import "errors"
 // ErrStopped is a special error that is returned when a dependency is
 // prematurely stopped, usually due to a configuration reload or a process
 // interrupt.
-var ErrStopped = errors.New("dependency stopped")
+var ErrStopped = errors.New("dependency stopped") // semscope: allow(NASA-P10-06) a sentinel error
 
-// ErrContinue is a special error which says to continue (retry) on error.
-var ErrContinue = errors.New("dependency continue")
-
-var ErrLeaseExpired = errors.New("lease expired or is not renewable")
+// ErrLeaseExpired is the error when OpenBao cannot renew the token of the program.
+var ErrLeaseExpired = errors.New("lease expired or is not renewable") // semscope: allow(NASA-P10-06) a sentinel error

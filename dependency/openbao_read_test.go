@@ -4,6 +4,7 @@
 package dependency
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"reflect"
@@ -12,7 +13,6 @@ import (
 	"time"
 
 	"github.com/openbao/openbao/api/v2"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -100,7 +100,7 @@ func TestOpenBaoReadQuery_Fetch_KVv1(t *testing.T) {
 		t.Fatalf("Error tuning secrets engine: %s", err)
 	}
 
-	err := openbao.CreateSecret("foo/bar", map[string]interface{}{
+	err := openbao.CreateSecret("foo/bar", map[string]any{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
 	})
@@ -111,14 +111,14 @@ func TestOpenBaoReadQuery_Fetch_KVv1(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
-		exp  interface{}
+		exp  any
 		err  bool
 	}{
 		{
 			"exists",
 			secretsPath + "/foo/bar",
 			&Secret{
-				Data: map[string]interface{}{
+				Data: map[string]any{
 					"ttl": "100ms",
 					"zip": "zap",
 				},
@@ -146,10 +146,10 @@ func TestOpenBaoReadQuery_Fetch_KVv1(t *testing.T) {
 			}
 
 			if act != nil {
-				act.(*Secret).RequestID = ""
-				act.(*Secret).LeaseID = ""
-				act.(*Secret).LeaseDuration = 0
-				act.(*Secret).Renewable = false
+				cast[*Secret](t, act).RequestID = ""
+				cast[*Secret](t, act).LeaseID = ""
+				cast[*Secret](t, act).LeaseDuration = 0
+				cast[*Secret](t, act).Renewable = false
 			}
 
 			assert.Equal(t, tc.exp, act)
@@ -162,7 +162,7 @@ func TestOpenBaoReadQuery_Fetch_KVv1(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			for {
@@ -188,7 +188,7 @@ func TestOpenBaoReadQuery_Fetch_KVv1(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			if err != ErrStopped {
+			if !errors.Is(err, ErrStopped) {
 				t.Fatal(err)
 			}
 		case <-time.After(500 * time.Millisecond):
@@ -207,7 +207,7 @@ func TestOpenBaoReadQuery_Fetch_KVv1(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			data, _, err := d.Fetch(clients, &QueryOptions{WaitIndex: qm.LastIndex})
@@ -264,19 +264,19 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 	secretsPath := openbao.secretsPath
 
 	// Write an initial value to the secret path
-	require.NoError(t, openbao.CreateSecret("data/foo/bar", map[string]interface{}{
+	require.NoError(t, openbao.CreateSecret("data/foo/bar", map[string]any{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
 	}))
 
 	// Write a new value to increment the version
-	require.NoError(t, openbao.CreateSecret("data/foo/bar", map[string]interface{}{
+	require.NoError(t, openbao.CreateSecret("data/foo/bar", map[string]any{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zop",
 	}))
 
 	// Write a different secret with the path containing "data/data*/" prefix
-	require.NoError(t, openbao.CreateSecret("data/datafoo/bar", map[string]interface{}{
+	require.NoError(t, openbao.CreateSecret("data/datafoo/bar", map[string]any{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zop",
 	}))
@@ -284,15 +284,15 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
-		exp  interface{}
+		exp  any
 		err  bool
 	}{
 		{
 			"exists",
 			secretsPath + "/foo/bar",
 			&Secret{
-				Data: map[string]interface{}{
-					"data": map[string]interface{}{
+				Data: map[string]any{
+					"data": map[string]any{
 						"ttl": "100ms", // explicitly make this a short duration for testing
 						"zip": "zop",
 					},
@@ -304,8 +304,8 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 			"/data in path",
 			secretsPath + "/data/foo/bar",
 			&Secret{
-				Data: map[string]interface{}{
-					"data": map[string]interface{}{
+				Data: map[string]any{
+					"data": map[string]any{
 						"ttl": "100ms", // explicitly make this a short duration for testing
 						"zip": "zop",
 					},
@@ -317,8 +317,8 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 			"version=1",
 			secretsPath + "/foo/bar?version=1",
 			&Secret{
-				Data: map[string]interface{}{
-					"data": map[string]interface{}{
+				Data: map[string]any{
+					"data": map[string]any{
 						"ttl": "100ms", // explicitly make this a short duration for testing
 						"zip": "zap",
 					},
@@ -330,8 +330,8 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 			"/data in path and in prefix",
 			secretsPath + "/data/datafoo/bar",
 			&Secret{
-				Data: map[string]interface{}{
-					"data": map[string]interface{}{
+				Data: map[string]any{
+					"data": map[string]any{
 						"ttl": "100ms",
 						"zip": "zop",
 					},
@@ -343,8 +343,8 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 			"without /data/ in path, but contains data prefix",
 			secretsPath + "/datafoo/bar",
 			&Secret{
-				Data: map[string]interface{}{
-					"data": map[string]interface{}{
+				Data: map[string]any{
+					"data": map[string]any{
 						"ttl": "100ms",
 						"zip": "zop",
 					},
@@ -373,11 +373,11 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 			}
 
 			if act != nil {
-				act.(*Secret).RequestID = ""
-				act.(*Secret).LeaseID = ""
-				act.(*Secret).LeaseDuration = 0
-				act.(*Secret).Renewable = false
-				tc.exp.(*Secret).Data["metadata"] = act.(*Secret).Data["metadata"]
+				cast[*Secret](t, act).RequestID = ""
+				cast[*Secret](t, act).LeaseID = ""
+				cast[*Secret](t, act).LeaseDuration = 0
+				cast[*Secret](t, act).Renewable = false
+				cast[*Secret](t, tc.exp).Data["metadata"] = cast[*Secret](t, act).Data["metadata"]
 			}
 
 			assert.Equal(t, tc.exp, act)
@@ -392,7 +392,7 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, act)
 
-		versions := act.(*Secret).Data["versions"]
+		versions := cast[*Secret](t, act).Data["versions"]
 		assert.Len(t, versions, 2)
 	})
 
@@ -400,7 +400,7 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 		// only needed for KVv2 as KVv1 doesn't have metadata
 		path := "data/foo/zed"
 		// create and delete a secret
-		err := openbao.CreateSecret(path, map[string]interface{}{
+		err := openbao.CreateSecret(path, map[string]any{
 			"zip": "zop",
 		})
 		if err != nil {
@@ -420,11 +420,7 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 		if err == nil {
 			t.Fatal("Nil received when error expected")
 		}
-		exp_err := fmt.Sprintf("no secret exists at %s", path)
-		if errors.Cause(err).Error() != exp_err {
-			t.Fatalf("Unexpected error received.\nexpected '%s'\ngot: '%s'",
-				exp_err, errors.Cause(err))
-		}
+		require.ErrorContains(t, err, "no secret exists at "+path)
 	})
 
 	t.Run("stops", func(t *testing.T) {
@@ -433,7 +429,7 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			for {
@@ -459,7 +455,7 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			if err != ErrStopped {
+			if !errors.Is(err, ErrStopped) {
 				t.Fatal(err)
 			}
 		case <-time.After(500 * time.Millisecond):
@@ -480,7 +476,7 @@ func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			dataCh := make(chan interface{}, 1)
+			dataCh := make(chan any, 1)
 			errCh := make(chan error, 1)
 			go func() {
 				data, _, err := d.Fetch(clients, &QueryOptions{WaitIndex: qm.LastIndex})
@@ -507,7 +503,7 @@ func TestOpenBaoReadQuery_Fetch_PKI_Anonymous(t *testing.T) {
 
 	vc := clients.OpenBao()
 	_, err := vc.Logical().Write("sys/policies/acl/secrets-only",
-		map[string]interface{}{
+		map[string]any{
 			"policy": `path "secret/*" { capabilities = ["create", "read"] }`,
 		})
 	if err != nil {
@@ -570,7 +566,7 @@ func TestOpenBaoReadQuery_Fetch_NonSecrets(t *testing.T) {
 
 	// create restricted token
 	_, err = vc.Logical().Write("sys/policies/acl/operator",
-		map[string]interface{}{
+		map[string]any{
 			"policy": `path "auth/approle/role/my-approle/role-id" { capabilities = ["read"] }`,
 		})
 	if err != nil {
@@ -655,43 +651,50 @@ func TestShimKVv2Path(t *testing.T) {
 			"secret/",
 			"secret/data/foo/bar",
 			"",
-		}, {
+		},
+		{
 			"data prefix added",
 			"secret/foo/bar",
 			"secret/",
 			"secret/data/foo/bar",
 			"",
-		}, {
+		},
+		{
 			"full path with data* in subpath",
 			"secret/data/datafoo/bar",
 			"secret/",
 			"secret/data/datafoo/bar",
 			"",
-		}, {
+		},
+		{
 			"prefix added with data* in subpath",
 			"secret/datafoo/bar",
 			"secret/",
 			"secret/data/datafoo/bar",
 			"",
-		}, {
+		},
+		{
 			"prefix added with *data in subpath",
 			"secret/foodata/foo/bar",
 			"secret/",
 			"secret/data/foodata/foo/bar",
 			"",
-		}, {
+		},
+		{
 			"prefix not added to metadata",
 			"secret/metadata/foo/bar",
 			"secret/",
 			"secret/metadata/foo/bar",
 			"",
-		}, {
+		},
+		{
 			"prefix added with metadata* in subpath",
 			"secret/metadatafoo/foo/bar",
 			"secret/",
 			"secret/data/metadatafoo/foo/bar",
 			"",
-		}, {
+		},
+		{
 			"prefix added with *metadata in subpath",
 			"secret/foometadata/foo/bar",
 			"secret/",
@@ -718,7 +721,8 @@ func TestShimKVv2Path(t *testing.T) {
 			"secret/",
 			"secret/data",
 			"",
-		}, {
+		},
+		{
 			"prefix added to mount path not exact match",
 			"secret",
 			"secret/",
@@ -745,7 +749,8 @@ func TestShimKVv2Path(t *testing.T) {
 			"a/b/c/secret/",
 			"c/secret/data/random/data/here",
 			"a/b",
-		}, {
+		},
+		{
 			"raw path contains partial namespace, and 'data' in secret path, adjusted",
 			"c/secret/data/random/data/here",
 			"a/b/c/secret/",
@@ -809,15 +814,15 @@ func TestDeletedKVv2(t *testing.T) {
 	// Intentionally using string literals here since they are taken
 	// directly from OpenBao's API.
 	assert.True(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
-			"metadata": map[string]interface{}{
+		Data: map[string]any{
+			"metadata": map[string]any{
 				"deletion_time": "2022-06-15T20:23:40.067093Z",
 			},
 		},
 	}))
 	assert.True(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
-			"metadata": map[string]interface{}{
+		Data: map[string]any{
+			"metadata": map[string]any{
 				"deletion_time": "2019-06-19T20:56:35.662563Z",
 			},
 		},
@@ -825,16 +830,16 @@ func TestDeletedKVv2(t *testing.T) {
 
 	// It should work with any RFC3339 formatted string
 	assert.True(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
-			"metadata": map[string]interface{}{
+		Data: map[string]any{
+			"metadata": map[string]any{
 				"deletion_time": time.Now().Add(-1 * time.Hour).Format(time.RFC3339),
 			},
 		},
 	}))
 
 	assert.False(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
-			"metadata": map[string]interface{}{
+		Data: map[string]any{
+			"metadata": map[string]any{
 				"deletion_time": time.Now().Add(time.Hour).String(),
 			},
 		},
@@ -843,30 +848,30 @@ func TestDeletedKVv2(t *testing.T) {
 	// Edge cases:
 	assert.False(t, deletedKVv2(&api.Secret{}))
 	assert.False(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
-			"metadata": map[string]interface{}{},
+		Data: map[string]any{
+			"metadata": map[string]any{},
 		},
 	}))
 	assert.False(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
-			"metadata": map[string]interface{}{
+		Data: map[string]any{
+			"metadata": map[string]any{
 				"deletion_time": "",
 			},
 		},
 	}))
 	assert.False(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
-			"metadata": map[string]interface{}{
+		Data: map[string]any{
+			"metadata": map[string]any{
 				"deletion_time": "foo",
 			},
 		},
 	}))
 	assert.False(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{
+		Data: map[string]any{
 			"metadata": "not an interface",
 		},
 	}))
 	assert.False(t, deletedKVv2(&api.Secret{
-		Data: map[string]interface{}{},
+		Data: map[string]any{},
 	}))
 }

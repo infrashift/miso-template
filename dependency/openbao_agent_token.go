@@ -31,7 +31,7 @@ func NewOpenBaoAgentTokenQuery(path string) (*OpenBaoAgentTokenQuery, error) {
 
 // Fetch retrieves this dependency and returns the result or any errors that
 // occur in the process.
-func (d *OpenBaoAgentTokenQuery) Fetch(_ *ClientSet, _ *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *OpenBaoAgentTokenQuery) Fetch(_ *ClientSet, _ *QueryOptions) (any, *ResponseMetadata, error) {
 	log.Printf("[TRACE] %s: READ %s", d, d.file.path)
 
 	token, err := d.file.nextContents()

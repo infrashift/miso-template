@@ -4,28 +4,17 @@
 package dependency
 
 import (
-	"encoding/gob"
 	"fmt"
 	"log"
 	"net/url"
 	"regexp"
 	"sort"
 
-	"github.com/pkg/errors"
+	"github.com/infrashift/openmiso/api"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*CatalogNodeQuery)(nil)
-
-	// CatalogNodeQueryRe is the regular expression to use.
-	CatalogNodeQueryRe = regexp.MustCompile(`\A` + nodeNameRe + queryRe + dcRe + `\z`)
-)
-
-func init() {
-	gob.Register([]*CatalogNode{})
-	gob.Register([]*CatalogNodeService{})
-}
+// CatalogNodeQueryRe is the regular expression to use.
+var CatalogNodeQueryRe = regexp.MustCompile(`\A` + nodeNameRe + queryRe + dcRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // CatalogNodeQuery represents a single node from the OpenMiso catalog.
 type CatalogNodeQuery struct {
@@ -78,7 +67,7 @@ func NewCatalogNodeQuery(s string) (*CatalogNodeQuery, error) {
 
 // Fetch queries the OpenMiso API defined by the given client and returns a
 // of CatalogNode object.
-func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -99,7 +88,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 		var err error
 		name, err = clients.Miso().Agent().NodeName()
 		if err != nil {
-			return nil, nil, errors.Wrap(err, d.String())
+			return nil, nil, fmt.Errorf("%s: %w", d, err)
 		}
 	}
 
@@ -109,7 +98,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 	})
 	node, qm, err := clients.Miso().Catalog().Node(name, opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	log.Printf("[TRACE] %s: returned response", d)
@@ -121,10 +110,14 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 
 	if node == nil {
 		log.Printf("[WARN] %s: no node exists with the name %q", d, name)
-		var node CatalogNode
-		return &node, rm, nil
+		return &CatalogNode{}, rm, nil
 	}
 
+	return newCatalogNode(node), rm, nil
+}
+
+// newCatalogNode gives the data for the templates.
+func newCatalogNode(node *api.CatalogNode) *CatalogNode {
 	services := make([]*CatalogNodeService, 0, len(node.Services))
 	for _, v := range node.Services {
 		services = append(services, &CatalogNodeService{
@@ -139,7 +132,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 	}
 	sort.Stable(ByService(services))
 
-	detail := &CatalogNode{
+	return &CatalogNode{
 		Node: &Node{
 			ID:              node.Node.ID,
 			Node:            node.Node.Node,
@@ -150,8 +143,6 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interf
 		},
 		Services: services,
 	}
-
-	return detail, rm, nil
 }
 
 // CanShare returns a boolean if this dependency is shareable.

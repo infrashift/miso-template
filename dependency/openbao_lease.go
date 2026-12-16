@@ -38,15 +38,15 @@ type OpenBaoLease struct {
 
 // SetOpenBaoLease sets the lease settings of this set.
 func (c *ClientSet) SetOpenBaoLease(l OpenBaoLease) {
-	c.Lock()
-	defer c.Unlock()
+	c.lock.Lock()
+	defer c.lock.Unlock()
 	c.openbaoLease = l
 }
 
 // OpenBaoLease returns the lease settings of this set.
 func (c *ClientSet) OpenBaoLease() OpenBaoLease {
-	c.RLock()
-	defer c.RUnlock()
+	c.lock.RLock()
+	defer c.lock.RUnlock()
 	return c.openbaoLease
 }
 

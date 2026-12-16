@@ -9,54 +9,46 @@ import (
 	"github.com/openbao/openbao/api/v2"
 )
 
-// OpenBaoTokenQuery is the dependency to OpenBao for a secret
+// OpenBaoTokenQuery renews the token of the program. It gives no data.
 type OpenBaoTokenQuery struct {
-	stopCh        chan struct{}
-	secret        *Secret
-	openbaoSecret *api.Secret
+	stopCh chan struct{}
+	secret *api.Secret
 }
 
 // NewOpenBaoTokenQuery creates a new dependency.
 func NewOpenBaoTokenQuery(token string) (*OpenBaoTokenQuery, error) {
-	openbaoSecret := &api.Secret{
-		Auth: &api.SecretAuth{
-			ClientToken:   token,
-			Renewable:     true,
-			LeaseDuration: 1,
-		},
-	}
 	return &OpenBaoTokenQuery{
-		stopCh:        make(chan struct{}, 1),
-		openbaoSecret: openbaoSecret,
-		secret:        transformSecret(openbaoSecret),
+		stopCh: make(chan struct{}, 1),
+		secret: &api.Secret{
+			Auth: &api.SecretAuth{
+				ClientToken:   token,
+				Renewable:     true,
+				LeaseDuration: 1,
+			},
+		},
 	}, nil
 }
 
-// Fetch queries the OpenBao API
-func (d *OpenBaoTokenQuery) Fetch(clients *ClientSet, _ *QueryOptions,
-) (interface{}, *ResponseMetadata, error) {
+// Fetch renews the token until OpenBao cannot renew it, so it always gives an
+// error.
+func (d *OpenBaoTokenQuery) Fetch(clients *ClientSet, _ *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
 	default:
 	}
-
-	if openbaoSecretRenewable(d.secret) {
-		err := renewSecret(clients, d)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", d, err)
-		}
+	if err := renewSecret(clients, d); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
-
 	return nil, nil, ErrLeaseExpired
 }
 
-func (d *OpenBaoTokenQuery) stopChan() chan struct{} {
+func (d *OpenBaoTokenQuery) stopChan() <-chan struct{} {
 	return d.stopCh
 }
 
-func (d *OpenBaoTokenQuery) secrets() (secret *Secret, raw *api.Secret) {
-	return d.secret, d.openbaoSecret
+func (d *OpenBaoTokenQuery) rawSecret() *api.Secret {
+	return d.secret
 }
 
 // CanShare returns if this dependency is shareable.

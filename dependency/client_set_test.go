@@ -41,7 +41,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
-			HandleJSON: func(_ *http.Request, data map[string]interface{}) interface{} {
+			HandleJSON: func(_ *http.Request, data map[string]any) any {
 				assert.Equal(t, data["jwt"], "service_token", data)
 				assert.Equal(t, data["role"], "default", data)
 
@@ -69,7 +69,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
-			HandleJSON: func(_ *http.Request, data map[string]interface{}) interface{} {
+			HandleJSON: func(_ *http.Request, data map[string]any) any {
 				assert.Equal(t, data["jwt"], "service_token", data)
 				assert.Equal(t, data["role"], "default_file", data)
 
@@ -99,7 +99,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
-			HandleJSON: func(_ *http.Request, data map[string]interface{}) interface{} {
+			HandleJSON: func(_ *http.Request, data map[string]any) any {
 				assert.Equal(t, data["jwt"], "service_token_value", data)
 				assert.Equal(t, data["role"], "default", data)
 
@@ -130,7 +130,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("mount_path"),
-			HandleJSON: func(r *http.Request, data map[string]interface{}) interface{} {
+			HandleJSON: func(_ *http.Request, _ map[string]any) any {
 				return validSecret
 			},
 		})
@@ -175,7 +175,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
-			HandleJSON: func(*http.Request, map[string]interface{}) interface{} {
+			HandleJSON: func(*http.Request, map[string]any) any {
 				return invalidSecret
 			},
 		})
@@ -196,7 +196,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 type openbaoMock struct {
 	HandleCond func(r *http.Request) bool
-	HandleJSON func(r *http.Request, data map[string]interface{}) interface{}
+	HandleJSON func(r *http.Request, data map[string]any) any
 }
 
 func (m openbaoMock) processReq(tb testing.TB, w http.ResponseWriter, r *http.Request) {
@@ -211,9 +211,9 @@ func (m openbaoMock) processReq(tb testing.TB, w http.ResponseWriter, r *http.Re
 	body, err := io.ReadAll(r.Body)
 	assert.NoError(tb, err)
 
-	var data map[string]interface{}
+	var data map[string]any
 	if len(body) > 0 {
-		err := json.NewDecoder(strings.NewReader(string(body))).Decode(&data)
+		err = json.NewDecoder(strings.NewReader(string(body))).Decode(&data)
 		if !assert.NoError(tb, err) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 

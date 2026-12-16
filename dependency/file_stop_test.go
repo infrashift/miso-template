@@ -19,6 +19,7 @@ func TestFileQuery_Stop_unchanged(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	query, err := NewFileQuery(path)
 	require.NoError(t, err)
+	query.interval = 50 * time.Millisecond
 	_, _, err = query.Fetch(nil, nil)
 	require.NoError(t, err)
 
@@ -28,7 +29,7 @@ func TestFileQuery_Stop_unchanged(t *testing.T) {
 		done <- err
 	}()
 	// The query must wait for a change before the stop.
-	time.Sleep(2 * FileQuerySleepTime)
+	time.Sleep(2 * query.interval)
 	query.Stop()
 	require.ErrorIs(t, <-done, ErrStopped)
 	require.Eventually(t, func() bool { return fileWork() == 0 }, 2*time.Second, 10*time.Millisecond)

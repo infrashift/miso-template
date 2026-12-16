@@ -80,8 +80,8 @@ func TestListPeeringsQuery_Fetch(t *testing.T) {
 	res, meta, err := p.Fetch(testClients, nil)
 	require.NoError(t, err)
 	require.NotNil(t, res)
-	peerNames := make([]string, 0)
-	for _, peering := range res.([]*Peering) {
+	peerNames := make([]string, 0, 2)
+	for _, peering := range cast[[]*Peering](t, res) {
 		peerNames = append(peerNames, peering.Name)
 	}
 	assert.Equal(t, expectedPeerNames, peerNames)
@@ -89,7 +89,7 @@ func TestListPeeringsQuery_Fetch(t *testing.T) {
 	client := testClients.Miso()
 	// Start a query that waits for a change.
 	type result struct {
-		data interface{}
+		data any
 		err  error
 	}
 	resultCh := make(chan result, 1)

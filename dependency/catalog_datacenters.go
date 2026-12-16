@@ -4,22 +4,13 @@
 package dependency
 
 import (
+	"fmt"
 	"log"
 	"net/url"
 	"sort"
 	"time"
 
 	"github.com/infrashift/openmiso/api"
-	"github.com/pkg/errors"
-)
-
-var (
-	// Ensure implements
-	_ Dependency = (*CatalogDatacentersQuery)(nil)
-
-	// CatalogDatacentersQuerySleepTime is the amount of time to sleep between
-	// queries, since the endpoint does not support blocking queries.
-	CatalogDatacentersQuerySleepTime = DefaultNonBlockingQuerySleepTime
 )
 
 // CatalogDatacentersQuery is the dependency to query all datacenters
@@ -27,6 +18,9 @@ type CatalogDatacentersQuery struct {
 	ignoreFailing bool
 
 	stopCh chan struct{}
+
+	// interval is the time between two queries.
+	interval time.Duration
 }
 
 // NewCatalogDatacentersQuery creates a new datacenter dependency.
@@ -34,12 +28,13 @@ func NewCatalogDatacentersQuery(ignoreFailing bool) (*CatalogDatacentersQuery, e
 	return &CatalogDatacentersQuery{
 		ignoreFailing: ignoreFailing,
 		stopCh:        make(chan struct{}, 1),
+		interval:      DefaultNonBlockingQuerySleepTime,
 	}, nil
 }
 
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of strings representing the datacenters
-func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	opts = opts.Merge(&QueryOptions{})
 
 	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
@@ -51,18 +46,16 @@ func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) 
 	// gets the data immediately. Each subsequent query waits first, then it gets
 	// the data again.
 	if opts.WaitIndex != 0 {
-		log.Printf("[TRACE] %s: long polling for %s", d, CatalogDatacentersQuerySleepTime)
+		log.Printf("[TRACE] %s: long polling for %s", d, d.interval)
 
-		select {
-		case <-d.stopCh:
-			return nil, nil, ErrStopped
-		case <-time.After(CatalogDatacentersQuerySleepTime):
+		if err := pause(d.stopCh, d.interval); err != nil {
+			return nil, nil, err
 		}
 	}
 
 	result, err := clients.Miso().Catalog().Datacenters()
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	// If the user opted in for skipping "down" datacenters, figure out which

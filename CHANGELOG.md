@@ -79,6 +79,13 @@ CalVer number.
 
 ### Fixed
 
+- After a reload or a stop, a `secret` function with data and the function
+  `pkiCert` do not send one more request to OpenBao. That request could make a
+  credential that nobody used.
+- A write to a KV version 1 engine waits for `default_lease_duration` before the
+  next write. Before, the program sent the same write up to 10 times each second.
+- The function `partitions` works in the deduplication mode.
+- The log with the level `trace` does not contain the values of the OpenMiso keys.
 - The program reads the file of `openbao_agent_token_file` again after an error.
   Before, one error stopped the updates of the token, and the program gave no
   message about this. For example, the file did not exist for some seconds.

@@ -4,6 +4,7 @@
 package dependency
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -73,7 +74,7 @@ func TestOpenBaoListQuery_Fetch(t *testing.T) {
 	clientsKvV2, openbaoKvV2 := testOpenBaoServer(t, "listfetchV2", "2")
 	secretsPathV2 := openbaoKvV2.secretsPath
 
-	err := openbao.CreateSecret("foo/bar", map[string]interface{}{
+	err := openbao.CreateSecret("foo/bar", map[string]any{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
 	})
@@ -81,7 +82,7 @@ func TestOpenBaoListQuery_Fetch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = openbaoKvV2.CreateSecret("foo/bar", map[string]interface{}{
+	err = openbaoKvV2.CreateSecret("foo/bar", map[string]any{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
 	})
@@ -143,7 +144,7 @@ func TestOpenBaoListQuery_Fetch(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			for {
@@ -166,7 +167,7 @@ func TestOpenBaoListQuery_Fetch(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			if err != ErrStopped {
+			if !errors.Is(err, ErrStopped) {
 				t.Fatal(err)
 			}
 		case <-time.After(100 * time.Millisecond):
@@ -185,7 +186,7 @@ func TestOpenBaoListQuery_Fetch(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			data, _, err := d.Fetch(clients, &QueryOptions{WaitIndex: qm.LastIndex})

@@ -7,19 +7,16 @@ import (
 	"fmt"
 	"log"
 	"net/url"
-
-	"github.com/pkg/errors"
 )
 
-// Ensure implements
-var _ Dependency = (*ConnectLeafQuery)(nil)
-
+// ConnectLeafQuery gets the certificate of a service in the service mesh.
 type ConnectLeafQuery struct {
 	stopCh chan struct{}
 
 	service string
 }
 
+// NewConnectLeafQuery makes a query for the certificate of the service.
 func NewConnectLeafQuery(service string) *ConnectLeafQuery {
 	return &ConnectLeafQuery{
 		stopCh:  make(chan struct{}, 1),
@@ -27,8 +24,9 @@ func NewConnectLeafQuery(service string) *ConnectLeafQuery {
 	}
 }
 
+// Fetch gets the data. With a wait index, it waits for a change.
 func (d *ConnectLeafQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
-	interface{}, *ResponseMetadata, error,
+	any, *ResponseMetadata, error,
 ) {
 	select {
 	case <-d.stopCh:
@@ -44,7 +42,7 @@ func (d *ConnectLeafQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 	cert, md, err := clients.Miso().Agent().ConnectCALeaf(d.service,
 		opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	log.Printf("[TRACE] %s: returned response", d)
@@ -57,18 +55,22 @@ func (d *ConnectLeafQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 	return cert, rm, nil
 }
 
+// Stop stops a fetch that waits.
 func (d *ConnectLeafQuery) Stop() {
 	close(d.stopCh)
 }
 
+// CanShare reports if instances of Miso Template can share the data.
 func (d *ConnectLeafQuery) CanShare() bool {
 	return false
 }
 
+// Type gives the type of the dependency.
 func (d *ConnectLeafQuery) Type() Type {
 	return TypeMiso
 }
 
+// String gives the name of the dependency.
 func (d *ConnectLeafQuery) String() string {
 	if d.service != "" {
 		return fmt.Sprintf("connect.caleaf(%s)", d.service)

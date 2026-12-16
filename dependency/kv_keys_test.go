@@ -4,6 +4,7 @@
 package dependency
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -20,8 +21,8 @@ func TestNewKVKeysQuery(t *testing.T) {
 		exp  *KVKeysQuery
 		err  bool
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("empty", tenancy),
 				"",
@@ -196,7 +197,7 @@ func TestNewKVKeysQuery(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			act, err := NewKVKeysQuery(tc.i)
 			if (err != nil) != tc.err {
@@ -233,8 +234,8 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 		exp  []string
 	}
 
-	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("exists", tenancy),
 				fmt.Sprintf("test-kv-keys/prefix?partition=%s&ns=%s", tenancy.Partition, tenancy.Namespace),
@@ -261,8 +262,8 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 		}
 	})
 
-	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("exists", tenancy),
 				"test-kv-keys/prefix",
@@ -290,7 +291,7 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 	})...)
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewKVKeysQuery(tc.i)
 			if err != nil {
@@ -314,7 +315,7 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			for {
@@ -337,7 +338,7 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 
 		select {
 		case err := <-errCh:
-			if err != ErrStopped {
+			if !errors.Is(err, ErrStopped) {
 				t.Fatal(err)
 			}
 		case <-time.After(100 * time.Millisecond):
@@ -358,7 +359,7 @@ func TestKVKeysQuery_Fetch(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		dataCh := make(chan interface{}, 1)
+		dataCh := make(chan any, 1)
 		errCh := make(chan error, 1)
 		go func() {
 			data, _, err := d.Fetch(testClients, &QueryOptions{WaitIndex: qm.LastIndex})
@@ -394,8 +395,8 @@ func TestKVKeysQuery_String(t *testing.T) {
 		i    string
 		exp  string
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("prefix", tenancy),
 				"prefix",
@@ -420,7 +421,7 @@ func TestKVKeysQuery_String(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewKVKeysQuery(tc.i)
 			if err != nil {

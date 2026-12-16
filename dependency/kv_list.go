@@ -4,27 +4,15 @@
 package dependency
 
 import (
-	"encoding/gob"
 	"fmt"
 	"log"
 	"net/url"
 	"regexp"
 	"strings"
-
-	"github.com/pkg/errors"
 )
 
-var (
-	// Ensure implements
-	_ Dependency = (*KVListQuery)(nil)
-
-	// KVListQueryRe is the regular expression to use.
-	KVListQueryRe = regexp.MustCompile(`\A` + prefixRe + queryRe + dcRe + `\z`)
-)
-
-func init() {
-	gob.Register([]*KeyPair{})
-}
+// KVListQueryRe is the regular expression to use.
+var KVListQueryRe = regexp.MustCompile(`\A` + prefixRe + queryRe + dcRe + `\z`) // semscope: allow(NASA-P10-06) a compiled regular expression
 
 // KeyPair is a simple Key-Value pair
 type KeyPair struct {
@@ -72,7 +60,7 @@ func NewKVListQuery(s string) (*KVListQuery, error) {
 }
 
 // Fetch queries the OpenMiso API defined by the given client.
-func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -92,7 +80,7 @@ func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}
 
 	list, qm, err := clients.Miso().KV().List(d.prefix, opts.ToMisoOpts())
 	if err != nil {
-		return nil, nil, errors.Wrap(err, d.String())
+		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	log.Printf("[TRACE] %s: returned %d pairs", d, len(list))

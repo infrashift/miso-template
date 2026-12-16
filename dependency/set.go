@@ -12,7 +12,7 @@ import (
 // preserved.
 type Set struct {
 	once sync.Once
-	sync.RWMutex
+	lock sync.RWMutex
 	list []string
 	set  map[string]Dependency
 }
@@ -20,8 +20,8 @@ type Set struct {
 // Add adds a new element to the set if it does not already exist.
 func (s *Set) Add(d Dependency) bool {
 	s.init()
-	s.Lock()
-	defer s.Unlock()
+	s.lock.Lock()
+	defer s.lock.Unlock()
 	if _, ok := s.set[d.String()]; !ok {
 		s.list = append(s.list, d.String())
 		s.set[d.String()] = d
@@ -32,15 +32,15 @@ func (s *Set) Add(d Dependency) bool {
 
 // Get retrieves a single element from the set by name.
 func (s *Set) Get(v string) Dependency {
-	s.RLock()
-	defer s.RUnlock()
+	s.lock.RLock()
+	defer s.lock.RUnlock()
 	return s.set[v]
 }
 
 // List returns the insertion-ordered list of dependencies.
 func (s *Set) List() []Dependency {
-	s.RLock()
-	defer s.RUnlock()
+	s.lock.RLock()
+	defer s.lock.RUnlock()
 	r := make([]Dependency, len(s.list))
 	for i, k := range s.list {
 		r[i] = s.set[k]
@@ -50,15 +50,15 @@ func (s *Set) List() []Dependency {
 
 // Len is the size of the set.
 func (s *Set) Len() int {
-	s.RLock()
-	defer s.RUnlock()
+	s.lock.RLock()
+	defer s.lock.RUnlock()
 	return len(s.list)
 }
 
 // String is a string representation of the set.
 func (s *Set) String() string {
-	s.RLock()
-	defer s.RUnlock()
+	s.lock.RLock()
+	defer s.lock.RUnlock()
 	return strings.Join(s.list, ", ")
 }
 

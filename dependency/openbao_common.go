@@ -4,8 +4,10 @@
 package dependency
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/openbao/openbao/api/v2"
@@ -22,24 +24,19 @@ type Secret struct {
 
 	// Data is the actual contents of the secret. The format of the data
 	// is arbitrary and up to the secret backend.
-	Data map[string]interface{}
+	Data map[string]any
 
-	// Warnings contains any warnings related to the operation. These
-	// are not issues that caused the command to fail, but that the
-	// client should be aware of.
+	// Warnings are the messages of the server. The request was successful.
 	Warnings []string
 
-	// Auth, if non-nil, means that there was authentication information
-	// attached to this response.
+	// Auth is the data of a login. It can be nil.
 	Auth *SecretAuth
 
-	// WrapInfo, if non-nil, means that the initial response was wrapped in the
-	// cubbyhole of the given token (which has a TTL of the given number of
-	// seconds)
+	// WrapInfo is the data of a wrapped response. It can be nil.
 	WrapInfo *SecretWrapInfo
 }
 
-// SecretAuth is the structure containing auth information if we have it.
+// SecretAuth is the data of a login.
 type SecretAuth struct {
 	ClientToken string
 	Accessor    string
@@ -50,9 +47,8 @@ type SecretAuth struct {
 	Renewable     bool
 }
 
-// SecretWrapInfo contains wrapping information if we have it. If what is
-// contained is an authentication token, the accessor for the token will be
-// available in WrappedAccessor.
+// SecretWrapInfo is the data of a wrapped response. If the response is a token,
+// WrappedAccessor is the accessor of that token.
 type SecretWrapInfo struct {
 	Token           string
 	TTL             int
@@ -60,21 +56,22 @@ type SecretWrapInfo struct {
 	WrappedAccessor string
 }
 
+// renewer is a dependency with a secret that OpenBao can renew.
 type renewer interface {
 	Dependency
-	stopChan() chan struct{}
-	secrets() (*Secret, *api.Secret)
+	stopChan() <-chan struct{}
+	rawSecret() *api.Secret
 }
 
+// renewSecret renews the secret until OpenBao cannot renew it or until a stop. It
+// does not change the Secret that the templates use.
 func renewSecret(clients *ClientSet, d renewer) error {
 	log.Printf("[TRACE] %s: starting renewer", d)
 
-	secret, openbaoSecret := d.secrets()
 	renewer, err := clients.OpenBao().NewLifetimeWatcher(&api.LifetimeWatcherInput{
-		Secret: openbaoSecret,
-		// RenewBehaviorIgnoreErrors retries transient renewal failures with
-		// exponential backoff (10s→5m) until the original lease expires,
-		// rather than exiting the watcher immediately on the first error.
+		Secret: d.rawSecret(),
+		// After an error, the watcher tries again after 10 seconds to 5 minutes,
+		// until the lease ends.
 		RenewBehavior: api.RenewBehaviorIgnoreErrors,
 	})
 	if err != nil {
@@ -94,7 +91,6 @@ func renewSecret(clients *ClientSet, d renewer) error {
 		case renewal := <-renewer.RenewCh():
 			log.Printf("[TRACE] %s: successfully renewed", d)
 			printOpenBaoWarnings(d, renewal.Secret.Warnings)
-			updateSecret(secret, renewal.Secret)
 		case <-d.stopChan():
 			return ErrStopped
 		}
@@ -121,152 +117,81 @@ func openbaoSecretRenewable(s *Secret) bool {
 // two secrets share their maps and slices. Do not change the secret of the API
 // after this call.
 func transformSecret(theirs *api.Secret) *Secret {
-	var ours Secret
-	updateSecret(&ours, theirs)
-	return &ours
+	ours := &Secret{
+		RequestID:     theirs.RequestID,
+		LeaseID:       theirs.LeaseID,
+		LeaseDuration: theirs.LeaseDuration,
+		Renewable:     theirs.Renewable,
+		Data:          theirs.Data,
+		Warnings:      theirs.Warnings,
+	}
+	if auth := theirs.Auth; auth != nil {
+		ours.Auth = &SecretAuth{
+			ClientToken:   auth.ClientToken,
+			Accessor:      auth.Accessor,
+			Policies:      auth.Policies,
+			Metadata:      auth.Metadata,
+			LeaseDuration: auth.LeaseDuration,
+			Renewable:     auth.Renewable,
+		}
+	}
+	if wrap := theirs.WrapInfo; wrap != nil {
+		ours.WrapInfo = &SecretWrapInfo{
+			Token:           wrap.Token,
+			TTL:             wrap.TTL,
+			CreationTime:    wrap.CreationTime,
+			WrappedAccessor: wrap.WrappedAccessor,
+		}
+	}
+	return ours
 }
 
-// updateSecret updates our secret with the new data from the api, careful to
-// not overwrite missing data. Renewals don't include the original secret, and
-// we don't want to delete that data accidentally.
-func updateSecret(ours *Secret, theirs *api.Secret) {
-	if theirs.RequestID != "" {
-		ours.RequestID = theirs.RequestID
+// isKVv2 gives the mount path of a secret path. It also reports if the mount is
+// a KV version 2 engine.
+func isKVv2(client *api.Client, path string) (mountPath string, isV2 bool, err error) {
+	// The response must not be a wrapped secret. Use a copy, because other queries
+	// use the client at the same time.
+	plain, err := CopyOpenBaoClient(client)
+	if err != nil {
+		return "", false, err
 	}
+	plain.SetWrappingLookupFunc(nil)
 
-	if theirs.LeaseID != "" {
-		ours.LeaseID = theirs.LeaseID
+	mount, err := readMount(plain, path)
+	if err != nil || mount == nil {
+		return "", false, err
 	}
-
-	if theirs.LeaseDuration != 0 {
-		ours.LeaseDuration = theirs.LeaseDuration
+	mountPath, hasPath := mount.Data["path"].(string)
+	mountType, hasType := mount.Data["type"].(string)
+	options, hasOptions := mount.Data["options"].(map[string]any)
+	if !hasPath || !hasType || !hasOptions {
+		return mountPath, false, nil
 	}
-
-	if theirs.Renewable {
-		ours.Renewable = theirs.Renewable
-	}
-
-	if len(theirs.Data) != 0 {
-		ours.Data = theirs.Data
-	}
-
-	if len(theirs.Warnings) != 0 {
-		ours.Warnings = theirs.Warnings
-	}
-
-	if theirs.Auth != nil {
-		if ours.Auth == nil {
-			ours.Auth = &SecretAuth{}
-		}
-
-		if theirs.Auth.ClientToken != "" {
-			ours.Auth.ClientToken = theirs.Auth.ClientToken
-		}
-
-		if theirs.Auth.Accessor != "" {
-			ours.Auth.Accessor = theirs.Auth.Accessor
-		}
-
-		if len(theirs.Auth.Policies) != 0 {
-			ours.Auth.Policies = theirs.Auth.Policies
-		}
-
-		if len(theirs.Auth.Metadata) != 0 {
-			ours.Auth.Metadata = theirs.Auth.Metadata
-		}
-
-		if theirs.Auth.LeaseDuration != 0 {
-			ours.Auth.LeaseDuration = theirs.Auth.LeaseDuration
-		}
-
-		if theirs.Auth.Renewable {
-			ours.Auth.Renewable = theirs.Auth.Renewable
-		}
-	}
-
-	if theirs.WrapInfo != nil {
-		if ours.WrapInfo == nil {
-			ours.WrapInfo = &SecretWrapInfo{}
-		}
-
-		if theirs.WrapInfo.Token != "" {
-			ours.WrapInfo.Token = theirs.WrapInfo.Token
-		}
-
-		if theirs.WrapInfo.TTL != 0 {
-			ours.WrapInfo.TTL = theirs.WrapInfo.TTL
-		}
-
-		if !theirs.WrapInfo.CreationTime.IsZero() {
-			ours.WrapInfo.CreationTime = theirs.WrapInfo.CreationTime
-		}
-
-		if theirs.WrapInfo.WrappedAccessor != "" {
-			ours.WrapInfo.WrappedAccessor = theirs.WrapInfo.WrappedAccessor
-		}
-	}
+	return mountPath, mountType == "kv" && options["version"] == "2", nil
 }
 
-func isKVv2(client *api.Client, path string) (string, bool, error) {
-	// We don't want to use a wrapping call here so save any custom value and
-	// restore after
-	currentWrappingLookupFunc := client.CurrentWrappingLookupFunc()
-	client.SetWrappingLookupFunc(nil)
-	defer client.SetWrappingLookupFunc(currentWrappingLookupFunc)
-	currentOutputCurlString := client.OutputCurlString()
-	client.SetOutputCurlString(false)
-	defer client.SetOutputCurlString(currentOutputCurlString)
-
+// readMount gets the data of the mount of a path. The result is nil if the
+// server does not give this data.
+func readMount(client *api.Client, path string) (mount *api.Secret, err error) {
 	resp, err := client.Logical().ReadRaw("sys/internal/ui/mounts/" + path)
 	if resp != nil {
-		defer resp.Body.Close()
+		defer func() { err = errors.Join(err, resp.Body.Close()) }()
 	}
 	if err != nil {
-		// A server without this endpoint returns 404. Use version 1.
-		if resp != nil && resp.StatusCode == 404 {
-			return "", false, nil
+		// A server without this endpoint returns 404. Use version 1. The server can
+		// refuse this path for a request without a token.
+		noEndpoint := resp != nil && resp.StatusCode == http.StatusNotFound
+		if noEndpoint || client.Token() == "" {
+			return nil, nil //nolint:nilnil // The comment of the function describes this result.
 		}
-
-		// The server can refuse this path for a request without a token.
-		if client.Token() == "" {
-			return "", false, nil
-		}
-
-		return "", false, err
+		return nil, err
 	}
 
-	secret, err := api.ParseSecret(resp.Body)
-	if err != nil {
-		return "", false, err
+	mount, err = api.ParseSecret(resp.Body)
+	if err == nil && mount == nil {
+		err = fmt.Errorf("secret at path %s does not exist", path)
 	}
-	if secret == nil {
-		return "", false, fmt.Errorf("secret at path %s does not exist", path)
-	}
-	var mountPath string
-	if mountPathRaw, ok := secret.Data["path"]; ok {
-		mountPath = mountPathRaw.(string)
-	}
-	var mountType string
-	if mountTypeRaw, ok := secret.Data["type"]; ok {
-		mountType = mountTypeRaw.(string)
-	}
-	options := secret.Data["options"]
-	if options == nil {
-		return mountPath, false, nil
-	}
-	versionRaw := options.(map[string]interface{})["version"]
-	if versionRaw == nil {
-		return mountPath, false, nil
-	}
-	version := versionRaw.(string)
-	switch version {
-	case "", "1":
-		return mountPath, false, nil
-	case "2":
-		return mountPath, mountType == "kv", nil
-	}
-
-	return mountPath, false, nil
+	return mount, err
 }
 
 // kvMount returns the mount path of a secret path, and true if the mount is a

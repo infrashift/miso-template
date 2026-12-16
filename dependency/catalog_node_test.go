@@ -19,8 +19,8 @@ func TestNewCatalogNodeQuery(t *testing.T) {
 		exp  *CatalogNodeQuery
 		err  bool
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("empty", tenancy),
 				"",
@@ -112,7 +112,7 @@ func TestNewCatalogNodeQuery(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			act, err := NewCatalogNodeQuery(tc.i)
 			if (err != nil) != tc.err {
@@ -134,8 +134,8 @@ func TestCatalogNodeQuery_Fetch(t *testing.T) {
 		i    string
 		exp  *CatalogNode
 	}
-	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("local", tenancy), // the agent has nothing registered, we use fake node name for registration
 				"",
@@ -219,8 +219,8 @@ func TestCatalogNodeQuery_Fetch(t *testing.T) {
 		}
 	})
 
-	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("local", tenancy), // the agent has nothing registered, we use fake node name for registration
 				"",
@@ -257,7 +257,7 @@ func TestCatalogNodeQuery_Fetch(t *testing.T) {
 	})...)
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewCatalogNodeQuery(tc.i)
 			if err != nil {
@@ -270,13 +270,13 @@ func TestCatalogNodeQuery_Fetch(t *testing.T) {
 			}
 
 			if act != nil {
-				if n := act.(*CatalogNode).Node; n != nil {
+				if n := cast[*CatalogNode](t, act).Node; n != nil {
 					n.ID = ""
 					n.TaggedAddresses = filterAddresses(n.TaggedAddresses)
 					n.Meta = filterVersionMeta(n.Meta)
 				}
 				// delete any version data from ServiceMeta
-				services := act.(*CatalogNode).Services
+				services := cast[*CatalogNode](t, act).Services
 				for i := range services {
 					services[i].Meta = filterVersionMeta(services[i].Meta)
 				}
@@ -293,8 +293,8 @@ func TestCatalogNodeQuery_String(t *testing.T) {
 		i    string
 		exp  string
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("empty", tenancy),
 				"",
@@ -323,7 +323,7 @@ func TestCatalogNodeQuery_String(t *testing.T) {
 		}
 	})
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewCatalogNodeQuery(tc.i)
 			if err != nil {

@@ -32,7 +32,7 @@ func TestOpenBaoLease_WaitUsesTheSettings(t *testing.T) {
 	require.InDelta(t, (30 * time.Minute).Seconds(), wait.Seconds(), (3*time.Minute).Seconds()+1)
 
 	// A number with an incorrect type must not stop the program.
-	wait, err = lease.wait(&Secret{LeaseDuration: 100, Data: map[string]interface{}{
+	wait, err = lease.wait(&Secret{LeaseDuration: 100, Data: map[string]any{
 		"certificate": "x", "expiration": "tomorrow",
 	}})
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestGoodFor_SpreadsTheRenewals(t *testing.T) {
 }
 
 func TestRotationTTL(t *testing.T) {
-	data := map[string]interface{}{"rotation_period": json.Number("60"), "ttl": json.Number("0")}
+	data := map[string]any{"rotation_period": json.Number("60"), "ttl": json.Number("0")}
 	_, _, err := rotationTTL(&Secret{Data: data})
 	require.ErrorContains(t, err, "ttl=0")
 

@@ -19,8 +19,8 @@ func TestNewCatalogNodesQuery(t *testing.T) {
 		exp  *CatalogNodesQuery
 		err  bool
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("empty", tenancy),
 				"",
@@ -123,7 +123,7 @@ func TestNewCatalogNodesQuery(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			act, err := NewCatalogNodesQuery(tc.i)
 			if (err != nil) != tc.err {
@@ -145,8 +145,8 @@ func TestCatalogNodesQuery_Fetch(t *testing.T) {
 		i    string
 		exp  []*Node
 	}
-	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("all", tenancy),
 				"",
@@ -246,8 +246,8 @@ func TestCatalogNodesQuery_Fetch(t *testing.T) {
 		}
 	})
 
-	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases = append(cases, tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("all", tenancy),
 				"",
@@ -282,7 +282,7 @@ func TestCatalogNodesQuery_Fetch(t *testing.T) {
 	})...)
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewCatalogNodesQuery(tc.i)
 			if err != nil {
@@ -295,7 +295,7 @@ func TestCatalogNodesQuery_Fetch(t *testing.T) {
 			}
 
 			if act != nil {
-				for _, n := range act.([]*Node) {
+				for _, n := range cast[[]*Node](t, act) {
 					n.ID = ""
 					n.TaggedAddresses = filterAddresses(n.TaggedAddresses)
 					n.Meta = filterVersionMeta(n.Meta)
@@ -313,8 +313,8 @@ func TestCatalogNodesQuery_String(t *testing.T) {
 		i    string
 		exp  string
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("empty", tenancy),
 				"",
@@ -349,7 +349,7 @@ func TestCatalogNodesQuery_String(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewCatalogNodesQuery(tc.i)
 			if err != nil {

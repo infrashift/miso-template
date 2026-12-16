@@ -12,15 +12,6 @@ import (
 	"github.com/infrashift/openmiso/api"
 )
 
-// Ensure implements
-var (
-	_ Dependency = (*ListPartitionsQuery)(nil)
-
-	// ListPartitionsQuerySleepTime is the amount of time to sleep between
-	// queries, since the endpoint does not support blocking queries.
-	ListPartitionsQuerySleepTime = DefaultNonBlockingQuerySleepTime
-)
-
 // Partition is a partition in Miso.
 type Partition struct {
 	Name        string
@@ -31,15 +22,21 @@ type Partition struct {
 // dependency from inside a template.
 type ListPartitionsQuery struct {
 	stopCh chan struct{}
+
+	// interval is the time between two queries.
+	interval time.Duration
 }
 
+// NewListPartitionsQuery makes a query for all the partitions.
 func NewListPartitionsQuery() (*ListPartitionsQuery, error) {
 	return &ListPartitionsQuery{
-		stopCh: make(chan struct{}, 1),
+		stopCh:   make(chan struct{}, 1),
+		interval: DefaultNonBlockingQuerySleepTime,
 	}, nil
 }
 
-func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+// Fetch gets the data. With a wait index, it waits for a change.
+func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
 	opts = opts.Merge(&QueryOptions{})
 
 	log.Printf("[TRACE] %s: GET %s", c, &url.URL{
@@ -51,12 +48,10 @@ func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (int
 	// gets the data immediately. Each subsequent query waits first, then it gets
 	// the data again.
 	if opts.WaitIndex != 0 {
-		log.Printf("[TRACE] %s: long polling for %s", c, ListPartitionsQuerySleepTime)
+		log.Printf("[TRACE] %s: long polling for %s", c, c.interval)
 
-		select {
-		case <-c.stopCh:
-			return nil, nil, ErrStopped
-		case <-time.After(ListPartitionsQuerySleepTime):
+		if err := pause(c.stopCh, c.interval); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -92,14 +87,17 @@ func (c *ListPartitionsQuery) CanShare() bool {
 	return true
 }
 
+// String gives the name of the dependency.
 func (c *ListPartitionsQuery) String() string {
 	return "list.partitions"
 }
 
+// Stop stops a fetch that waits.
 func (c *ListPartitionsQuery) Stop() {
 	close(c.stopCh)
 }
 
+// Type gives the type of the dependency.
 func (c *ListPartitionsQuery) Type() Type {
 	return TypeMiso
 }

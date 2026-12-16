@@ -20,8 +20,8 @@ func TestNewCatalogServiceQuery(t *testing.T) {
 		err  bool
 	}
 
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("empty", tenancy),
 				"",
@@ -168,7 +168,7 @@ func TestNewCatalogServiceQuery(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			act, err := NewCatalogServiceQuery(tc.i)
 			if (err != nil) != tc.err {
@@ -190,8 +190,8 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 		i    string
 		exp  []*CatalogService
 	}
-	cases := tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("miso", tenancy),
 				"miso",
@@ -242,8 +242,8 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 		}
 	})
 
-	cases = append(cases, tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases = append(cases, tenancyHelper.GenerateNonDefaultTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("miso", tenancy),
 				fmt.Sprintf("miso?ns=%s&partition=%s", tenancy.Namespace, tenancy.Partition),
@@ -276,7 +276,7 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 	})...)
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewCatalogServiceQuery(tc.i)
 			if err != nil {
@@ -289,19 +289,19 @@ func TestCatalogServiceQuery_Fetch(t *testing.T) {
 			}
 
 			if act != nil {
-				for _, s := range act.([]*CatalogService) {
+				for _, s := range cast[[]*CatalogService](t, act) {
 					s.ID = ""
 					s.TaggedAddresses = filterAddresses(s.TaggedAddresses)
 				}
 			}
 
 			// delete any version data from ServiceMeta
-			act_list := act.([]*CatalogService)
-			for i := range act_list {
-				act_list[i].ServiceMeta = filterVersionMeta(
-					act_list[i].ServiceMeta)
-				act_list[i].NodeMeta = filterVersionMeta(
-					act_list[i].NodeMeta)
+			actList := cast[[]*CatalogService](t, act)
+			for i := range actList {
+				actList[i].ServiceMeta = filterVersionMeta(
+					actList[i].ServiceMeta)
+				actList[i].NodeMeta = filterVersionMeta(
+					actList[i].NodeMeta)
 			}
 
 			assert.Equal(t, tc.exp, act)
@@ -315,8 +315,8 @@ func TestCatalogServiceQuery_String(t *testing.T) {
 		i    string
 		exp  string
 	}
-	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []interface{} {
-		return []interface{}{
+	cases := tenancyHelper.GenerateTenancyTests(func(tenancy *test.Tenancy) []any {
+		return []any{
 			testCase{
 				tenancyHelper.AppendTenancyInfo("name", tenancy),
 				"name",
@@ -371,7 +371,7 @@ func TestCatalogServiceQuery_String(t *testing.T) {
 	})
 
 	for i, test := range cases {
-		tc := test.(testCase)
+		tc := cast[testCase](t, test)
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
 			d, err := NewCatalogServiceQuery(tc.i)
 			if err != nil {

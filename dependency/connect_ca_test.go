@@ -14,7 +14,7 @@ func TestConnectCAQuery_Fetch(t *testing.T) {
 	d := NewConnectCAQuery()
 	raw, _, err := d.Fetch(testClients, nil)
 	assert.NoError(t, err)
-	act := raw.([]*api.CARoot)
+	act := cast[[]*api.CARoot](t, raw)
 	if assert.Len(t, act, 1) {
 		ca := act[0]
 		// Root CA name can vary

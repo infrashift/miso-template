@@ -20,14 +20,7 @@ func TestNewOpenBaoTokenQuery(t *testing.T) {
 		{
 			"default",
 			&OpenBaoTokenQuery{
-				secret: &Secret{
-					Auth: &SecretAuth{
-						ClientToken:   "my-token",
-						Renewable:     true,
-						LeaseDuration: 1,
-					},
-				},
-				openbaoSecret: &api.Secret{
+				secret: &api.Secret{
 					Auth: &api.SecretAuth{
 						ClientToken:   "my-token",
 						Renewable:     true,

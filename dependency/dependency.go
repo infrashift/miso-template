@@ -1,6 +1,8 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package dependency gets the data for the templates from OpenMiso, OpenBao and
+// the files of the computer.
 package dependency
 
 import (
@@ -19,15 +21,18 @@ const (
 	keyRe         = `/?(?P<key>[^@\?]+)`
 	filterRe      = `(\|(?P<filter>[[:word:]\,]+))?`
 	serviceNameRe = `(?P<name>[[:word:]\-\_]+)`
-	queryRe       = `(\?(?P<query>[[:word:]\-\_\=\&]+))?`
+	queryRe       = `(\?(?P<query>[[:word:]\-\_=&]+))?`
 	nodeNameRe    = `(?P<name>[[:word:]\.\-\_]+)`
 	nearRe        = `(~(?P<near>[[:word:]\.\-\_]+))?`
 	prefixRe      = `/?(?P<prefix>[^@\?]+)`
 	tagRe         = `((?P<tag>[[:word:]=:\.\-\_]+)\.)?`
 
+	// DefaultNonBlockingQuerySleepTime is the time between two queries of an
+	// endpoint that cannot wait for a change.
 	DefaultNonBlockingQuerySleepTime = 15 * time.Second
 )
 
+// Type tells which server has the data of a dependency.
 type Type int
 
 const (
@@ -42,7 +47,7 @@ const (
 // Dependency is an interface for a dependency that Miso Template is capable
 // of watching.
 type Dependency interface {
-	Fetch(*ClientSet, *QueryOptions) (interface{}, *ResponseMetadata, error)
+	Fetch(*ClientSet, *QueryOptions) (any, *ResponseMetadata, error)
 	CanShare() bool
 
 	// String is used to uniquely identify a dependency. If a dependency receives arguments and
@@ -68,7 +73,6 @@ type QueryOptions struct {
 	Datacenter        string
 	Near              string
 	RequireConsistent bool
-	OpenBaoGrace      time.Duration
 	WaitIndex         uint64
 	WaitTime          time.Duration
 	MisoPeer          string
@@ -76,6 +80,7 @@ type QueryOptions struct {
 	MisoNamespace     string
 }
 
+// Merge gives a copy of q with the options that o sets.
 func (q *QueryOptions) Merge(o *QueryOptions) *QueryOptions {
 	var r QueryOptions
 
@@ -157,7 +162,7 @@ func GetMisoQueryOpts(queryMap map[string]string, endpointLabel string) (url.Val
 		queryParams, err = url.ParseQuery(queryRaw)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"%s: invalid query: %q: %s", endpointLabel, queryRaw, err)
+				"%s: invalid query: %q: %w", endpointLabel, queryRaw, err)
 		}
 		// Validate keys.
 		for key := range queryParams {
@@ -175,6 +180,7 @@ func GetMisoQueryOpts(queryMap map[string]string, endpointLabel string) (url.Val
 	return queryParams, nil
 }
 
+// String gives the name of the dependency.
 func (q *QueryOptions) String() string {
 	u := &url.Values{}
 
@@ -236,11 +242,35 @@ func deepCopyAndSortTags(tags []string) []string {
 
 // respWithMetadata is a short wrapper to return the given interface with fake
 // response metadata for non-OpenMiso dependencies.
-func respWithMetadata(i interface{}) (interface{}, *ResponseMetadata, error) {
+func respWithMetadata(i any) (any, *ResponseMetadata, error) {
 	return i, &ResponseMetadata{
 		LastContact: 0,
-		LastIndex:   uint64(time.Now().Unix()),
+		LastIndex:   uint64(time.Now().Unix()), //nolint:gosec // G115: the time is after 1970.
 	}, nil
+}
+
+// pause waits for the duration. After a stop, it gives ErrStopped immediately.
+func pause(stopCh <-chan struct{}, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-stopCh:
+		return ErrStopped
+	case <-timer.C:
+		return nil
+	}
+}
+
+// pauseNext waits for the duration in the channel, if there is one.
+func pauseNext(stopCh <-chan struct{}, sleepCh <-chan time.Duration) error {
+	select {
+	case <-stopCh:
+		return ErrStopped
+	case wait := <-sleepCh:
+		return pause(stopCh, wait)
+	default:
+		return nil
+	}
 }
 
 // regexpMatch matches the given regexp and extracts the match groups into a
