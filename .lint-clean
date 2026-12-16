@@ -2,3 +2,6 @@
 # finding on an old line also fails. Add a path when it becomes clean.
 tools/ratchet
 tools/internal/assert
+README.md
+docs
+examples

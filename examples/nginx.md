@@ -1,72 +1,53 @@
-nginx Consul Template Example
------------------------------
-nginx is popular open source web server, reverse proxy, and load balancer. You can read more about nginx's configuration file syntax in the [nginx documentation](https://nginx.org/en/docs/).
+# NGINX: a load balancer for all services
 
-## Global Load Balancer
-Here is an example template for rendering an nginx configuration file with Consul Template:
-
-```liquid
-{{range services}} {{$name := .Name}} {{$service := service .Name}}
-upstream {{$name}} {
-  zone upstream-{{$name}} 64k;
-  {{range $service}}server {{.Address}}:{{.Port}} max_fails=3 fail_timeout=60 weight=1;
-  {{else}}server 127.0.0.1:65535; # force a 502{{end}}
-} {{end}}
-
-server {
-  listen 80 default_server;
-
-  location / {
-    root /usr/share/nginx/html/;
-    index index.html;
-  }
-
-  location /stub_status {
-    stub_status;
-  }
-
-{{range services}} {{$name := .Name}}
-  location /{{$name}} {
-    proxy_pass http://{{$name}};
-  }
-{{end}}
-}
-```
-
-Save this file to disk at a place reachable by the Consul Template process like `/tmp/nginx.conf.ctmpl` and run Consul Template:
-
-
-```shell
-$ consul-template \
-  -template="/tmp/nginx.conf.ctmpl:/etc/nginx/conf.d/default.conf"
-```
-
-You should see output similar to the following:
+This template makes one path for each service of OpenMiso. See the
+[NGINX documentation](https://nginx.org/en/docs/) for the configuration file.
 
 ```text
-upstream service {
-  zone upstream-service 64k;
-  least_conn;
-  server 172.17.0.3:80 max_fails=3 fail_timeout=60 weight=1;
+{{ range services }}{{ $name := .Name }}
+upstream {{ $name }} {
+  zone upstream-{{ $name }} 64k;
+{{- range service $name }}
+  server {{ .Address }}:{{ .Port }} max_fails=3 fail_timeout=60;
+{{- else }}
+  server 127.0.0.1:65535; # There is no healthy instance, so NGINX gives the error 502.
+{{- end }}
+}
+{{ end }}
+server {
+  listen 80 default_server;
+{{ range services }}
+  location /{{ .Name }}/ {
+    proxy_pass http://{{ .Name }}/;
+  }
+{{ end }}}
+```
+
+The template also makes a path for the service `miso`, which is the OpenMiso
+servers. If clients must not connect to it, put `{{ if ne .Name "miso" }}` in each
+`range` of the services.
+
+Write the template to `/etc/miso-template/nginx.ctmpl`. Then start Miso Template:
+
+```shell
+miso-template -template \
+  "/etc/miso-template/nginx.ctmpl:/etc/nginx/conf.d/default.conf:nginx -s reload"
+```
+
+The result for one service with the name `web`:
+
+```text
+upstream web {
+  zone upstream-web 64k;
+  server 10.0.0.11:8080 max_fails=3 fail_timeout=60;
+  server 10.0.0.12:8081 max_fails=3 fail_timeout=60;
 }
 
 server {
   listen 80 default_server;
 
-  location / {
-    root /usr/share/nginx/html/;
-    index index.html;
-  }
-
-  location /stub_status {
-    stub_status;
-  }
-
-  location /service {
-    proxy_pass http://service;
+  location /web/ {
+    proxy_pass http://web/;
   }
 }
 ```
-
-- For a list of functions, please see the [Consul Template README](https://github.com/hashicorp/consul-template)
-- For template syntax, please see [the golang text/template documentation](https://golang.org/pkg/text/template/)

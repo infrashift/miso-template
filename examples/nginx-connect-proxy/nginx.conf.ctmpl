@@ -1,0 +1,27 @@
+daemon off;
+pid nginx.pid;
+error_log /dev/stderr;
+
+events {}
+
+http {
+  access_log /dev/stdout;
+
+  upstream mesh {
+{{- range connect "webserver" }}
+    server {{ .Address }}:{{ .Port }};
+{{- else }}
+    server 127.0.0.1:65535; # There is no healthy instance.
+{{- end }}
+  }
+
+  server {
+    listen 8080 default_server;
+
+    location / {
+      proxy_pass https://mesh;
+      proxy_ssl_certificate ingress.crt;
+      proxy_ssl_certificate_key ingress.key;
+    }
+  }
+}

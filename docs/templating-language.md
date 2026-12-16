@@ -1,2182 +1,743 @@
-# Templating Language
+# Template language
 
-Consul Template parses files authored in the [Go Template][text-template]
-format. If you are not familiar with the syntax, please read Go's documentation
-and examples. In addition to the Go-provided template functions, Consul Template
-provides the following functions:
+Miso Template uses the [Go template format][text-template]. Read that document
+first if you do not know the syntax. This document describes the functions that
+Miso Template adds.
 
-[comment]: <> (Generated from https://derlin.github.io/bitdowntoc/)
-- [API Functions](#api-functions)
-  * [`caLeaf`](#caleaf)
-  * [`caRoots`](#caroots)
-  * [`connect`](#connect)
-  * [`datacenters`](#datacenters)
-  * [`exportedServices`](#exportedservices)
-  * [`importedServices`](#importedservices)
-  * [`file`](#file)
-  * [`key`](#key)
-  * [`keyExists`](#keyexists)
-  * [`keyOrDefault`](#keyordefault)
-  * [`ls`](#ls)
-  * [`safeLs`](#safels)
-  * [`node`](#node)
-  * [`nodes`](#nodes)
-  * [`partitions`](#partitions)
-  * [`peerings`](#peerings)
-  * [`secret`](#secret)
-    + [Format](#format)
-    + [Simple Read](#simple-read)
-    + [Versioned Read](#versioned-read)
-    + [Write (and Read back)](#write-and-read-back)
-  * [`secrets`](#secrets)
-  * [`pkiCert`](#pkicert)
-  * [`service`](#service)
-  * [`services`](#services)
-  * [`tree`](#tree)
-  * [`safeTree`](#safetree)
-- [Scratch](#scratch)
-  * [`scratch.Key`](#scratchkey)
-  * [`scratch.Get`](#scratchget)
-  * [`scratch.Set`](#scratchset)
-  * [`scratch.SetX`](#scratchsetx)
-  * [`scratch.MapSet`](#scratchmapset)
-  * [`scratch.MapSetX`](#scratchmapsetx)
-  * [`scratch.MapValues`](#scratchmapvalues)
-- [Helper Functions](#helper-functions)
-  * [`base64Decode`](#base64decode)
-  * [`base64Encode`](#base64encode)
-  * [`base64URLDecode`](#base64urldecode)
-  * [`base64URLEncode`](#base64urlencode)
-  * [`byKey`](#bykey)
-  * [`byTag`](#bytag)
-  * [`byMeta`](#bymeta)
-  * [`contains`](#contains)
-  * [`containsAll`](#containsall)
-  * [`containsAny`](#containsany)
-  * [`containsNone`](#containsnone)
-  * [`containsNotAll`](#containsnotall)
-  * [`env`](#env)
-  * [`mustEnv`](#mustenv)
-  * [`envOrDefault`](#envordefault)
-  * [`executeTemplate`](#executetemplate)
-  * [`explode`](#explode)
-  * [`explodeMap`](#explodemap)
-  * [`indent`](#indent)
-  * [`in`](#in)
-  * [`loop`](#loop)
-  * [`join`](#join)
-  * [`mergeMap`](#mergemap)
-  * [`mergeMapWithOverride`](#mergemapwithoverride)
-  * [`trimSpace`](#trimspace)
-  * [`trim`](#trim)
-  * [`trimPrefix`](#trimprefix)
-  * [`trimSuffix`](#trimsuffix)
-  * [`parseBool`](#parsebool)
-  * [`parseFloat`](#parsefloat)
-  * [`parseInt`](#parseint)
-  * [`parseJSON`](#parsejson)
-  * [`parseUint`](#parseuint)
-  * [`parseYAML`](#parseyaml)
-  * [`plugin`](#plugin)
-  * [`regexMatch`](#regexmatch)
-  * [`regexReplaceAll`](#regexreplaceall)
-  * [`replaceAll`](#replaceall)
-  * [`sha256Hex`](#sha256hex)
-  * [`md5sum`](#md5sum)
-  * [`hmacSHA256Hex`](#hmacsha256hex)
-  * [`split`](#split)
-  * [`splitToMap`](#splittomap)
-  * [`timestamp`](#timestamp)
-  * [`toJSON`](#tojson)
-  * [`toJSONPretty`](#tojsonpretty)
-    - [`toUnescapedJSON`](#tounescapedjson)
-    - [`toUnescapedJSONPretty`](#tounescapedjsonpretty)
-  * [`toLower`](#tolower)
-  * [`toTitle`](#totitle)
-  * [`toTOML`](#totoml)
-  * [`toUpper`](#toupper)
-  * [`toYAML`](#toyaml)
-  * [`sockaddr`](#sockaddr)
-  * [`writeToFile`](#writetofile)
-- [Sprig Functions](#sprig-functions)
-- [Math Functions](#math-functions)
-  * [`add`](#add)
-  * [`subtract`](#subtract)
-  * [`multiply`](#multiply)
-  * [`divide`](#divide)
-  * [`modulo`](#modulo)
-  * [`minimum`](#minimum)
-  * [`maximum`](#maximum)
-- [Debugging Functions](#debugging-functions)
-  * [`spew_dump`](#spew_dump)
-  * [`spew_sdump`](#spew_sdump)
-  * [`spew_printf`](#spew_printf)
-    + [using `%v`](#using-v)
-    + [using `%+v`](#using-v-1)
-    + [using `%+v`](#using-v-2)
-    + [using `%#v`](#using-v-3)
-    + [using `%+#v`](#using-v-4)
-    + [using `%#v`](#using-v-5)
-  * [`spew_sprintf`](#spew_sprintf)
+- [How the program renders a template](#how-the-program-renders-a-template)
+- [The query format](#the-query-format)
+- [OpenMiso functions](#openmiso-functions)
+- [OpenBao functions](#openbao-functions)
+- [Functions for files and programs](#functions-for-files-and-programs)
+- [Functions for lists and maps](#functions-for-lists-and-maps)
+- [Functions for text](#functions-for-text)
+- [Functions for data formats](#functions-for-data-formats)
+- [Functions for numbers](#functions-for-numbers)
+- [The scratch functions](#the-scratch-functions)
+- [Sprig functions](#sprig-functions)
+- [Functions to find errors](#functions-to-find-errors)
 
-## API Functions
+In many examples, the comment `{{/* ... */}}` after a function shows the result.
 
-API functions interact with remote API calls, communicating with external
-services like [Consul][consul] and [Vault][vault].
+## How the program renders a template
 
-### `caLeaf`
-
-Query [Consul][consul] for the leaf certificate representing a single service.
+The program renders a template many times, because one query can depend on the
+result of a different query:
 
 ```golang
-{{ caLeaf "<NAME>" }}
+{{ range services }}
+{{ range service .Name }}
+  {{ .Address }}
+{{ end }}{{ end }}
 ```
 
-For example:
-```golang
-{{ with caLeaf "proxy" }}{{ .CertPEM }}{{ end }}
-```
+The first time, the program does not know the services, so it has no data for the
+second `range`. It asks OpenMiso for the services. Then it renders the template
+again and asks for each service. It writes the file only when it has the data of
+all the queries.
 
-renders
-```text
------BEGIN CERTIFICATE-----
-MIICizCCAjGgAwIBAgIBCDAKBggqhkjOPQQDAjAWMRQwEgYDVQQDEwtDb25zdWwg
-...
-lXcQzfKlIYeFWvcAv4cA4W258gTtqaFRDRJ2i720eQ==
------END CERTIFICATE-----
-```
-
-The two most useful fields are `.CertPEM` and `.PrivateKeyPEM`. For a complete
-list of available fields, see consul's documentation on
-[LeafCert](https://godoc.org/github.com/hashicorp/consul/api#LeafCert).
-
-### `caRoots`
-
-Query [Consul][consul] for all [connect][connect] trusted certificate authority
-(CA) root certificates.
+So each template must accept an empty result. This template gives the error
+`index out of range`, because the list is empty the first time:
 
 ```golang
-{{ caRoots }}
+{{ with index (service "web") 0 }}{{ .Node }}{{ end }}
 ```
 
-For example:
-```golang
-{{ range caRoots }}{{ .RootCertPEM }}{{ end }}
-```
-
-renders
-```text
------BEGIN CERTIFICATE-----
-MIICWDCCAf+gAwIBAgIBBzAKBggqhkjOPQQDAjAWMRQwEgYDVQQDEwtDb25zdWwg
-...
-bcA+Su3r8qSRppTlc6D0UOYOWc1ykQKQOK7mIg==
------END CERTIFICATE-----
-
-```
-
-The most useful field is `.RootCertPEM`. For a complete list of available
-fields, see consul's documentation on
-[CARootList](https://godoc.org/github.com/hashicorp/consul/api#CARootList).
-
-
-### `connect`
-
-Query [Consul][consul] for [connect][connect]-capable services based on their
-health.
+Make sure first that the list is not empty:
 
 ```golang
-{{ connect "<TAG>.<NAME>?<QUERY>@<DATACENTER>~<NEAR>|<FILTER>" }}
+{{ with service "web" }}{{ with index . 0 }}{{ .Node }}{{ end }}{{ end }}
 ```
 
-Syntax is exactly the same as for the [service](#service) function below.
+## The query format
 
+The argument of an OpenMiso function is one text with these parts:
+
+| Part | Meaning | Default |
+|---|---|---|
+| `?ns=NAME` | The namespace | The namespace of the configuration |
+| `?partition=NAME` | The partition | The partition of the agent |
+| `?peer=NAME` | The cluster peer | The local cluster |
+| `@DATACENTER` | The datacenter | The datacenter of the agent |
+| `~NODE` | Sort the result by the round-trip time to this node. `~_agent` is the node of the agent. | Sort by name |
+
+To use more than one parameter, put `&` between them:
 
 ```golang
-{{ range connect "web" }}
-server {{ .Name }} {{ .Address }}:{{ .Port }}{{ end }}
+{{ key "app/limit?ns=team-a&partition=part-1@dc2" }}
 ```
 
-renders the IP addresses of all _healthy_ nodes with a logical
-[connect][connect]-capable service named "web":
+The section of each function shows the parts that it accepts. The parts must be
+in that order.
 
-```text
-server web01 10.5.2.45:21000
-server web02 10.2.6.61:21000
-```
-
-
-### `datacenters`
-
-Query [Consul][consul] for all datacenters in its catalog.
-
-```golang
-{{ datacenters }}
-```
-
-For example:
-
-```golang
-{{ range datacenters }}
-{{ . }}{{ end }}
-```
-
-renders
-
-```text
-dc1
-dc2
-```
-
-An optional boolean can be specified which instructs Consul Template to ignore
-datacenters which are inaccessible or do not have a current leader. Enabling
-this option requires an O(N+1) operation and therefore is not recommended in
-environments where performance is a factor.
-
-```golang
-// Ignores datacenters which are inaccessible
-{{ datacenters true }}
-```
-
-### `exportedServices`
-
-Query [Consul][consul] for all exported services in a given partition.
-
-```golang
-{{ exportedServices "<PARTITION>" }}
-```
-
-For example:
-
-```golang
-{{- range $svc := (exportedServices "default") }}
-    {{- range $consumer := .Consumers.Partitions }}
-        {{- $svc.Service }} is exported to the {{ $consumer }} partition
-    {{- end }}
-{{- end }}
-```
-
-### `importedServices`
-
-Query [Consul][consul] for all services imported into a partition from other partitions
-in the same datacenter. This is useful for automatically discovering which services
-are available to consume from other partitions.
-
-```golang
-{{ importedServices "<PARTITION>" }}
-```
-
-For example:
-
-```golang
-{{- range $svc := (importedServices "downstream") }}
-Service: {{ $svc.Service }}
-  Namespace: {{ $svc.Namespace }}
-  Source Partition: {{ $svc.SourcePartition }}
-{{- end }}
-```
-
-Example HAProxy configuration using imported services:
-
-```golang
-{{- range $svc := importedServices "downstream" }}
-# Route {{ $svc.Service }} from {{ $svc.SourcePartition }}
-use_backend {{ $svc.Service }}-backend if { req.hdr(host) -i {{ $svc.Service }}.{{ $svc.SourcePartition }} }
-
-backend {{ $svc.Service }}-backend
-  server gateway grid-gateway.{{ $svc.SourcePartition }}:443 check ssl verify none
-{{- end }}
-```
-
-### `file`
-
-Read and output the contents of a local file on disk. If the file cannot be
-read, an error will occur. When the file changes, Consul Template will pick up
-the change and re-render the template.
-
-```golang
-{{ file "<PATH>" }}
-```
-
-For example:
-
-```golang
-{{ file "/path/to/my/file" }}
-```
-
-renders
-
-```text
-file contents
-```
-
-This does not process nested templates. See
-[`executeTemplate`](#executeTemplate) for a way to render nested templates.
+## OpenMiso functions
 
 ### `key`
 
-Query [Consul][consul] for the value at the given key path. If the key does not
-exist, Consul Template will block rendering until the key is present. To avoid
-blocking, use [`keyOrDefault`](#keyordefault) or [`keyExists`](#keyexists).
-
-```golang
-{{ key "<PATH>?<QUERY>@<DATACENTER>" }}
-```
-
-The `<QUERY>` attribute is optional; if omitted, the `default` Consul namespace, `default` partition will be queried. `<QUERY>` can be used to set the Consul [namespace](https://developer.hashicorp.com/consul/api-docs/health#ns-2) or partition. `<QUERY>` accepts a url query-parameter format, e.g.:
-
-```golang
-{{ key "key?ns=namespace-name&partition=partition-name" }}
-```
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-For example:
+`key "PATH?QUERY@DATACENTER"` gives the value of a key. The program does not
+write the file until the key exists.
 
 ```golang
 {{ key "service/redis/maxconns" }}
 ```
 
-renders
-
-```text
-15
-```
-
 ### `keyExists`
 
-Query [Consul][consul] for the value at the given key path. If the key exists,
-this will return true, false otherwise. Unlike [`key`](#key), this function will not
-block if the key does not exist. This is useful for controlling flow.
+`keyExists "PATH?QUERY@DATACENTER"` gives `true` if the key exists. It does not
+wait for the key.
 
 ```golang
-{{ keyExists "<PATH>@<DATACENTER>" }}
-```
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-For example:
-
-```golang
-{{ if keyExists "app/beta_active" }}
-  # ...
-{{ else }}
-  # ...
-{{ end }}
+{{ if keyExists "app/beta" }}beta = on{{ else }}beta = off{{ end }}
 ```
 
 ### `keyOrDefault`
 
-Query [Consul][consul] for the value at the given key path. If the key does not
-exist, the default value will be used instead. Unlike [`key`](#key), this function will
-not block if the key does not exist.
-
-```golang
-{{ keyOrDefault "<PATH>@<DATACENTER>" "<DEFAULT>" }}
-```
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-For example:
+`keyOrDefault "PATH?QUERY@DATACENTER" "DEFAULT"` gives the value of a key. If
+the key does not exist or is empty, it gives the default.
 
 ```golang
 {{ keyOrDefault "service/redis/maxconns" "5" }}
 ```
 
-renders
-
-```text
-5
-```
-
-Note that Consul Template uses a [multi-phase
-execution](#multi-phase-execution). During the first phase of evaluation, Consul
-Template will have no data from Consul and thus will _always_ fall back to the
-default value. Subsequent reads from Consul will pull in the real value from
-Consul (if the key exists) on the next template pass. This is important because
-it means that Consul Template will never "block" the rendering of a template due
-to a missing key from a [`keyOrDefault`](#keyordefault). Even if the key exists,
-if Consul has not yet returned data for the key, the default value will be used
-instead.
-
 ### `ls`
 
-Query [Consul][consul] for all top-level kv pairs at the given key path.
-
-```golang
-{{ ls "<PATH>?<QUERY>@<DATACENTER>" }}
-```
-
-The `<QUERY>` attribute is optional; if omitted, the `default` Consul namespace, `default` partition will be queried. `<QUERY>` can be used to set the Consul [namespace](https://developer.hashicorp.com/consul/api-docs/health#ns-2) or partition. `<QUERY>` accepts a url query-parameter format, e.g.:
-
-```golang
-{{ range ls "service/redis?ns=namespace-name&partition=partition-name" }}
-  {{ .Key }}:{{ .Value }}
-{{ end }}
-```
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-For example:
+`ls "PATH?QUERY@DATACENTER"` gives the keys directly below a path. It does not
+give the keys in deeper paths. Each item has a `.Key` and a `.Value`.
 
 ```golang
 {{ range ls "service/redis" }}
-  {{ .Key }}:{{ .Value }}
-{{ end }}
+{{ .Key }} = {{ .Value }}{{ end }}
 ```
 
-renders
+### `tree`
 
-```text
-maxconns:15
-minconns:5
-```
-
-### `safeLs`
-
-Same as [`ls`](#ls), but refuse to render template, if the KV prefix query return blank/empty data.
-
-This is especially useful, for rendering mission critical files, that are being populated by consul-template.
-
-For example:
-
-```text
-/root/.ssh/authorized_keys
-/etc/sysconfig/iptables
-```
-
-Using [`safeLs`](#safels) on empty prefixes will result in template output not being rendered at all.
-
-To learn how [`safeLs`](#safels) was born see [CT-1131](https://github.com/hashicorp/consul-template/issues/1131) [C-3975](https://github.com/hashicorp/consul/issues/3975) and [CR-82](https://github.com/hashicorp/consul-replicate/issues/82).
-
-### `node`
-
-Query [Consul][consul] for a node in the catalog.
+`tree "PATH?QUERY@DATACENTER"` gives all the keys below a path, also the keys in
+deeper paths.
 
 ```golang
-{{node "<NAME>?<QUERY>@<DATACENTER>"}}
+{{ range tree "service/redis" }}
+{{ .Key }} = {{ .Value }}{{ end }}
 ```
 
-The `<NAME>` attribute is optional; if omitted, the local agent node is used.
+### `safeLs` and `safeTree`
 
-The `<QUERY>` attribute is optional; if omitted, the `default` Consul namespace, `default` partition will be queried. `<QUERY>` can be used to set the Consul [namespace](https://developer.hashicorp.com/consul/api-docs/health#ns-2) or partition. `<QUERY>` accepts a url query-parameter format, e.g.:
+These functions are the same as `ls` and `tree`, but they do not accept an empty
+result. The program does not write the file until there is a key below the path.
+Use them for an important file that must not become empty, for example
+`/root/.ssh/authorized_keys`.
 
 ```golang
-{{ with node "node?ns=default&partition=default" }}
-  {{ .Node.Address }}
-{{ end }}
-```
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-For example:
-
-```golang
-{{ with node }}
-{{ .Node.Address }}{{ end }}
-```
-
-renders
-
-```text
-10.5.2.6
-```
-
-To query a different node:
-
-```golang
-{{ with node "node1@dc2" }}
-{{ .Node.Address }}{{ end }}
-```
-
-renders
-
-```text
-10.4.2.6
-```
-
-To access map data such as `TaggedAddresses` or `Meta`, use
-[Go's text/template][text-template] map indexing.
-
-### `nodes`
-
-Query [Consul][consul] for all nodes in the catalog.
-
-```golang
-{{ nodes "?<QUERY>@<DATACENTER>~<NEAR>" }}
-```
-The `<QUERY>` attribute is optional; if omitted, the `default` Consul namespace, `default` partition will be queried. `<QUERY>` can be used to set the Consul [namespace](https://developer.hashicorp.com/consul/api-docs/health#ns-2) or partition. `<QUERY>` accepts a url query-parameter format, e.g.:
-
-```golang
-{{ range nodes "?ns=namespace&partition=partition" }}
-{{ .Address }}{{ end }}
-```
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-The `<NEAR>` attribute is optional; if omitted, results are specified in lexical
-order. If provided a node name, results are ordered by shortest round-trip time
-to the provided node. If provided `_agent`, results are ordered by shortest
-round-trip time to the local agent.
-
-For example:
-
-```golang
-{{ range nodes }}
-{{ .Address }}{{ end }}
-```
-
-renders
-
-```text
-10.4.2.13
-10.46.2.5
-```
-
-To query a different data center and order by shortest trip time to ourselves:
-
-```golang
-{{ range nodes "@dc2~_agent" }}
-{{ .Address }}{{ end }}
-```
-
-To access map data such as `TaggedAddresses` or `Meta`, use
-[Go's text/template][text-template] map indexing.
-
-### `partitions`
-
-Query [Consul][consul] for all partitions.
-
-```golang
-{{ range partitions }}
-{{ .Name }}
-{{ end }}
-
-### `peerings`
-
-Query [Consul][consul] for all peerings.
-
-```golang
-{{ peerings "?<QUERY>" }}
-```
-The `<QUERY>` attribute is optional; if omitted, `default` partition will be queried. `<QUERY>` can be used to set the Consul partition. `<QUERY>` accepts a url query-parameter format, e.g.:
-
-```golang
-{{ range peerings "?partition=partition" }}
-{{ .Name }}{{ end }}
-```
-For example:
-
-```golang
-{{ range peerings }}
-{{ .Name }}{{ end }}
-```
-
-renders
-
-```text
-foo
-bar
-```
-
-For complete list of available fields, see consul's documentation on [CT-Peerings](https://github.com/hashicorp/consul-template/blob/main/dependency/consul_peering.go#L42)
-
-To access map data such as `Meta` or slice such as `PeerServerAddresses`, use
-[Go's text/template][text-template] map indexing.
-
-
-### `secret`
-
-#### Format
-
-Query [Vault][vault] for the secret at the given path.
-
-```golang
-{{ secret "<PATH>" "<DATA>" }}
-```
-#### Simple Read
-
-The `<DATA>` attribute is optional; if omitted, the request will be a `vault
-read` (HTTP GET) request. If provided, the request will be a `vault write` (HTTP
-PUT/POST) request.
-
-For example:
-
-```golang
-{{ with secret "secret/passwords" }}
-{{ .Data.wifi }}{{ end }}
-```
-
-renders
-
-```text
-FORWARDSoneword
-```
-
-#### Versioned Read
-
-To access a versioned secret value (for the K/V version 2 backend):
-
-```golang
-{{ with secret "secret/passwords?version=1" }}
-{{ .Data.data.wifi }}{{ end }}
-```
-
-When omitting the `?version` parameter, the latest version of the secret will be
-fetched. Note the nested `.Data.data` syntax when referencing the secret value.
-For more information about using the K/V v2 backend, see the
-[Vault Documentation](https://www.vaultproject.io/docs/secrets/kv/kv-v2.html).
-
-When using Vault versions 0.10.0/0.10.1, the secret path will have to be prefixed
-with "data", i.e. `secret/data/passwords` for the example above. This is not
-necessary for Vault versions after 0.10.1, as consul-template will detect the KV
-backend version being used. The version 2 KV backend did not exist prior to 0.10.0,
-so these are the only affected versions.
-
-#### Write (and Read back)
-
-An example using write to generate PKI certificates:
-
-```golang
-{{ with secret "pki/issue/my-domain-dot-com" "common_name=foo.example.com" }}
-{{ .Data.certificate }}{{ end }}
-```
-
-An example of adding (writing) a derived Vault token while reading it back out
-for use in a configuration file.
-
-```golang
-{{with secret "/auth/token/create" "policies=policy_1" "no_default_policy=true"}}
-{{.Auth.ClientToken}}{{ end }}
-```
-
-The parameters must be `key=value` pairs, and each pair must be its own argument
-to the function:
-
-Please always consider the security implications of having the contents of a
-secret in plain-text on disk. If an attacker is able to get access to the file,
-they will have access to plain-text secrets.
-
-Please note that Vault does not support blocking queries. As a result, Consul
-Template will not immediately reload in the event a secret is changed as it
-does with Consul's key-value store. Consul Template will renew the secret with
-Vault's [Renewer API](https://godoc.org/github.com/hashicorp/vault/api#Renewer).
-The Renew API tries to use most of the time the secret is good, renewing at
-around 90% of the lease time (as set by Vault).
-
-Also consider enabling `error_on_missing_key` when working with templates that
-will interact with Vault. By default, Consul Template uses Go's templating
-language. When accessing a struct field or map key that does not exist, it
-defaults to printing `<no value>`. This may not be the desired behavior,
-especially when working with passwords or other data. As such, it is recommended
-you set:
-
-```hcl
-template {
-  error_on_missing_key = true
-}
-```
-
-You can also guard against empty values using `if` or `with` blocks.
-
-```golang
-{{ with secret "secret/foo"}}
-{{ if .Data.password }}
-password = "{{ .Data.password }}"
-{{ end }}
-{{ end }}
-```
-
-### `secrets`
-
-Query [Vault][vault] for the list of secrets at the given path. Not all
-endpoints support listing.
-
-```golang
-{{ secrets "<PATH>" }}
-```
-
-For example:
-
-```golang
-{{ range secrets "secret/" }}
-{{ . }}{{ end }}
-```
-
-renders
-
-```text
-bar
-foo
-zip
-```
-
-To iterate and list over every secret in the generic secret backend in Vault:
-
-```golang
-{{ range secrets "secret/" }}
-{{ with secret (printf "secret/%s" .) }}{{ range $k, $v := .Data }}
-{{ $k }}: {{ $v }}
-{{ end }}{{ end }}{{ end }}
-```
-
-`.Data` should be replaced with `.Data.data` for KV-V2 secrets engines.
-
-You should probably never do this.
-
-Please also note that Vault does not support
-blocking queries. To understand the implications, please read the note at the
-end of the `secret` function.
-
-### `pkiCert`
-
-Query [Vault][vault] for a PKI certificate. It returns the certificate PEM
-encoded in a string. It returns the PKI Certificate, CA, and the Secret Key as
-the fields: `Cert`, `CA` and `Key`.
-
-**Special Note**: This function uses the template file destination as a cache
-for the certificate to prevent Consul-Template from re-fetching it on reload or
-restart. This special behavior is to better work with Vault's PKI behavior of
-always returning a new certificate even if the current one is still good. Using
-the destination file as a local "cache" allows Consul-Template to check for the
-certificate in that local file and, if found, parse it and checks it's valid
-date range only fetching a new certificate if the local one has expired. It can
-only get re-populate the fields (Cert, CA, Key) if that data is in the file.
-Eg. If you don't include the CA in the file the CA field will be blank when
-loading from cache. And note that you **must** include the Certificate itself
-in this file as it contains the TTL/expiration data.
-
-
-```golang
-{{ with pkiCert "pki/issue/my-domain-dot-com" "common_name=foo.example.com" }}
-Certificate: {{ .Cert }}
-Private Key: {{ .Key }}
-Cert Authority: {{ .CA }}
-{{ end }}
-```
-
-If you need the complete CA+Chain in the same file as your Cert and Key use the
-standard `secret` to include it, but note the CA in the pkiCert return should
-be ignored as it would be redundant and upon reload might grab one of the chain
-certs. Something like this.
-
-```golang
-{{ with pkiCert "pki/issue/my-domain-dot-com" "common_name=foo.example.com" }}
-Private Key: {{ .Key }}
-Cert Authority: {{ .CA }}
-{{ end }}
-{{ with secret "pki/cert/ca_chain" }}
-CA+Chain: {{ .Data.ca_chain }}
-{{ end }}
-```
-
-The `writeToFile` function can be used with pkiCert to write your Key and Certs
-to separate files from a template.
-
-```golang
-{{- with pkiCert "pki/issue/my-domain-dot-com" "common_name=foo.example.com" -}}
-{{ .Cert }}{{ .CA }}{{ .Key }}
-{{ .Key | writeToFile "/my/path/to/cert.key" "root" "root" "0400" "preserve_on_empty" }}
-{{ .CA | writeToFile "/my/path/to/cert.pem" "root" "root" "0644" }}
-{{ .Cert | writeToFile "/my/path/to/cert.pem" "root" "root" "0644" "append" }}
-{{- end -}}
+{{ range safeLs "ssh/keys" }}
+{{ .Value }}{{ end }}
 ```
 
 ### `service`
 
-Query [Consul][consul] for services based on their health.
-
-```golang
-{{ service "<TAG>.<NAME>?<QUERY>@<DATACENTER>~<NEAR>|<FILTER>" }}
-```
-
-The `<TAG>` attribute is optional; if omitted, all nodes will be queried.
-
-The `<QUERY>` attribute is optional; if omitted, the `default` Consul namespace, `default` partition will be queried. `<QUERY>` can be used to set the Consul [namespace](https://developer.hashicorp.com/consul/api-docs/health#ns-2), partition, sameness group, or [peer](https://developer.hashicorp.com/consul/api-docs/health#peer). `<QUERY>` accepts a url query-parameter format, e.g.:
-
-```golang
-{{ service "service-name?ns=namespace-name&peer=peer-name&partition=partition-name" }}
-```
-
-When using the `sameness-group` query parameter, the following rules are applied to use with other query parameters:
-- `partition` is used to denote where the Sameness Group Config Entry is stored.
-- `ns` is ignored.
-- Either `peer` or `partition` can be used, but not both.
-
-```golang
-{{ service "service-name?sameness-group=sameness-group-name" }}
-```
-When using the `sameness-group` query parameter, the result will be based on the following rules:
-- The Sameness Group Config Entry will be retrieved using the `partition` and the `sameness-group` parameters.
-- The `<service-name` will be used to search in each of Members (peers or partitions) of the Sameness Group Config Entry.
-- The first healthy service found in the Sameness Group Members will be returned.
-- If the Config Entry is updated with a change to the members in either the order of which members are present, the query will be re-run and the service will be queried based on the new set of Members.
-- If the current member service's health changes to unhealthy, the query will be re-run and the query will return the next healthy service found in the list of Sameness Group members.
-- If the health of a service in a member that is higher in the list of Sameness Group member changes from unhealthy to healthy, the query will be re-run and the query will return the next first health service found in the list of Sameness Group members, likely the changed member service.
-- If the Sameness Group Config Entry is deleted, the query will return an error that the name was not found.
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-The `<NEAR>` attribute is optional; if omitted, results are specified in lexical
-order. If provided a node name, results are ordered by shortest round-trip time
-to the provided node. If provided `_agent`, results are ordered by shortest
-round-trip time to the local agent.
-
-The `<FILTER>` attribute is optional; if omitted, only healthy services are
-returned. Providing a filter allows for client-side filtering of services.
-
-For example:
-
-```liquid
-{{ range service tag1.web@east-aws }}
-server {{ .Name }} {{ .Address }}:{{ .Port }}{{ end }}
-```
-
-The example above is querying Consul for healthy "web" services, in the "east-aws" data center. The tag and data center attributes are optional. To query all nodes of the "web" service (regardless of tag) for the current data center:
+`service "TAG.NAME?QUERY@DATACENTER~NEAR|FILTER"` gives the instances of a
+service. Only `NAME` is necessary. Without a filter, the function gives only the
+healthy instances.
 
 ```golang
 {{ range service "web" }}
 server {{ .Name }} {{ .Address }}:{{ .Port }}{{ end }}
 ```
 
-renders the IP addresses of all _healthy_ nodes with a logical service named
-"web":
-
-```text
-server web01 10.5.2.45:2492
-server web02 10.2.6.61:2904
-```
-
-To access map data such as `NodeTaggedAddresses`, `ServiceTaggedAddresses` or
-`NodeMeta`, use [Go's text/template][text-template] map indexing.
+This template gives the healthy instances of `web` in the datacenter `dc2` that
+have the tag `v2`:
 
 ```golang
-{{ range service "web" }}
-  {{ with .ServiceTaggedAddresses.wan }}
-http://{{ .Address }}:{{ .Port }}
-  {{ end }}
-{{ end }}
-
+{{ range service "v2.web@dc2" }}
+server {{ .Name }} {{ .Address }}:{{ .Port }}{{ end }}
 ```
 
-By default only healthy services are returned. To list all services, pass the
-"any" filter:
+The filter is a list of health states with commas: `passing`, `warning`,
+`critical`, `maintenance` or `any`. The function gives an instance if its state
+is in the list.
 
 ```golang
-{{ service "web|any" }}
+{{ range service "web|passing,warning" }}
+server {{ .Name }} {{ .Address }}:{{ .Port }}{{ end }}
 ```
 
-This will return all services registered to the agent, regardless of their
-status.
+The name of a service cannot contain a dot, because the dot is the end of the
+tag.
 
-To filter services by a specific set of healths, specify a comma-separated list
-of health statuses:
+Some fields are maps, for example `.NodeMeta`, `.ServiceMeta` and
+`.ServiceTaggedAddresses`:
 
 ```golang
-{{ service "web|passing,warning" }}
+{{ range service "web" }}{{ with .ServiceTaggedAddresses.wan }}
+http://{{ .Address }}:{{ .Port }}{{ end }}{{ end }}
 ```
-
-This will returns services which are deemed "passing" or "warning" according to
-their node and service-level checks defined in Consul. Please note that the
-comma implies an "or", not an "and".
-
-**Note:** Due to the use of dot `.` to delimit TAG, the `service` command will
-not recognize service names containing dots.
-
-**Note:** There is an architectural difference between the following:
-
-```golang
-{{ service "web" }}
-{{ service "web|passing" }}
-```
-
-The former will return all services which Consul considers "healthy" and
-passing. The latter will return all services registered with the Consul agent
-and perform client-side filtering. As a general rule, do not use the "passing"
-argument alone if you want only healthy services - simply omit the second
-argument instead.
-
 
 ### `services`
 
-Query [Consul][consul] for all services in the catalog.
-
-```golang
-{{ services "?<QUERY>@<DATACENTER>" }}
-```
-
-The `<QUERY>` attribute is optional; if omitted, the `default` Consul namespace, `default` partition will be queried. `<QUERY>` can be used to set the Consul [namespace](https://developer.hashicorp.com/consul/api-docs/health#ns-2) or partition. `<QUERY>` accepts a url query-parameter format, e.g.:
-
-```golang
-{{ range services "?ns=default&partition=default" }}
-  {{ .Name }}
-{{ end }}
-```
-
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
-
-For example:
+`services "?QUERY@DATACENTER"` gives the name and the tags of each service. The
+argument is optional.
 
 ```golang
 {{ range services }}
 {{ .Name }}: {{ .Tags | join "," }}{{ end }}
 ```
 
-renders
+### `connect`
 
-```text
-node01 tag1,tag2,tag3
-```
-
-### `tree`
-
-Query [Consul][consul] for all kv pairs at the given key path.
+`connect "TAG.NAME?QUERY@DATACENTER~NEAR|FILTER"` is the same as `service`, but
+it gives the instances that accept connections of the service mesh. The address
+and the port are those of the sidecar proxy.
 
 ```golang
-{{ tree "<PATH>@<DATACENTER>" }}
+{{ range connect "web" }}
+server {{ .Name }} {{ .Address }}:{{ .Port }}{{ end }}
 ```
 
-The `<DATACENTER>` attribute is optional; if omitted, the local datacenter is
-used.
+### `caRoots`
 
-For example:
+`caRoots` gives the root certificates of the service mesh.
 
 ```golang
-{{ range tree "service/redis" }}
-{{ .Key }}:{{ .Value }}{{ end }}
-```
-renders
-
-```text
-minconns 2
-maxconns 12
-nested/config/value "value"
+{{ range caRoots }}{{ .RootCertPEM }}{{ end }}
 ```
 
-Unlike [`ls`](#ls), [`tree`](#tree) returns **all** keys under the prefix, just like the Unix
-[`tree`](#tree) command.
+### `caLeaf`
 
-### `safeTree`
-
-Same as [`tree`](#tree), but refuse to render template, if the KV prefix query return blank/empty data.
-
-This is especially useful, for rendering mission critical files, that are being populated by consul-template.
-
-For example:
-
-```text
-/root/.ssh/authorized_keys
-/etc/sysconfig/iptables
-```
-
-Using [`safeTree`](#safetree) on empty prefixes will result in template output not being rendered at all.
-
-To learn how [`safeTree`](#safetree) was born see [CT-1131](https://github.com/hashicorp/consul-template/issues/1131) [C-3975](https://github.com/hashicorp/consul/issues/3975) and [CR-82](https://github.com/hashicorp/consul-replicate/issues/82).
-
----
-
-## Scratch
-
-The scratchpad (or "scratch" for short) is available within the context of a
-template to store temporary data or computations. Scratch data is not shared
-between templates and is not cached between invocations.
-
-### `scratch.Key`
-
-Returns a boolean if data exists in the scratchpad at the named key. Even if the
-data at that key is `nil`, this still returns true.
+`caLeaf "NAME"` gives the certificate of one service for the service mesh. The
+field `.CertPEM` is the certificate, and `.PrivateKeyPEM` is its key.
 
 ```golang
-{{ scratch.Key "foo" }}
+{{ with caLeaf "web" }}{{ .CertPEM }}{{ .PrivateKeyPEM }}{{ end }}
 ```
 
-### `scratch.Get`
+### `node`
 
-Returns the value in the scratchpad at the named key. If the data does not
-exist, this will return `nil`.
+`node "NAME?QUERY@DATACENTER"` gives one node and its services. Without an
+argument, it gives the node of the agent. The fields are `.Node` and `.Services`.
 
 ```golang
-{{ scratch.Get "foo" }}
+{{ with node }}{{ .Node.Address }}{{ end }}
+{{ with node "node1@dc2" }}{{ .Node.Address }}{{ end }}
 ```
 
-### `scratch.Set`
+### `nodes`
 
-Saves the given value at the given key. If data already exists at that key, it
-is overwritten.
+`nodes "?QUERY@DATACENTER~NEAR"` gives all the nodes. The argument is optional.
 
 ```golang
-{{ scratch.Set "foo" "bar" }}
+{{ range nodes "@dc2~_agent" }}
+{{ .Node }} {{ .Address }}{{ end }}
 ```
 
-### `scratch.SetX`
+### `datacenters`
 
-This behaves exactly the same as [`Set`](#scratchset), but does not overwrite if the value
-already exists.
+`datacenters` gives the names of the datacenters.
 
 ```golang
-{{ scratch.SetX "foo" "bar" }}
+{{ range datacenters }}
+{{ . }}{{ end }}
 ```
 
-### `scratch.MapSet`
+`datacenters true` gives only the datacenters that answer. It sends one more
+query to each datacenter, so it is slow.
 
-Saves a value in a named key in the map. If data already exists at that key, it
-is overwritten.
+### `partitions`
+
+`partitions` gives the partitions. Each item has a `.Name` and a `.Description`.
 
 ```golang
-{{ scratch.MapSet "vars" "foo" "bar" }}
+{{ range partitions }}
+{{ .Name }}{{ end }}
 ```
 
-### `scratch.MapSetX`
+### `peerings`
 
-This behaves exactly the same as [`MapSet`](#scratchmapset), but does not overwrite if the value
-already exists.
+`peerings "?partition=NAME"` gives the connections to other clusters. The
+argument is optional. Some of the fields are `.Name`, `.PeeringState`, `.Meta`
+and `.PeerServerAddresses`.
 
 ```golang
-{{ scratch.MapSetX "vars" "foo" "bar" }}
+{{ range peerings }}
+{{ .Name }}: {{ .PeeringState }}{{ end }}
 ```
 
-### `scratch.MapValues`
+## OpenBao functions
 
-Returns a sorted list (by key) of all values in the named map.
+> [!WARNING]
+> These functions write secrets to a file in clear text. Each user who can read
+> the file can read the secrets. Set `perms` in the
+> [`template` block](configuration.md#the-template-block). Also set
+> `error_on_missing_key` to `true`. Without it, the file can contain
+> `<no value>` in place of a password.
+
+### `secret`
+
+`secret "PATH"` reads a secret. The fields of the secret are in `.Data`.
 
 ```golang
-{{ scratch.MapValues "vars" }}
+{{ with secret "secret/app" }}{{ .Data.password }}{{ end }}
 ```
 
----
-
-## Helper Functions
-
-Unlike API functions, helper functions do not query remote services. These
-functions are useful for parsing data, formatting data, performing math, etc.
-
-### `base64Decode`
-
-Accepts a base64-encoded string and returns the decoded result, or an error if
-the given string is not a valid base64 string.
+For the KV engine version 2, the fields are in `.Data.data`. You can select a
+version. Without it, the function gives the latest version.
 
 ```golang
-{{ base64Decode "aGVsbG8=" }}
+{{ with secret "secret/app?version=1" }}{{ .Data.data.password }}{{ end }}
 ```
 
-renders
-
-```text
-hello
-```
-
-### `base64Encode`
-
-Accepts a string and returns a base64-encoded string.
+With more arguments, the function writes to OpenBao and gives the response. Each
+argument is a `key=value` pair. This template makes a certificate:
 
 ```golang
-{{ base64Encode "hello" }}
+{{ with secret "pki/issue/web" "common_name=web.example.com" "ttl=24h" }}
+{{ .Data.certificate }}{{ end }}
 ```
 
-renders
-
-```text
-aGVsbG8=
-```
-
-### `base64URLDecode`
-
-Accepts a base64-encoded URL-safe string and returns the decoded result, or an
-error if the given string is not a valid base64 URL-safe string.
+This template makes a token:
 
 ```golang
-{{ base64URLDecode "aGVsbG8=" }}
+{{ with secret "auth/token/create" "policies=app" "no_default_policy=true" }}
+{{ .Auth.ClientToken }}{{ end }}
 ```
 
-renders
+OpenBao does not tell the program about a change of a secret. The program reads
+or renews a secret at these times:
 
-```text
-hello
-```
+- If OpenBao can renew the secret, the program renews it before its lease ends.
+- If the secret has a lease that OpenBao cannot renew, the program reads it again
+  after 90 % of the lease. `lease_renewal_threshold` changes this part.
+- If the secret has no lease, the program reads it again after 5 minutes.
+  `default_lease_duration` changes this time.
 
-### `base64URLEncode`
+### `secrets`
 
-Accepts a string and returns a base-64 encoded URL-safe string.
+`secrets "PATH"` gives the names of the secrets below a path. Some paths of
+OpenBao do not have a list.
 
 ```golang
-{{ base64Encode "hello" }}
+{{ range secrets "secret/" }}
+{{ . }}{{ end }}
 ```
 
-renders
+### `pkiCert`
 
-```text
-aGVsbG8=
-```
+`pkiCert "PATH" "KEY=VALUE"...` gives a certificate. The fields are:
 
-### `byKey`
-
-Accepts a list of pairs returned from a [`tree`](#tree) call and creates a map that groups pairs by their top-level directory.
-
-For example:
-
-```text
-groups/elasticsearch/es1
-groups/elasticsearch/es2
-groups/elasticsearch/es3
-services/elasticsearch/check_elasticsearch
-services/elasticsearch/check_indexes
-```
-
-with the following template
+| Field | Contents |
+|---|---|
+| `.Cert` | The certificate |
+| `.Key` | The private key |
+| `.CA` | The certificate of the CA |
+| `.CAChain` | The list of the certificates of the CA chain |
 
 ```golang
-{{ range $key, $pairs := tree "groups" | byKey }}{{ $key }}:
-{{ range $pair := $pairs }}  {{ .Key }}={{ .Value }}
-{{ end }}{{ end }}
+{{ with pkiCert "pki/issue/web" "common_name=web.example.com" }}
+{{ .Cert }}{{ .CA }}{{ .Key }}{{ end }}
 ```
 
-renders
+OpenBao makes a new certificate for each query. To prevent this, `pkiCert` first
+reads the destination file of the template. If that file contains a valid
+certificate, the function uses it and does not ask OpenBao. It asks for a new
+certificate after 90 % of the life of the old one.
 
-```text
-elasticsearch:
-  es1=1
-  es2=1
-  es3=1
-```
+So these conditions apply:
 
-Note that the top-most key is stripped from the Key value. Keys that have no
-prefix after stripping are removed from the list.
+- The destination file must contain the certificate.
+- After a restart, a field is empty if the destination file does not contain it.
+  For example, `.Key` is empty when the key is only in a different file.
 
-The resulting pairs are keyed as a map, so it is possible to look up a single
-value by key:
+With [`writeToFile`](#writetofile), one template can write the parts to different
+files. The flag `preserve_on_empty` keeps the old key when `.Key` is empty. The
+mode must let the owner write, because the program opens the file again:
 
 ```golang
-{{ $weights := tree "weights" }}
-{{ range service "release.web" }}
-  {{ $weight := or (index $weights .Node) 100 }}
-  server {{ .Node }} {{ .Address }}:{{ .Port }} weight {{ $weight }}{{ end }}
-```
-
-### `byTag`
-
-Takes the list of services returned by the [`service`](#service) or
-[`services`](#services) function and creates a map that groups services by tag.
-
-```golang
-{{ range $tag, $services := service "web" | byTag }}{{ $tag }}
-{{ range $services }} server {{ .Name }} {{ .Address }}:{{ .Port }}
-{{ end }}{{ end }}
-```
-
-### `byMeta`
-
-Takes a list of services returned by [`service`](#service) and returns a map
-that groups services by ServiceMeta values. Multiple service meta keys can be
-passed as a comma separated string. `|int` can be added to a meta key to
-convert numbers from service meta values to padded numbers in `printf "%05d" %
-value` format (useful for sorting as Go Template sorts maps by keys).
-
-**Example**:
-
-If we have the following services registered in Consul:
-
-```json
-{
-  "Services": [
-     {
-       "ID": "redis-dev-1",
-       "Name": "redis",
-       "ServiceMeta": {
-         "environment": "dev",
-         "shard_number": "1"
-       },
-       ...
-     },
-     {
-       "ID": "redis-prod-1",
-       "Name": "redis",
-       "ServiceMeta": {
-         "environment": "prod",
-         "shard_number": "1"
-       },
-       ...
-     },
-     {
-       "ID": "redis-prod-2",
-       "Name": "redis",
-       "ServiceMeta": {
-         "environment": "prod",
-         "shard_number": "2"
-       },
-       ...
-     }
-   ]
-}
-```
-
-```golang
-{{ service "redis|any" | byMeta "environment,shard_number|int" | toJSON }}
-```
-
-The code above will produce a map of services grouped by meta:
-
-```json
-{
-  "dev_00001": [
-    {
-      "ID": "redis-dev-1",
-      ...
-    }
-  ],
-  "prod_00001": [
-    {
-      "ID": "redis-prod-1",
-      ...
-    }
-  ],
-  "prod_00002": [
-    {
-      "ID": "redis-prod-2",
-      ...
-    }
-  ]
-}
-```
-
-### `contains`
-
-Determines if a needle is within an iterable element.
-
-```golang
-{{ if .Tags | contains "production" }}
-# ...
+{{ with pkiCert "pki/issue/web" "common_name=web.example.com" }}
+{{ .Cert }}{{ .CA }}
+{{ .Key | writeToFile "/etc/web/web.key" "web" "web" "0600" "preserve_on_empty" }}
 {{ end }}
 ```
 
-### `containsAll`
+## Functions for files and programs
 
-Returns `true` if all needles are within an iterable element, or `false`
-otherwise. Returns `true` if the list of needles is empty.
+### `file`
 
-```golang
-{{ if containsAll $requiredTags .Tags }}
-# ...
-{{ end }}
-```
-
-### `containsAny`
-
-Returns `true` if any needle is within an iterable element, or `false`
-otherwise. Returns `false` if the list of needles is empty.
+`file "PATH"` gives the contents of a file. When the file changes, the program
+renders the template again. It does not render a template in that file.
 
 ```golang
-{{ if containsAny $acceptableTags .Tags }}
-# ...
-{{ end }}
+{{ file "/etc/app/banner.txt" }}
 ```
 
-### `containsNone`
+With `sandbox_path` in the configuration, the function reads only below that
+directory.
 
-Returns `true` if no needles are within an iterable element, or `false`
-otherwise. Returns `true` if the list of needles is empty.
+### `writeToFile`
+
+`writeToFile "PATH" "USER" "GROUP" "MODE" "FLAGS"` writes the piped text to a
+file. The user and the group are names or numbers. When both are empty, the owner
+does not change. The flags are optional. To use more than one flag, put a comma
+between them.
+
+| Flag | Result |
+|---|---|
+| `append` | Add the text to the end of the file. |
+| `newline` | Add a new line after the text. |
+| `preserve_on_empty` | If the text is empty, keep the contents of the file. The function still sets the owner and the mode. |
 
 ```golang
-{{ if containsNone $forbiddenTags .Tags }}
-# ...
-{{ end }}
+{{ with key "app/cert" }}
+{{ . | writeToFile "/etc/app/cert.pem" "app" "app" "0644" }}{{ end }}
 ```
 
-### `containsNotAll`
-
-Returns `true` if some needle is not within an iterable element, or `false`
-otherwise. Returns `false` if the list of needles is empty.
-
-```golang
-{{ if containsNotAll $excludingTags .Tags }}
-# ...
-{{ end }}
-```
-
-### `env`
-
-Reads the given environment variable accessible to the current process.
-
-```golang
-{{ env "CLUSTER_ID" }}
-```
-
-This function can be chained to manipulate the output:
-
-```golang
-{{ env "CLUSTER_ID" | toLower }}
-```
-
-Reads the given environment variable and if it does not exist or is blank use a default value, ex `12345`.
-
-```golang
-{{ or (env "CLUSTER_ID") "12345" }}
-```
-
-### `mustEnv`
-
-Reads the given environment variable accessible to the current process. If the variable is not defined or is empty the substitution will fail with error.
-
-```golang
-{{ mustEnv "CLUSTER_ID" }}
-```
-
-### `envOrDefault`
-
-Reads the given environment variable accessible to the current process. If the environment variable is found, the value of that variable will be used. This includes empty values. Otherwise, the default will be used instead.
-
-```golang
-{{ envOrDefault "CLUSTER_NAME" "Default_Cluster" }}
-```
-
-This function can be chained to manipulate the output:
-
-```golang
-{{ envOrDefault "CLUSTER_NAME" "Default_Cluster"  | toLower }}
-```
-
-If you need the semantics of using the default when the environment has the value but it's empty, you can use normal `env` with `or`. This leverages the fact that go templates interpret the empty string ("") as false.
-
-```golang
-{{ or (env "TIMEOUT_CONNECT") "5s" }}
-```
-
-### `executeTemplate`
-
-Executes and returns a defined template.
-
-```golang
-{{ define "custom" }}my custom template{{ end }}
-
-This is my other template:
-{{ executeTemplate "custom" }}
-
-And I can call it multiple times:
-{{ executeTemplate "custom" }}
-
-Even with a new context:
-{{ executeTemplate "custom" 42 }}
-
-Or save it to a variable:
-{{ $var := executeTemplate "custom" }}
-```
-
-### `explode`
-
-Takes the result from a [`tree`](#tree) or [`ls`](#ls) call and converts it into a deeply-nested
-map for parsing/traversing.
-
-```golang
-{{ tree "config" | explode }}
-```
-
-Note: You will lose any metadata about the key-pair after it has been exploded.
-You can also access deeply nested values:
-
-```golang
-{{ with tree "config" | explode }}
-{{ .a.b.c }}{{ end }}
-```
-
-You will need to have a reasonable format about your data in Consul. Please see
-[Go's text/template package][text-template] for more information.
-
-
-### `explodeMap`
-
-Takes the value of a map and converts it into a deeply-nested map for parsing/traversing,
-using the same logic as [`explode`](#explode).
-
-```golang
-{{ scratch.MapSet "example" "foo/bar" "a" }}
-{{ scratch.MapSet "example" "foo/baz" "b" }}
-{{ scratch.Get "example" | explodeMap | toYAML }}
-```
-
-### `indent`
-
-Indents a block of text by prefixing N number of spaces per line.
-
-```golang
-{{ tree "foo" | explode | toYAML | indent 4 }}
-```
-
-### `in`
-
-Determines if a needle is within an iterable element.
-
-```golang
-{{ if in .Tags "production" }}
-# ...
-{{ end }}
-```
-
-### `loop`
-
-Accepts varying parameters and differs its behavior based on those parameters.
-
-If [`loop`](#loop) is given one integer, it will return a goroutine that begins at zero
-and loops up to but not including the given integer:
-
-```golang
-{{ range loop 5 }}
-# Comment{{end}}
-```
-
-If given two integers, this function will return a goroutine that begins at
-the first integer and loops up to but not including the second integer:
-
-```golang
-{{ range $i := loop 5 8 }}
-stanza-{{ $i }}{{ end }}
-```
-
-which would render:
-
-```text
-stanza-5
-stanza-6
-stanza-7
-```
-
-Note: It is not possible to get the index and the element since the function
-returns a goroutine, not a slice. In other words, the following is **not
-valid**:
-
-```golang
-# Will NOT work!
-{{ range $i, $e := loop 5 8 }}
-# ...{{ end }}
-```
-
-### `join`
-
-Takes the given list of strings as a pipe and joins them on the provided string:
-
-```golang
-{{ $items | join "," }}
-```
-
-### `mergeMap`
-
-Takes the result from [`explode`](#explode) and an exploded argument then merges it both maps. The argument's source will not be overridden by piped map.
-
-```golang
-{{ $base := tree "base" | explode }}
-{{ $overrides := tree "overrides" | explode | mergeMap $base}}
-{{ with $overrides }}
-{{ .a.b.c }}{{ end }}
-```
-
-### `mergeMapWithOverride`
-
-Takes the result from [`explode`](#explode) and an exploded argument then merges it both maps. The argument's source will be overridden by piped map.
-
-```golang
-{{ $base := tree "base" | explode }}
-{{ $overrides := tree "overrides" | explode | mergeMapWithOverride $base}}
-{{ with $overrides }}
-{{ .a.b.c }}{{ end }}
-```
-
-### `trimSpace`
-
-Takes the provided input and trims all whitespace, tabs and newlines:
-
-```golang
-{{ file "/etc/ec2_version" | trimSpace }}
-```
-
-### `trim`
-
-Takes the provided input and trims all leading and trailing unicode:
-
-```golang
-{{ "hello world!!" | trim "!!" }}
-```
-
-### `trimPrefix`
-
-Takes the provided input and trims leading prefix string:
-
-```golang
-{{ "hello world!!" | trimPrefix "hello" }}
-```
-
-### `trimSuffix`
-
-Takes the provided input and trims trailing suffix string:
-
-```golang
-{{ "hello world!!" | trimSuffix "world!!" }}
-```
-
-### `parseBool`
-
-Takes the given string and parses it as a boolean:
-
-```golang
-{{ "true" | parseBool }}
-```
-
-This can be combined with a key and a conditional check, for example:
-
-```golang
-{{ if key "feature/enabled" | parseBool }}{{ end }}
-```
-
-### `parseFloat`
-
-Takes the given string and parses it as a base-10 float64:
-
-```golang
-{{ "1.2" | parseFloat }}
-```
-
-### `parseInt`
-
-Takes the given string and parses it as a base-10 int64:
-
-```golang
-{{ "1" | parseInt }}
-```
-
-This can be combined with other helpers, for example:
-
-```golang
-{{ range $i := loop key "config/pool_size" | parseInt }}
-# ...{{ end }}
-```
-
-### `parseJSON`
-
-Takes the given input (usually the value from a key) and parses the result as
-JSON:
-
-```golang
-{{ with $d := key "user/info" | parseJSON }}{{ $d.name }}{{ end }}
-```
-
-Note: Consul Template evaluates the template multiple times, and on the first
-evaluation the value of the key will be empty (because no data has been loaded
-yet). This means that templates must guard against empty responses.
-
-### `parseUint`
-
-Takes the given string and parses it as a base-10 int64:
-
-```golang
-{{ "1" | parseUint }}
-```
-
-### `parseYAML`
-
-Takes the given input (usually the value from a key) and parses the result as
-YAML:
-
-```golang
-{{ with $d := key "user/info" | parseYAML }}{{ $d.name }}{{ end }}
-```
-
-Note: The same caveats that apply to [`parseJSON`](#parsejson) apply to [`parseYAML`](#parseyaml).
+> [!WARNING]
+> The program calls this function in each render, also before it has the data.
+> Then the text is empty, and the function writes an empty file. So always put
+> the function in a `with` block, as in the example. With `append`, each render
+> adds the text again.
+
+The function does not write to a symbolic link, or to a directory that is a
+symbolic link.
 
 ### `plugin`
 
-Takes the name of a plugin and optional payload and executes a Consul Template
-plugin.
+`plugin "NAME" "ARGUMENT"...` runs a program and gives its output. See
+[Plugins](plugins.md).
 
 ```golang
-{{ plugin "my-plugin" }}
+{{ tree "app" | explode | toJSON | plugin "my-plugin" }}
 ```
 
-The plugin can take an arbitrary number of string arguments, and can be the
-target of a pipeline that produces strings as well. This is most commonly
-combined with a JSON filter for customization:
+The program also runs the plugin in each render, so the plugin must accept empty
+data.
+
+### `env`, `mustEnv` and `envOrDefault`
+
+These functions read an environment variable. They are different when the
+variable does not exist or is empty:
+
+| Function | The variable does not exist | The variable is empty |
+|---|---|---|
+| `env "NAME"` | An empty text | An empty text |
+| `mustEnv "NAME"` | An error | An error |
+| `envOrDefault "NAME" "DEFAULT"` | The default | An empty text |
 
 ```golang
-{{ tree "foo" | explode | toJSON | plugin "my-plugin" }}
+{{ env "CLUSTER_ID" }}
+{{ mustEnv "CLUSTER_ID" }}
+{{ envOrDefault "CLUSTER_NAME" "main" }}
 ```
 
-Please see the [Plugins](plugins.md) section for more information about plugins.
-
-### `regexMatch`
-
-Takes the argument as a regular expression and will return `true` if it matches
-on the given string, or `false` otherwise.
+To use a default also for an empty variable, use `or`:
 
 ```golang
-{{ if "foo.bar" | regexMatch "foo([.a-z]+)" }}
-# ...
-{{ else }}
-# ...
-{{ end }}
+{{ or (env "TIMEOUT") "5s" }}
 ```
-
-### `regexReplaceAll`
-
-Takes the argument as a regular expression and replaces all occurrences of the
-regex with the given string. As in go, you can use variables like $1 to refer to
-subexpressions in the replacement string.
-
-```golang
-{{ "foo.bar" | regexReplaceAll "foo([.a-z]+)" "$1" }}
-```
-
-### `replaceAll`
-
-Takes the argument as a string and replaces all occurrences of the given string
-with the given string.
-
-```golang
-{{ "foo.bar" | replaceAll "." "_" }}
-```
-
-This function can be chained with other functions as well:
-
-```golang
-{{ service "web" }}{{ .Name | replaceAll ":" "_" }}{{ end }}
-```
-
-### `sha256Hex`
-
-Takes the argument as a string and compute the sha256_hex value
-
-```golang
-{{ "bladibla" | sha256Hex }}
-```
-
-### `md5sum`
-
-Takes a string input as an argument, and returns the hex-encoded md5 hash of the input.
-
-```golang
-{{ "myString" | md5sum }}
-```
-
-### `hmacSHA256Hex`
-
-Takes a key and a message as string inputs. Returns a hex-encoded HMAC-SHA256 hash with the given parameters.
-
-```golang
-{{ hmacSHA256Hex "somemessage" "somekey" }}
-```
-
-Or with a pipe function
-
-```golang
-{{ "somekey" | hmacSHA256Hex "somemessage" }}
-```
-
-### `split`
-
-Splits the given string on the provided separator:
-
-```golang
-{{ "foo\nbar\n" | split "\n" }}
-```
-
-This can be combined with chained and piped with other functions:
-
-```golang
-{{ key "foo" | toUpper | split "\n" | join "," }}
-```
-
-### `splitToMap`
-
-Splits the given string on the provided separator and splits each resulting item into a key and value:
-
-```golang
-{{ "foo:bar\nbaz:bat\n" | splitToMap "\n" ":" }}
-```
-
-### `timestamp`
-
-Returns the current timestamp as a string (UTC). If no arguments are given, the
-result is the current RFC3339 timestamp:
-
-```golang
-{{ timestamp }} // e.g. 1970-01-01T00:00:00Z
-```
-
-If the optional parameter is given, it is used to format the timestamp. The
-magic reference date **Mon Jan 2 15:04:05 -0700 MST 2006** can be used to format
-the date as required:
-
-```golang
-{{ timestamp "2006-01-02" }} // e.g. 1970-01-01
-```
-
-See [Go's `time.Format`](http://golang.org/pkg/time/#Time.Format) for more
-information.
-
-As a special case, if the optional parameter is `"unix"`, the unix timestamp in
-seconds is returned as a string.
-
-```golang
-{{ timestamp "unix" }} // e.g. 0
-```
-
-### `toJSON`
-
-Takes the result from a [`tree`](#tree) or [`ls`](#ls) call and converts it into a JSON object.
-
-```golang
-{{ tree "config" | explode | toJSON }}
-```
-
-renders
-
-```json
-{"admin":{"port":"1234"},"maxconns":"5","minconns":"2"}
-```
-
-Note: Consul stores all KV data as strings. Thus true is "true", 1 is "1", etc.
-
-### `toJSONPretty`
-
-Takes the result from a [`tree`](#tree) or [`ls`](#ls) call and converts it into a
-pretty-printed JSON object, indented by two spaces.
-
-```golang
-{{ tree "config" | explode | toJSONPretty }}
-```
-
-renders
-
-```json
-{
-  "admin": {
-    "port": "1234"
-  },
-  "maxconns": "5",
-  "minconns": "2"
-}
-```
-
-Note: Consul stores all KV data as strings. Thus true is "true", 1 is "1", etc.
-
-##### `toUnescapedJSON`
-
-Takes the result from a [`tree`](#tree) or [`ls`](#ls) call and converts it into a JSON object without HTML escaping. This function comes in handy when working with db connection strings or URIs containing query parameters.
-
-```golang
-{{ tree "config" | explode | toUnescapedJSON }}
-```
-
-renders
-
-```json
-{"admin":{"port":"1234"},"maxconns":"5","minconns":"2", "queryparams": "a?b=c&d=e"}
-```
-
-##### `toUnescapedJSONPretty`
-
-Takes the result from a [`tree`](#tree) or [`ls`](#ls) call and converts it into a
-pretty-printed JSON object without HTML escaping, indented by two spaces.
-
-```golang
-{{ tree "config" | explode | toUnescapedJSONPretty }}
-```
-
-renders
-
-```json
-{
-  "admin": {
-    "port": "1234"
-  },
-  "maxconns": "5",
-  "minconns": "2",
-  "queryparams": "a?b=c&d=e"
-}
-```
-
-### `toLower`
-
-Takes the argument as a string and converts it to lowercase.
-
-```golang
-{{ key "user/name" | toLower }}
-```
-
-See [Go's `strings.ToLower`](http://golang.org/pkg/strings/#ToLower) for more
-information.
-
-### `toTitle`
-
-Takes the argument as a string and converts it to titlecase.
-
-```golang
-{{ key "user/name" | toTitle }}
-```
-
-See [Go's `strings.Title`](http://golang.org/pkg/strings/#Title) for more
-information.
-
-### `toTOML`
-
-Takes the result from a [`tree`](#tree) or [`ls`](#ls) call and converts it into a TOML object.
-
-```golang
-{{ tree "config" | explode | toTOML }}
-```
-
-renders
-
-```toml
-maxconns = "5"
-minconns = "2"
-
-[admin]
-  port = "1134"
-```
-
-Note: Consul stores all KV data as strings. Thus true is `"true"`, 1 is `"1"`, etc.
-
-### `toUpper`
-
-Takes the argument as a string and converts it to uppercase.
-
-```golang
-{{ key "user/name" | toUpper }}
-```
-
-See [Go's `strings.ToUpper`](http://golang.org/pkg/strings/#ToUpper) for more
-information.
-
-### `toYAML`
-
-Takes the result from a [`tree`](#tree) or [`ls`](#ls) call and converts it into a
-pretty-printed YAML object, indented by two spaces.
-
-```golang
-{{ tree "config" | explode | toYAML }}
-```
-
-renders
-
-```yaml
-admin:
-  port: "1234"
-maxconns: "5"
-minconns: "2"
-```
-
-Note: Consul stores all KV data as strings. Thus true is `"true"`, 1 is `"1"`, etc.
 
 ### `sockaddr`
 
-Takes a quote-escaped template string as an argument and passes it on to
-[hashicorp/go-sockaddr](https://github.com/hashicorp/go-sockaddr) templating engine.
+`sockaddr "TEMPLATE"` finds an address of the computer. The argument is a
+[go-sockaddr template](https://pkg.go.dev/github.com/hashicorp/go-sockaddr/template).
 
 ```golang
 {{ sockaddr "GetPrivateIP" }}
 ```
 
-See [hashicorp/go-sockaddr documentation](https://godoc.org/github.com/hashicorp/go-sockaddr)
-for more information.
+### `timestamp`
 
-### `writeToFile`
+`timestamp "FORMAT"` gives the time in UTC. Without an argument, the format is
+RFC 3339. The argument `unix` gives the number of seconds after 1970-01-01. For
+other formats, see [Go time formats](https://pkg.go.dev/time#pkg-constants).
 
-Writes the content to a file with permissions, username (or UID), group name (or GID),
-and optional flags to select appending mode, add a newline, or preserve existing content.
+```golang
+{{ timestamp }}
+{{ timestamp "2006-01-02" }}
+{{ timestamp "unix" }}
+```
 
-The username and group name fields can be left blank to default to the current user and group.
+### `executeTemplate`
 
-Available flags:
+`executeTemplate "NAME" DATA` renders a template that `define` made. The data is
+optional.
 
-| Flag | Description |
+```golang
+{{ define "line" }}server {{ . }};{{ end }}{{ executeTemplate "line" "web1" }} {{/* server web1; */}}
+```
+
+## Functions for lists and maps
+
+### `byTag`, `byMeta` and `byPort`
+
+These functions make groups of services. The result is a map. `byTag` and
+`byPort` accept the result of `service`. `byTag` also accepts the result of
+`services`.
+
+```golang
+{{ range $tag, $services := service "web" | byTag }}
+# {{ $tag }}
+{{ range $services }}server {{ .Address }}:{{ .Port }}
+{{ end }}{{ end }}
+```
+
+`byMeta "KEYS"` makes groups from the metadata of the services. To use more than
+one key, put a comma between them. The program puts the values together with
+`_`. Put `|int` after a key to write its number with five digits. Then the order
+of the groups is correct.
+
+```golang
+{{ range $group, $services := service "redis|any" | byMeta "env,shard|int" }}
+# {{ $group }}
+{{ range $services }}server {{ .Address }}:{{ .Port }}
+{{ end }}{{ end }}
+```
+
+For a service with `env=live` and `shard=1`, the name of the group is
+`live_00001`.
+
+### `byKey`
+
+`byKey` makes groups of keys from the result of `tree`. The name of a group is
+the first directory of the key. The `.Key` of each item does not contain that
+directory.
+
+```golang
+{{ range $group, $pairs := tree "groups" | byKey }}{{ $group }}:
+{{ range $pairs }}  {{ .Key }}={{ .Value }}
+{{ end }}{{ end }}
+```
+
+### `explode`
+
+`explode` makes a map with many levels from the result of `tree` or `ls`. Use it
+before `toJSON`, `toTOML` and `toYAML`.
+
+```golang
+{{ with tree "app" | explode }}{{ .database.host }}{{ end }}
+```
+
+### `explodeMap`
+
+`explodeMap` does the same for a map. Each `/` in a key starts a new level.
+
+```golang
+{{ scratch.MapSet "m" "a/b" "1" }}{{ scratch.Get "m" | explodeMap | toJSON }} {{/* {"a":{"b":"1"}} */}}
+```
+
+### `mergeMap` and `mergeMapWithOverride`
+
+These functions put two maps together. They are different when the two maps have
+the same key:
+
+- `mergeMap $base` keeps the value of `$base`.
+- `mergeMapWithOverride $base` uses the value of the piped map.
+
+```golang
+{{ $a := parseJSON `{"x":1}` }}{{ parseJSON `{"x":2,"y":3}` | mergeMap $a | toJSON }} {{/* {"x":1,"y":3} */}}
+{{ $a := parseJSON `{"x":1}` }}{{ parseJSON `{"x":2,"y":3}` | mergeMapWithOverride $a | toJSON }} {{/* {"x":2,"y":3} */}}
+```
+
+### `in` and `contains`
+
+These functions give `true` if a list contains an item. Only the order of the
+arguments is different.
+
+```golang
+{{ $l := split "," "a,b" }}{{ in $l "a" }} {{/* true */}}
+{{ $l := split "," "a,b" }}{{ $l | contains "c" }} {{/* false */}}
+```
+
+### `containsAll`, `containsAny`, `containsNone` and `containsNotAll`
+
+These functions compare two lists. The first argument is the list of the items
+to find.
+
+| Function | Gives `true` if the second list contains |
 |---|---|
-| `append` | Append to the file instead of overwriting it |
-| `newline` | Append a newline after the content |
-| `preserve_on_empty` | If content is empty and the file already has content, skip the write but still apply ownership and permissions. Useful with `pkiCert` to prevent side-files (e.g. private keys) from being blanked when a lease is reused on agent restart. |
-
-For example:
-
-```golang
-{{ key "my/key/path" | writeToFile "/my/file/path.txt" "" "" "0644" }}
-{{ key "my/key/path" | writeToFile "/my/file/path.txt" "100" "1000" "0644" }}
-{{ key "my/key/path" | writeToFile "/my/file/path.txt" "my-user" "my-group" "0644" }}
-{{ key "my/key/path" | writeToFile "/my/file/path.txt" "my-user" "my-group" "0644" "append" }}
-{{ key "my/key/path" | writeToFile "/my/file/path.txt" "my-user" "my-group" "0644" "append,newline" }}
-{{ key "my/key/path" | writeToFile "/my/file/path.txt" "my-user" "my-group" "0644" "preserve_on_empty" }}
-```
-
----
-
-## Sprig Functions
-
-Consul-template provides access to the Sprig library
-in templates. To use a Sprig function in your template, prepend `sprig_` to the function name. A full list of Sprig functions can be found in the [Sprig Function Documentation](http://masterminds.github.io/sprig/)
-
----
-
-## Math Functions
-
-The following functions are available on floats and integer values.
-
-### `add`
-
-Returns the sum of the two values.
+| `containsAll` | all the items |
+| `containsAny` | a minimum of one item |
+| `containsNone` | none of the items |
+| `containsNotAll` | not all the items |
 
 ```golang
-{{ add 1 2 }} // 3
+{{ $want := split "," "v2,live" }}{{ range service "web" }}{{ if containsAll $want .Tags }}
+server {{ .Address }}:{{ .Port }}{{ end }}{{ end }}
 ```
 
-This can also be used with a pipe function.
+### `loop`
+
+`loop N` gives the numbers from 0 to `N`, without `N`. `loop M N` starts at `M`.
+You cannot use it with two variables in `range`.
 
 ```golang
-{{ 1 | add 2 }} // 3
+{{ range loop 3 }}{{ . }} {{ end }} {{/* 0 1 2 */}}
+{{ range $i := loop 5 8 }}{{ $i }} {{ end }} {{/* 5 6 7 */}}
 ```
 
-### `subtract`
+## Functions for text
 
-Returns the difference of the second value from the first.
+The last argument is the text, so you can pipe the text to each function. The
+exceptions are in the table notes.
 
 ```golang
-{{ subtract 2 5 }} // 3
+{{ "Hello" | toLower }} {{/* hello */}}
+{{ "Hello" | toUpper }} {{/* HELLO */}}
+{{ "hello world" | toTitle }} {{/* Hello World */}}
+{{ " a b " | trimSpace }} {{/* a b */}}
+{{ "!!hello!!" | trim "!" }} {{/* hello */}}
+{{ "hello world" | trimPrefix "hello " }} {{/* world */}}
+{{ "hello world" | trimSuffix " world" }} {{/* hello */}}
+{{ "a.b.c" | replaceAll "." "_" }} {{/* a_b_c */}}
+{{ "foo.bar" | regexMatch "^foo[.a-z]+$" }} {{/* true */}}
+{{ "foo.bar" | regexReplaceAll "foo([.a-z]+)" "$1" }} {{/* .bar */}}
+{{ "a,b,c" | split "," | join "-" }} {{/* a-b-c */}}
+{{ "a:1,b:2" | splitToMap "," ":" | toJSON }} {{/* {"a":"1","b":"2"} */}}
+{{ "x" | indent 4 }} {{/*     x */}}
 ```
 
-This can also be used with a pipe function.
+| Function | Result |
+|---|---|
+| `toLower`, `toUpper`, `toTitle` | The text in small letters, in capital letters, or with a capital letter at the start of each word |
+| `trimSpace` | The text without spaces, tabs and new lines at its start and its end |
+| `trim "CHARACTERS"` | The text without these characters at its start and its end |
+| `trimPrefix "TEXT"`, `trimSuffix "TEXT"` | The text without this start or this end |
+| `replaceAll "OLD" "NEW"` | The text with `NEW` in place of each `OLD` |
+| `regexMatch "EXPRESSION"` | `true` if the text matches the [regular expression](https://pkg.go.dev/regexp/syntax) |
+| `regexReplaceAll "EXPRESSION" "NEW"` | The text with `NEW` in place of each match. `$1` is the first group. |
+| `split "SEPARATOR"` | A list of the parts of the text |
+| `join "SEPARATOR"` | One text from a list |
+| `splitToMap "SEPARATOR" "KEY-SEPARATOR"` | A map from the parts of the text |
+| `indent N` | The text with `N` spaces at the start of each line |
+
+### Base64 and hash functions
 
 ```golang
-{{ 5 | subtract 2 }} // 3
+{{ "hello" | base64Encode }} {{/* aGVsbG8= */}}
+{{ "aGVsbG8=" | base64Decode }} {{/* hello */}}
+{{ "a?b>" | base64URLEncode }} {{/* YT9iPg== */}}
+{{ "YT9iPg==" | base64URLDecode }} {{/* a?b> */}}
+{{ "hello" | sha256Hex }} {{/* 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 */}}
+{{ "hello" | md5sum }} {{/* 5d41402abc4b2a76b9719d911017c592 */}}
 ```
 
-Please take careful note of the order of arguments.
+`base64URLEncode` uses only characters that are safe in a URL. Do not use
+`md5sum` for security.
 
-### `multiply`
-
-Returns the product of the two values.
+`hmacSHA256Hex "MESSAGE" "KEY"` gives an HMAC-SHA-256 sum. The first argument is
+the message, and the piped text is the key.
 
 ```golang
-{{ multiply 2 2 }} // 4
+{{ key "app/hmac-key" | hmacSHA256Hex "message" }}
 ```
 
-This can also be used with a pipe function.
+## Functions for data formats
+
+### `parseJSON`, `parseYAML` and the other parse functions
+
+These functions make data from a text.
+
+| Function | Result |
+|---|---|
+| `parseJSON`, `parseYAML` | A map, a list or a value |
+| `parseBool` | `true` or `false` |
+| `parseInt`, `parseUint` | An integer |
+| `parseFloat` | A number with a decimal point |
 
 ```golang
-{{ 2 | multiply 2 }} // 4
+{{ with `{"name":"web"}` | parseJSON }}{{ .name }}{{ end }} {{/* web */}}
+{{ if "true" | parseBool }}on{{ end }} {{/* on */}}
+{{ "40" | parseInt | add 2 }} {{/* 42 */}}
 ```
 
-### `divide`
+An empty text gives an empty result and no error. So these functions accept the
+empty value of `key` in the first render.
 
-Returns the division of the second value from the first.
+### `toJSON`, `toYAML` and `toTOML`
+
+These functions make a text from data.
+
+| Function | Result |
+|---|---|
+| `toJSON` | JSON on one line |
+| `toJSONPretty` | JSON on many lines |
+| `toUnescapedJSON`, `toUnescapedJSONPretty` | The same, but `&`, `<` and `>` do not change |
+| `toYAML` | YAML |
+| `toTOML` | TOML |
 
 ```golang
-{{ divide 2 10 }} // 5
+{{ tree "app" | explode | toJSONPretty }}
 ```
-
-This can also be used with a pipe function.
 
 ```golang
-{{ 10 | divide 2 }} // 5
+{{ parseJSON `{"u":"a?b&c"}` | toJSON }} {{/* {"u":"a?b\u0026c"} */}}
+{{ parseJSON `{"u":"a?b&c"}` | toUnescapedJSON }} {{/* {"u":"a?b&c"} */}}
 ```
 
-Please take careful note of the order or arguments.
+The KV store contains only texts. So the number `5` in a key becomes `"5"` in the
+result.
 
-### `modulo`
+## Functions for numbers
 
-Returns the modulo of the second value from the first.
+The functions accept integers and numbers with a decimal point. Examine the order
+of the arguments: the piped number is the number that changes.
 
 ```golang
-{{ modulo 2 5 }} // 1
+{{ 1 | add 2 }} {{/* 3 */}}
+{{ 5 | subtract 2 }} {{/* 3 */}}
+{{ 2 | multiply 3 }} {{/* 6 */}}
+{{ 10 | divide 2 }} {{/* 5 */}}
+{{ 5 | modulo 2 }} {{/* 1 */}}
+{{ minimum 2 5 }} {{/* 2 */}}
+{{ maximum 2 5 }} {{/* 5 */}}
 ```
 
-This can also be used with a pipe function.
+Without a pipe, the changed number is the second argument. So `subtract 2 5`
+gives 3, and `divide 2 10` gives 5.
+
+## The scratch functions
+
+`scratch` keeps data for the time of one render. Other templates cannot read it.
+
+| Function | Result |
+|---|---|
+| `scratch.Set "KEY" VALUE` | Keeps a value. |
+| `scratch.SetX "KEY" VALUE` | Keeps a value only if the key has no value. |
+| `scratch.Get "KEY"` | Gives the value. |
+| `scratch.Key "KEY"` | Gives `true` if the key exists. |
+| `scratch.MapSet "MAP" "KEY" VALUE` | Keeps a value in a map. |
+| `scratch.MapSetX "MAP" "KEY" VALUE` | Keeps a value in a map only if the key has no value. |
+| `scratch.MapValues "MAP"` | Gives the values of a map. The order is the order of the keys. |
 
 ```golang
-{{ 5 | modulo 2 }} // 1
+{{ scratch.Set "a" "1" }}{{ scratch.SetX "a" "2" }}{{ scratch.Get "a" }} {{/* 1 */}}
+{{ scratch.Key "b" }} {{/* false */}}
+{{ scratch.MapSet "m" "y" "2" }}{{ scratch.MapSet "m" "x" "1" }}{{ range scratch.MapValues "m" }}{{ . }} {{ end }} {{/* 1 2 */}}
 ```
 
-Please take careful note of the order of arguments.
+## Sprig functions
 
-### `minimum`
-
-Returns the minimum of the two values.
+You can use the functions of the [Sprig library][sprig]. Put `sprig_` before the
+name:
 
 ```golang
-{{ minimum 2 5 }} // 2
+{{ "hello" | sprig_repeat 2 }} {{/* hellohello */}}
 ```
 
-This can also be used with a pipe function.
+## Functions to find errors
+
+These functions show the type and the contents of a value. They come from the
+[spew library](https://pkg.go.dev/github.com/davecgh/go-spew/spew).
+
+| Function | Result |
+|---|---|
+| `spew_dump VALUE` | Writes the value to the standard output. |
+| `spew_sdump VALUE` | Gives the value as text in the template. |
+| `spew_printf "FORMAT" VALUE...` | Writes the values to the standard output. |
+| `spew_sprintf "FORMAT" VALUE...` | Gives the values as text in the template. |
+
+The format `%v` is short. `%+v` adds the addresses of pointers, `%#v` adds the
+types, and `%#+v` adds both.
 
 ```golang
-{{ 5 | minimum 2 }} // 2
+{{ parseJSON `{"a":true}` | spew_sprintf "%v" }} {{/* map[a:true] */}}
+{{ parseJSON `{"a":true}` | spew_sprintf "%#v" }} {{/* (map[string]interface {})map[a:(bool)true] */}}
 ```
 
-### `maximum`
-
-Returns the maximum of the two values.
-
-```golang
-{{ maximum 2 5 }} // 2
-```
-
-This can also be used with a pipe function.
-
-```golang
-{{ 5 | maximum 2 }} // 2
-```
-
-## Debugging Functions
-
-Debugging functions help template developers understand the current context of a template block. These
-are provided by the [spew](https://github.com/davecgh/go-spew) library.
-See the [`spew` GoDoc documentation](https://pkg.go.dev/github.com/davecgh/go-spew/spew) for more information.
-
-### `spew_dump`
-
-Outputs the value with full newlines, indentation, type, and pointer
-information to stdout (instead of rendered in the template) by calling [`spew.Dump`](https://pkg.go.dev/github.com/davecgh/go-spew/spew#Dump) on it. Returns an empty string
-or an error.
-
-```golang
-{{- $JSON := `{ "foo": { "bar":true, "baz":"string", "theAnswer":42} }` -}}
-{{- $OBJ := parseJSON $JSON -}}
-{{- spew_dump $OBJ -}}
-```
-
-renders
-
-```golang
->
-(map[string]interface {}) (len=1) {
- (string) (len=3) "foo": (map[string]interface {}) (len=3) {
-  (string) (len=3) "bar": (bool) true,
-  (string) (len=3) "baz": (string) (len=6) "string",
-  (string) (len=9) "theAnswer": (float64) 42
- }
-}
-```
-
-### `spew_sdump`
-
-Creates a string containing the values with full newlines, indentation, type, and pointer information by calling [`spew.Sdump`](https://pkg.go.dev/github.com/davecgh/go-spew/spew#Sdump) on them. Returns an error or the string. The return value can be captured as a variable, used as input to a pipeline, or written to the template in place.
-
-```golang
-{{- $JSON := `{ "foo": { "bar":true, "baz":"string", "theAnswer":42} }` -}}
-{{- $OBJ := parseJSON $JSON -}}
-{{- spew_dump $OBJ -}}
-```
-
-renders
-
-```golang
->
-(map[string]interface {}) (len=1) {
- (string) (len=3) "foo": (map[string]interface {}) (len=3) {
-  (string) (len=3) "bar": (bool) true,
-  (string) (len=3) "baz": (string) (len=6) "string",
-  (string) (len=9) "theAnswer": (float64) 42
- }
-}
-```
-
-### `spew_printf`
-
-Formats output according to the provided format string and then writes the generated information to stdout. You can use format strings to produce a compacted inline printing style by your choice:
-
-* `%v`: most compact
-* `%+v`: adds pointer addresses
-* `%#v`: adds types
-* `%#+v`: adds types and pointer addresses
-
-```golang
-spew_printf("myVar1: %v -- myVar2: %+v", myVar1, myVar2)
-spew_printf("myVar3: %#v -- myVar4: %#+v", myVar3, myVar4)
-```
-
-**Examples**
-
-Given this template fragment,
-
-```golang
-{{- $JSON := `{ "foo": { "bar":true, "baz":"string", "theAnswer":42} }` -}}
-{{- $OBJ := parseJSON $JSON -}}
-```
-
-#### using `%v`
-
-```golang
-{{- spew_printf "%v\n" $OBJ }}
-```
-
-outputs
-
-```golang
-map[foo:map[bar:true baz:string theAnswer:42]]
-```
-
-#### using `%+v`
-
-
-```golang
-{{ spew_printf "%+v\n" $OBJ }}
-```
-
-outputs
-
-```golang
-map[foo:map[bar:true baz:string theAnswer:42]]
-```
-
-#### using `%+v`
-
-```golang
-{{ spew_printf "%v\n" $OBJ }}
-```
-
-outputs
-
-```golang
-map[foo:map[bar:true baz:string theAnswer:42]]
-```
-
-#### using `%#v`
-
-```golang
-{{ spew_printf "%#v\n" $OBJ }}
-```
-
-outputs
-
-```golang
-(map[string]interface {})map[foo:(map[string]interface {})map[bar:(bool)true baz:(string)string theAnswer:(float64)42]]
-```
-
-#### using `%+#v`
-
-#### using `%#v`
-
-```golang
-{{ spew_printf "%#+v\n" $OBJ }}
-```
-
-outputs
-
-```golang
-(map[string]interface {})map[foo:(map[string]interface {})map[theAnswer:(float64)42 bar:(bool)true baz:(string)string]]
-```
-
-### `spew_sprintf`
-
-If you would prefer to use format strings with a compacted inline printing style, use the convenience wrappers for [`spew.Printf`](https://pkg.go.dev/github.com/davecgh/go-spew/spew#Printf), [`spew.Sprintf`](https://pkg.go.dev/github.com/davecgh/go-spew/spew#Sprintf), etc with:
-
-* `%v`: most compact
-* `%+v`: adds pointer addresses
-* `%#v`: adds types
-* `%#+v`: adds types and pointer addresses
-
-
-[connect]: https://www.consul.io/docs/connect/ "Connect"
-[consul]: https://www.consul.io "Consul by HashiCorp"
-[text-template]: https://golang.org/pkg/text/template/ "Go's text/template package"
-[vault]: https://www.vaultproject.io "Vault by HashiCorp"
-
+[text-template]: https://pkg.go.dev/text/template
+[sprig]: https://masterminds.github.io/sprig/

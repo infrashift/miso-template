@@ -34,8 +34,7 @@ for t in "${terms[@]}"; do args+=(--allow-term "$t"); done
 go_cmd="${GO:-$tools/go/bin/go}"
 status=0
 
-# Full scan: the wiki and the paths in .lint-clean. All findings count. The
-# inherited docs/ are not in STE. Add docs to .lint-clean when they are.
+# Full scan: the wiki and the paths in .lint-clean. All findings count.
 full=(.okfw)
 if [[ -r .lint-clean ]]; then
   while IFS= read -r p; do

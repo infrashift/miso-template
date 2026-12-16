@@ -1,218 +1,83 @@
-# HAProxy as a Consul Connect ingress proxy
+# HAProxy in the mesh: an entry to the service mesh
 
-You can use HAProxy to proxy into a Consul Connect service mesh without a
-sidecar by fetching the required certificates using Consul-Template. This guide
-is based off the introductory [Connect Services - Service Mesh Learn
-guide][mesh] and, like it, reviews a simple example you can run locally. Please
-see the [mesh][mesh] introductory guide for more details as this guide will
-just run through the basics to get the example running.
+This example lets a client outside the service mesh of OpenMiso connect to a
+service in the mesh. HAProxy does not need a sidecar proxy. Miso Template gives it
+the certificate of the service `ingress`, so HAProxy can connect to the sidecar
+proxy of the service `webserver`.
 
-### Security/Techincal Note
+> [!WARNING]
+> This is an example for one computer. It is not secure: the agent runs in the
+> dev mode, and HAProxy accepts HTTP without encryption.
 
-This guide is only meant to demonstrate features and many things have been
-simplified, it is not a production ready or secure deployment.
+The files are in the directory [`haproxy-connect-proxy`](haproxy-connect-proxy):
 
-To follow this guide you'll need HAProxy, a web-server, Consul and
-Consul-template installed. Additionally the shell script requires some standard
-Unix CLI tools as well as GNU Screen.
+| File | Contents |
+|---|---|
+| [`services.cue`](haproxy-connect-proxy/services.cue) | The two services `ingress` and `webserver` |
+| [`ingress.hcl`](haproxy-connect-proxy/ingress.hcl) | The configuration of Miso Template |
+| [`ca.crt.ctmpl`](haproxy-connect-proxy/ca.crt.ctmpl) | The root certificates of the mesh |
+| [`ingress.pem.ctmpl`](haproxy-connect-proxy/ingress.pem.ctmpl) | The certificate and the key of `ingress` |
+| [`haproxy.cfg.ctmpl`](haproxy-connect-proxy/haproxy.cfg.ctmpl) | The configuration of HAProxy |
 
-Each of the services below will run in the foreground and output its logs to
-that console. They are designed to all run from files in the same directory.
+You need `miso`, `miso-template`, HAProxy, Python 3 and `curl`.
 
-For convenience, you can find a shell script to extract the configuration files
-and run the commands the from this document in the haproxy-connect-proxy/
-sub-directory. The script should be a handy reference even if you don't want to
-run it directly.
+## Start the example
 
-## Start Consul Agent with the Services Configured
+Do each step in its own terminal, in the directory `examples/haproxy-connect-proxy`.
 
-Start the consul agent in dev mode using the configuration file below for the
-'webserver' and 'ingress' services.
+1. Start the agent with the two services:
 
-```shell
-$ consul agent -dev -log-level=info -config-file=consul-services.json
-```
+   ```shell
+   miso agent -dev -config=services.cue
+   ```
 
-#### consul-services.json
+2. Start a web server on the port 8000. Give it its own directory, because the
+   directory of the example gets a private key:
 
-This contains the service definitions for both the `webserver` and the
-`ingress` proxy (below). The names used are important as those are how you will
-refer to them later.
+   ```shell
+   mkdir -p www
+   echo "Hello from the mesh" > www/index.html
+   python3 -m http.server 8000 --bind 127.0.0.1 --directory www
+   ```
 
-```hcl
-cat > consul-services.json << EOF
-{
-  "services": [
-    {
-      "name": "ingress",
-      "port": 8080
-    },
-    {
-      "name": "webserver",
-      "connect": { "sidecar_service": {} },
-      "port": 8000
-    }
-  ]
-}
-EOF
-```
+3. Start the sidecar proxy of the web server:
 
-## Start the Webserver (a Connect-unaware Service)
+   ```shell
+   miso connect proxy -sidecar-for webserver
+   ```
 
-First, you need a web server to proxy to and for that we'll just use the simple
-http server included with Python as you probably already have it installed. By
-default it listens on port 8000 and will publish an `index.html` if found.
+4. Start Miso Template. It writes the files and then starts HAProxy:
 
-```shell
-$ python -m SimpleHTTPServer
-```
-### Use a Sidecar to add it to the Connect mesh network
+   ```shell
+   miso-template -config ingress.hcl
+   ```
 
-Then start the sidecar for the `webserver` service.
+5. Send a request to HAProxy:
 
-```shell
-$ consul connect proxy -sidecar-for webserver
-```
+   ```shell
+   curl http://localhost:8080
+   ```
 
-**Note**: the argument to `-sidecar-for` needs to match the name registered
-with consul in the `consul-services.json` config file above.
+   The result is `Hello from the mesh`.
 
-#### index.html
-And some content to serve.
-```html
-cat > index.html << EOF
-Brought to you by HAProxy!
-EOF
-```
-
-## HAProxy Ingress Proxy to Web-Server via Mesh Sidecar
-
-Now that you have a web-server running, registered with Consul with a sidecar
-proxy running, you can run an HAProxy proxy that will route traffic directly to
-the web-server's sidecar via the encrypted mesh network.
-
-To connect to the mesh network you will need the required TLS certificates,
-the root certificate (the CA) and the client certificates. HAProxy likes the CA cert in one file and both the client certs in another.
-
-#### ca.crt
-```liquid
-cat > ca.crt.tmpl << EOF
-{{range caRoots}}{{.RootCertPEM}}{{end}}
-EOF
-```
-#### certs.pem
-```liquid
-cat > certs.pem.tmpl << EOF
-{{with caLeaf "ingress"}}{{.PrivateKeyPEM}}{{.CertPEM}}{{end}}
-EOF
-```
-
-With all the certificate templates in place, you now just need the
-configuration file template for the HAProxy proxy, it uses the `connect`
-template function to get all the "webserver" connect enabled services.
-
-#### haproxy.conf.tmpl
-```haproxy
-cat > haproxy.conf.tmpl << EOF
-defaults
-	mode	http
-    timeout connect 5000
-    timeout client  50000
-    timeout server  50000
-
-backend connect
-{{range connect "webserver"}}
-    server webserver {{.Address}}:{{.Port}} ssl verify required ca-file ./ca.crt crt ./certs.pem
-{{end}}
-
-frontend app
-    bind *:8080
-    default_backend connect
-EOF
-```
-
-For more on the details of the HAProxy configuration file, please see the
-[HAProxy documentation][haproxy].
+When a certificate or an address changes, Miso Template writes the files and
+starts HAProxy again.
 
 
-## Running the HAProxy Ingress Proxy with Consul-Template
+## Block the connection
 
-Using the consul-template configuration below, run the HAProxy proxy.
+The intentions of OpenMiso also apply to `ingress`. This command blocks the
+connection:
 
 ```shell
-$ consul-template -config ingress-config.hcl -log-level=info
+miso intention create -deny ingress webserver
 ```
 
-Consul-template will restart the HAProxy server when any of the templates are
-rendered (files written). Note that if multiple templates are rendered, it will
-still only restart it once.
-
-#### ingress-config.hcl
-```hcl
-cat > ingress-config.hcl << EOF
-exec {
-  command = "/usr/sbin/haproxy -f haproxy.conf"
-}
-template {
-  source = "ca.crt.tmpl"
-  destination = "ca.crt"
-}
-template {
-  source = "certs.pem.tmpl"
-  destination = "certs.pem"
-}
-template {
-  source = "haproxy.conf.tmpl"
-  destination = "haproxy.conf"
-}
-EOF
-```
-
-## Test it
-```shell
-$ curl http://localhost:8080
-Brought to you by HAProxy!
-```
-
-## Intentions Work
-
-Since the ingress service was registered with Consul, you can control what
-services it is able to connect to within the mesh network using
-[intentions][intentions]. Note that you refer to the services using the names
-registered with consul above.
+Now `curl` shows an error from HAProxy. This command permits the connection again:
 
 ```shell
-$ curl http://localhost:8080
-Brought to you by HAProxy!
-
-$ consul intention create -deny ingress webserver
-Created: ingress => webserver (deny)
-
-$ curl http://localhost:8080
-<html><body><h1>503 Service Unavailable</h1>
-No server is available to handle this request.
-</body></html>
-
-$ consul intention delete ingress webserver
-Intention deleted.
-
-$ curl http://localhost:8080
-Brought to you by HAProxy!
+miso intention delete ingress webserver
 ```
 
-## Using the shell script
-
-Included is a shell script that will extract the config files from this
-document and runs all the different services in multiple [GNU Screen][screen]
-windows. The script provides some basic instructions on using Screen.
-
-```shell
-$ cd examples/nginx-connect-proxy/
-$ ./run-nginx-connect-proxy
-...
-```
-
-[mesh]: https://learn.hashicorp.com/consul/getting-started/connect
-[haproxy]: http://cbonte.github.io/haproxy-dconv/1.8/configuration.html
-[intentions]: https://www.consul.io/docs/connect/intentions.html
-[screen]: https://www.gnu.org/software/screen/
+At the end, stop each program with Ctrl+C. Then delete the files that the
+templates made. One of them contains a private key.

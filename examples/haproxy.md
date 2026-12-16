@@ -1,48 +1,49 @@
-HAProxy Consul Template Example
--------------------------------
-HAProxy is a very common load balancer. You can read more about the HAProxy configuration file syntax in the [HAProxy documentation](http://www.haproxy.org/).
+# HAProxy: a load balancer
 
-## Global Service Load Balancer
-Here is an example template for rendering an HAProxy configuration file with Consul Template:
-
-```liquid
-global
-    daemon
-    maxconn {{key "service/haproxy/maxconn"}}
-
-defaults
-    mode {{key "service/haproxy/mode"}}{{range ls "service/haproxy/timeouts"}}
-    timeout {{.Key}} {{.Value}}{{end}}
-
-listen http-in
-    bind *:8000{{range service "release.web"}}
-    server {{.Node}} {{.Address}}:{{.Port}}{{end}}
-```
-
-Save this file to disk at a place reachable by the Consul Template process like `/tmp/haproxy.conf.ctmpl` and run Consul Template:
-
-```shell
-$ consul-template \
-  -template="/tmp/haproxy.conf.ctmpl:/etc/haproxy/haproxy.conf"
-```
-
-Here is an example of what the file may render:
+This template reads some settings from the KV store and the servers from the
+service catalog. See the [HAProxy documentation](https://docs.haproxy.org/) for
+the configuration file.
 
 ```text
 global
-    daemon
-    maxconn 4
+    maxconn {{ key "service/haproxy/maxconn" }}
 
 defaults
-    mode default
-    timeout 5
+    mode http{{ range ls "service/haproxy/timeouts" }}
+    timeout {{ .Key }} {{ .Value }}{{ end }}
+
+listen http-in
+    bind *:8000{{ range service "web" }}
+    server {{ .Node }}-{{ .Port }} {{ .Address }}:{{ .Port }}{{ end }}
+```
+
+Write the template to `/etc/miso-template/haproxy.ctmpl`. Write the settings to
+the KV store. Then start Miso Template:
+
+```shell
+miso kv put service/haproxy/maxconn 4000
+miso kv put service/haproxy/timeouts/connect 5s
+miso kv put service/haproxy/timeouts/client 50s
+miso kv put service/haproxy/timeouts/server 50s
+
+miso-template -template \
+  "/etc/miso-template/haproxy.ctmpl:/etc/haproxy/haproxy.cfg:systemctl reload haproxy"
+```
+
+The result:
+
+```text
+global
+    maxconn 4000
+
+defaults
+    mode http
+    timeout client 50s
+    timeout connect 5s
+    timeout server 50s
 
 listen http-in
     bind *:8000
-    server nyc3-worker-2 104.131.109.224:80
-    server nyc3-worker-3 104.131.59.59:80
-    server nyc3-worker-1 104.131.86.92:80
+    server node1-8080 10.0.0.11:8080
+    server node2-8081 10.0.0.12:8081
 ```
-
-- For a list of functions, please see the [Consul Template README](https://github.com/hashicorp/consul-template)
-- For template syntax, please see [the golang text/template documentation](https://golang.org/pkg/text/template/)

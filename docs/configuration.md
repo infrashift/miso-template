@@ -1,675 +1,489 @@
-# Configuring Consul Template
+# Configuration
 
-Consul Template can be configured with command line flags and configuration
-files. The CLI interface supports most options in the configuration file and
-vice-versa. We suggest keeping the usage of CLI flags brief for readability
-purposes, and using a configuration file for more complex and longer
-configuration.
+You can configure Miso Template with options on the command line and with
+configuration files. Use options for a short test. Use a file for all other
+work.
 
-- [Command Line Flags](#command-line-flags)
-- [Configuration File](#configuration-file)
-- [Configuration Options](#configuration-options)
-  - [Consul Template](#consul-template)
-  - [Consul](#consul)
-  - [Vault](#vault)
-  - [Templates](#templates)
-  - [Consul Template Modes](#modes)
-    - [Once Mode](#once-mode)
-    - [De-Duplication Mode](#de-duplication-mode)
-    - [Exec Mode](#exec-mode)
+- [Options](#options)
+- [Configuration files](#configuration-files)
+- [General settings](#general-settings)
+- [The `miso` block](#the-miso-block)
+- [The `openbao` block](#the-openbao-block)
+- [The `template` block](#the-template-block)
+- [The `deduplicate` block](#the-deduplicate-block)
+- [The `exec` block](#the-exec-block)
+- [Environment variables](#environment-variables)
 
-## Command Line Flags
+## Options
 
-For the full list of options:
+This command lists all the options:
 
 ```shell
-$ consul-template -h
+miso-template -h
 ```
 
-Here are a few examples of common integrations on the command line.
-
-Render the template `/tmp/template.ctmpl` to `/tmp/result` on disk:
+Render one template:
 
 ```shell
-$ consul-template \
-    -template "/tmp/template.ctmpl:/tmp/result"
+miso-template -template "/tmp/template.ctmpl:/tmp/result"
 ```
 
-Render multiple templates in the same process. The optional third argument to
-the template is a command that will execute each time the template changes.
+Render two templates. The optional third part is a command. It runs each time
+the file changes:
 
 ```shell
-$ consul-template \
-    -template "/tmp/nginx.ctmpl:/var/nginx/nginx.conf:nginx -s reload" \
-    -template "/tmp/redis.ctmpl:/var/redis/redis.conf:service redis restart" \
-    -template "/tmp/haproxy.ctmpl:/var/haproxy/haproxy.conf"
+miso-template \
+  -template "/tmp/nginx.ctmpl:/etc/nginx/nginx.conf:nginx -s reload" \
+  -template "/tmp/haproxy.ctmpl:/etc/haproxy/haproxy.cfg"
 ```
 
-Render a template using a custom Consul and Vault address:
+Use different servers:
 
 ```shell
-$ consul-template \
-    -consul-addr "10.4.4.6:8500" \
-    -vault-addr "https://10.5.32.5:8200"
+miso-template \
+  -miso-addr "10.4.4.6:8500" \
+  -openbao-addr "https://10.5.32.5:8200" \
+  -template "/tmp/template.ctmpl:/tmp/result"
 ```
 
-Render all templates and then spawn and monitor a child process as a supervisor:
+Show the result, but write no file and run no command:
 
 ```shell
-$ consul-template \
-  -template "/tmp/in.ctmpl:/tmp/result" \
-  -exec "/sbin/my-server"
+miso-template -template "/tmp/template.ctmpl:/tmp/result" -once -dry
 ```
 
-For more information on supervising, please see the
-[Consul Template Exec Mode documentation](modes.md#exec-mode).
-
-## Configuration File
-
-Configuration files are written in the [HashiCorp Configuration Language][hcl].
-By proxy, this means the configuration is also JSON compatible.
-
-Instruct Consul Template to use a configuration file with the `-config` flag:
+Find errors in the syntax of a template. This does not ask a server for data. But
+it runs the functions `plugin` and `writeToFile`, so do not use it with a
+template that you do not trust:
 
 ```shell
-$ consul-template -config "/my/config.hcl"
+miso-template -template "/tmp/template.ctmpl:/tmp/result" -parse-only
 ```
 
-This argument may be specified multiple times to load multiple configuration
-files. The right-most configuration takes the highest precedence. If the path to
-a directory is provided (as opposed to the path to a file), all of the files in
-the given directory will be merged in
-[lexical order](http://golang.org/pkg/path/filepath/#Walk), recursively. Please
-note that symbolic links are _not_ followed.
+## Configuration files
 
-**Commands specified on the CLI take precedence over a config file!**
+The files use the [HashiCorp Configuration Language][hcl] (HCL) or JSON. A later
+version replaces HCL with CUE. Give the path of a file or of a directory:
 
-Note that not all fields listed below are required. If you are not retrieving
-secrets from Vault, you do not need to specify a Vault configuration section.
-Similarly, if you are not logging to syslog, you do not need to specify a
-syslog configuration.
+```shell
+miso-template -config "/etc/miso-template/config.hcl"
+```
 
-For additional security, tokens may also be read from the environment using the
-`CONSUL_TOKEN` or `VAULT_TOKEN` environment variables respectively. It is highly
-recommended that you do not put your tokens in plain-text in a configuration
-file.
+- You can use `-config` more than one time. A value in a later file replaces the
+  value in an earlier file.
+- If the path is a directory, the program reads all its files and all its
+  subdirectories in alphabetical order. It does not follow symbolic links.
+- An option on the command line replaces the value in a file.
+- The program also reads the variable `CT_LOCAL_CONFIG`. It contains the text
+  of a configuration. The files and the options replace its values.
 
-### Example
-
-The example HCL configuration file below connects Consul Template to a Consul
-agent and renders a template with a value from [Consul KV][consul-kv]. The
-output is written to a file on disk.
+This example reads the key `hello` and writes it to the file `out.txt`:
 
 ```hcl
-consul {
+miso {
   address = "127.0.0.1:8500"
-
-  auth {
-    enabled = true
-    username = "test"
-    password = "test"
-  }
 }
 
-log_level = "warn"
+log_level = "info"
 
 template {
-  contents = "{{key \"hello\"}}"
+  contents    = "{{ key \"hello\" }}"
   destination = "out.txt"
+
   exec {
-    command = "cat out.txt"
+    command = ["cat", "out.txt"]
   }
 }
 ```
 
-# Configuration Options
+A time value is a number with a unit, for example `"250ms"`, `"10s"` or `"1h"`.
 
-This section covers the various options available to configure Consul Template,
-data sources, templates, and different run time modes. For simplicity, the
-configuration options are written in context of an HCL configuration file,
-however they can be written in JSON or most options can be set via CLI flags.
+## General settings
 
-## Consul Template
-
-These options are top level values to configure Consul Template.
-They are not required and will fallback to default values when omitted.
+These settings are at the top level of the file. The example shows the default
+values.
 
 ```hcl
-# This denotes the start of the configuration section for Consul Template.
-# All values contained in this section pertain to Vault.
-
-# This is the signal to listen for to trigger a reload event. The default
-# value is shown below. Setting this value to the empty string will cause CT
-# to not listen for any reload signals.
+# The signal that makes the program read its configuration and its templates
+# again. An empty string disables it.
 reload_signal = "SIGHUP"
 
-# This is the signal to listen for to trigger a graceful stop. The default
-# value is shown below. Setting this value to the empty string will cause CT
-# to not listen for any graceful stop signals.
+# The signal that stops the program. An empty string disables it.
 kill_signal = "SIGINT"
 
-# This is the maximum interval to allow "stale" data. By default, only the
-# Consul leader will respond to queries; any requests to a follower will
-# forward to the leader. In large clusters with many requests, this is not as
-# scalable, so this option allows any follower to respond to a query, so long
-# as the last-replicated data is within these bounds. Higher values result in
-# less cluster load, but are more likely to have outdated data.
-max_stale = "10m"
+# The maximum age of data from a server that is not the leader. With a larger
+# value, more servers can answer, so the load on the leader decreases. But the
+# data can be older. With "0s", only the leader answers.
+max_stale = "2s"
 
-# This is amount of time in seconds to do a blocking query for.
-# Many endpoints in Consul support a feature known as "blocking queries".
-# A blocking query is used to wait for a potential change using long polling.
+# The maximum time that one query waits for a change of the data.
 block_query_wait = "60s"
 
-# This is the log level. This is also available as a command line flag.
-# Valid options include (in order of verbosity): trace, debug, info, warn, err
+# The log level: trace, debug, info, warn or err.
 log_level = "warn"
+```
 
-# This controls whether an error within a template will cause consul-template
-# to immediately exit. This value can be overridden within each template
-# configuration.
+These settings have no default value, or they are off by default:
+
+```hcl
+# The file for the process ID of the program.
+pid_file = "/run/miso-template.pid"
+
+# Make an error in a template stop the program. Each template can have its own
+# value in error_fatal.
 template_error_fatal = true
 
-# This will cause consul-template to exit with an error if it fails to
-# successfully fetch a value for a field. Note that the retry logic defined for
-# the services don't apply to this type of error.
+# Stop with an error when a query fails. The retry settings do not apply.
 err_on_failed_lookup = true
 
-# This is the quiescence timers; it defines the minimum and maximum amount of
-# time to wait for the cluster to reach a consistent state before rendering a
-# template. This is useful to enable in systems that have a lot of flapping,
-# because it will reduce the the number of times a template is rendered.
+# Wait until the data does not change for the time in "min". The program writes
+# the file after the time in "max", also if the data continues to change. The
+# default of "max" is four times "min".
 wait {
   min = "5s"
   max = "10s"
 }
-```
 
-To enable these features, declare the values in the configuration file or
-use the corresponding flags, if available.
-
-```hcl
-# This is the path to store a PID file which will contain the process ID of the
-# Consul Template process. This is useful if you plan to send custom signals
-# to the process.
-pid_file = "/path/to/pid"
-
-# This block defines the configuration for connecting to a syslog server for
-# logging.
-syslog {
-  # This enables syslog logging. Specifying any other option also enables
-  # syslog logging.
-  enabled = true
-
-  # This is the name of the syslog facility to log to.
-  facility = "LOCAL5"
-}
-
-# This block defines the configuration for logging to file
-log_file {
-  # If a path is specified, the feature is enabled
-  # Please refer to the documentation for the -log-file
-  # CLI flag for more information about its behaviour
-  path = "/var/log/something.log"
-
-  # This allow you to control the number of bytes that
-  # should be written to a log before it needs to be
-  # rotated. Unless specified, there is no limit to the
-  # number of bytes that can be written to a log file
-  log_rotate_bytes = 1024000
-
-  # This lets you control time based rotation, by default
-  # logs are rotated every 24h
-  log_rotate_duration = "3h"
-
-  # This lets you control the maximum number of older log
-  # file archives to keep. Defaults to 0 (no files are ever
-  # deleted).
-  # Set to -1 to discard old log files when a new one is
-  # created
-  log_rotate_max_files = 10
+# The delimiters of all the templates. The defaults are "{{" and "}}".
+default_delimiters {
+  left  = "<<"
+  right = ">>"
 }
 ```
 
-## Consul
+The blocks `syslog` and `log_file` are in [Logs](observability.md).
 
-Enable Consul Template to connect with [Consul][consul] by declaring the
-`consul` block. This configures a Consul client to query values from Consul
-features, like [Consul Catalog][consul-catalog] and [Consul KV][consul-kv].
+## The `miso` block
+
+This block configures the connection to OpenMiso.
 
 ```hcl
-# This denotes the start of the configuration section for Consul. All values
-# contained in this section pertain to Consul.
-consul {
-  # This block specifies the basic authentication information to pass with the
-  # request. For more information on authentication, please see the Consul
-  # documentation.
-  auth {
-    enabled  = true
-    username = "test"
-    password = "test"
-  }
-
-  # This is the address of the Consul agent. By default, this is
-  # 127.0.0.1:8500, which is the default bind and port for a local Consul
-  # agent. It is not recommended that you communicate directly with a Consul
-  # server, and instead communicate with the local Consul agent. There are many
-  # reasons for this, most importantly the Consul agent is able to multiplex
-  # connections to the Consul server and reduce the number of open HTTP
-  # connections. Additionally, it provides a "well-known" IP address for which
-  # clients can connect.
+miso {
+  # The address of the OpenMiso agent. Use the agent on the same computer, not a
+  # server. The agent decreases the number of connections to the servers.
   address = "127.0.0.1:8500"
 
-  # This is a Consul Enterprise namespace to use for reading/writing. This can
-  # also be set via the CONSUL_NAMESPACE environment variable.
-  # BETA: this is to be considered a beta feature as it has had limited testing
-  namespace = ""
+  # The namespace of the queries. A template can select a different namespace.
+  namespace = "team-a"
 
-  # This is the ACL token to use when connecting to Consul. If you did not
-  # enable ACLs on your Consul cluster, you do not need to set this option.
-  #
-  # This option is also available via the environment variable CONSUL_TOKEN or
-  # CONSUL_HTTP_TOKEN
-  # It is highly recommended that you do not put your token in plain-text in a
-  # configuration file.
-  token = ""
+  # The path of a file that contains the ACL token.
+  token_file = "/etc/miso-template/miso-token"
 
-  # Alternatively, you can specify a path to a file containing the token with
-  # this option.
-  # This option is also available via the environment variable CONSUL_TOKEN_FILE or
-  # CONSUL_HTTP_TOKEN_FILE
-  token_file = ""
+  # The user name and the password for HTTP basic authentication.
+  auth {
+    enabled  = true
+    username = "user"
+    password = "password"
+  }
 
-  # This controls the retry behavior when an error is returned from Consul.
-  # Consul Template is highly fault tolerant, meaning it does not exit in the
-  # face of failure. Instead, it uses exponential back-off and retry functions
-  # to wait for the cluster to become available, as is customary in distributed
-  # systems.
+  # The program tries a failed query again. The time between two tries is two
+  # times longer after each try: 250ms, 500ms, 1s, 2s.
   retry {
-    # This enabled retries. Retries are enabled by default, so this is
-    # redundant.
     enabled = true
 
-    # This specifies the number of attempts to make before giving up. Each
-    # attempt adds the exponential backoff sleep time. Setting this to
-    # zero will implement an unlimited number of retries.
+    # The maximum number of tries. With 0, there is no limit.
     attempts = 12
 
-    # This is the base amount of time to sleep between retry attempts. Each
-    # retry sleeps for an exponent of 2 longer than this base. For 5 retries,
-    # the sleep times would be: 250ms, 500ms, 1s, 2s, then 4s.
+    # The first time between two tries.
     backoff = "250ms"
 
-    # This is the maximum amount of time to sleep between retry attempts.
-    # When max_backoff is set to zero, there is no upper limit to the
-    # exponential sleep between retry attempts.
-    # If max_backoff is set to 10s and backoff is set to 1s, sleep times
-    # would be: 1s, 2s, 4s, 8s, 10s, 10s, ...
+    # The maximum time between two tries. With "0s", there is no limit.
     max_backoff = "1m"
   }
-  
-  # This block configures tcp connection options
-  transport {
-    # This controls duration between two keepalive transmissions in idle condition.
-    dial_keep_alive = "10s"
-    
-    # This controls tcp timeout between retiries. If consul is down and retires
-    # are enabled consul-template will retry after dial_timeout.
-    dial_timeout = "10s"
-    
-    # This allows you to disable keep alive connections
-    disable_keep_alives = true
-    
-    # This controls amount of maximum idle connections. 
-    max_idle_conns_per_host = 100
-    
-    # This controls timeout for tls handshakes with consul.
-    tls_handshake_timeout = "30s"
-  }
 
-  # This block configures the SSL options for connecting to the Consul server.
+  # The TLS settings. Each of them also enables TLS.
   ssl {
-    # This enables SSL. Specifying any option for SSL will also enable it.
     enabled = true
 
-    # This enables SSL peer verification. The default value is "true", which
-    # will check the global CA chain to make sure the given certificates are
-    # valid. If you are using a self-signed certificate that you have not added
-    # to the CA chain, you may want to disable SSL verification. However, please
-    # understand this is a potential security vulnerability.
-    verify = false
+    # Examine the certificate of the server. Do not set this to false.
+    verify = true
 
-    # This is the path to the certificate to use to authenticate. If just a
-    # certificate is provided, it is assumed to contain both the certificate and
-    # the key to convert to an X509 certificate. If both the certificate and
-    # key are specified, Consul Template will automatically combine them into an
-    # X509 certificate for you.
-    cert = "/path/to/client/cert"
-    key  = "/path/to/client/key"
+    # The client certificate and its key. If the certificate file also contains
+    # the key, do not set "key".
+    cert = "/etc/miso-template/client.pem"
+    key  = "/etc/miso-template/client.key"
 
-    # This is the path to the certificate authority to use as a CA. This is
-    # useful for self-signed certificates or for organizations using their own
-    # internal certificate authority.
-    ca_cert = "/path/to/ca"
+    # The file with the CA certificates. "ca_path" is a directory with CA
+    # certificates. The program uses "ca_path" only without "ca_cert".
+    ca_cert = "/etc/miso-template/ca.pem"
 
-    # This is the path to a directory of PEM-encoded CA cert files. If both
-    # `ca_cert` and `ca_path` is specified, `ca_cert` is preferred.
-    ca_path = "path/to/certs/"
+    # The name in the certificate of the server.
+    server_name = "server.dc1.miso"
+  }
 
-    # This sets the SNI server name to use for validation.
-    server_name = "my-server.com"
+  # The settings of the TCP connections.
+  transport {
+    dial_keep_alive         = "30s"
+    dial_timeout            = "30s"
+    disable_keep_alives     = false
+    idle_conn_timeout       = "5s"
+    max_idle_conns_per_host = 100
+    tls_handshake_timeout   = "10s"
   }
 }
 ```
 
-## Vault
+You can also write the token in `token`. But do not write a token in a
+configuration file. Use `token_file` or the variable `MISO_HTTP_TOKEN`.
 
-Enable Consul Template to connect with [Vault][vault] by declaring the `vault`
-block. This configures a Vault client to query secrets from Vault to render
-secret data into templates.
+## The `openbao` block
+
+This block configures the connection to OpenBao. You need it only when a template
+uses `secret`, `secrets` or `pkiCert`.
 
 ```hcl
-# This denotes the start of the configuration section for Vault. All values
-# contained in this section pertain to Vault.
-vault {
-  # This is the address of the Vault leader. The protocol (http(s)) portion
-  # of the address is required.
-  address = "https://vault.service.consul:8200"
+openbao {
+  # The address of OpenBao, with the protocol.
+  address = "https://openbao.example.com:8200"
 
-  # This is a Vault Enterprise namespace to use for reading/writing secrets.
-  #
-  # This value can also be specified via the environment variable VAULT_NAMESPACE.
-  namespace = ""
-  
-  # This is an optional configuration item that, if set, will determine the
-  # User-Agent header to use on all requests to Vault.
-  client_user_agent = "Consul Template"
+  # The OpenBao namespace of the queries.
+  namespace = "team-a"
 
-  # This is the token to use when communicating with the Vault server.
-  # Like other tools that integrate with Vault, Consul Template makes the
-  # assumption that you provide it with a Vault token; it does not have the
-  # incorporated logic to generate tokens via Vault's auth methods.
-  #
-  # This value can also be specified via the environment variable VAULT_TOKEN.
-  # It is highly recommended that you do not put your token in plain-text in a
-  # configuration file.
-  #
-  # When using a token from Vault Agent, the vault_agent_token_file setting
-  # should be used instead, as that will take precedence over this field.
-  token = ""
+  # The User-Agent header of each request.
+  client_user_agent = "miso-template"
 
-  # This tells Consul Template to load the Vault token from the contents of a file.
-  # If this field is specified:
-  # - by default Consul Template will not try to renew the Vault token, if you want it
-  # to renew you will need to specify renew_token = true as below.
-  # - Consul Template will periodically stat the file and update the token if it has
-  # changed.
-  # vault_agent_token_file = "/tmp/vault/agent/token"
+  # The path of a file that contains the token. The OpenBao agent writes such a
+  # file. The program reads the file again when it changes. With this setting,
+  # the default of "renew_token" is false.
+  openbao_agent_token_file = "/run/openbao/token"
 
-  # This tells Consul Template that the provided token is actually a wrapped
-  # token that should be unwrapped using Vault's cubbyhole response wrapping
-  # before being used. Please see Vault's cubbyhole response wrapping
-  # documentation for more information.
-  unwrap_token = true
-
-  # The default lease duration Consul Template will use on a Vault secret that
-  # does not have a lease duration. This is used to calculate the sleep duration
-  # for rechecking a Vault secret value. This field is optional and will default to
-  # 5 minutes.
-  default_lease_duration = "60s"
-
-  # The fraction of the lease duration of a non-renewable secret Consul
-  # Template will wait for. This is used to calculate the sleep duration for
-  # rechecking a Vault secret value. This field is optional and will default to
-  # 90% of the lease time.
-  lease_renewal_threshold = 0.90
-
-  # This option tells Consul Template to automatically renew the Vault token
-  # given. If you are unfamiliar with Vault's architecture, Vault requires
-  # tokens be renewed at some regular interval or they will be revoked. Consul
-  # Template will automatically renew the token at half the lease duration of
-  # the token. The default value is true, but this option can be disabled if
-  # you want to renew the Vault token using an out-of-band process.
-  #
-  # Note that secrets specified in a template (using {{secret}} for example)
-  # are always renewed, even if this option is set to false. This option only
-  # applies to the top-level Vault token itself.
+  # Renew the token of the program automatically. The default is true. The
+  # program always renews the secrets of the templates.
   renew_token = true
 
-  # This section details the retry options for connecting to Vault. Please see
-  # the retry options in the Consul section for more information (they are the
-  # same).
+  # The token is a wrapped token. The program unwraps it first.
+  unwrap_token = false
+
+  # The time after which the program reads a secret again, if the secret has no
+  # lease.
+  default_lease_duration = "5m"
+
+  # The part of the lease after which the program reads a secret again, if it
+  # cannot renew the secret. This value also applies to certificates.
+  lease_renewal_threshold = 0.90
+
+  # The same settings as in the "miso" block. The default number of tries is
+  # also 12.
   retry {
-    # ...
+    attempts = 12
   }
 
-  # This section details the SSL options for connecting to the Vault server.
-  # Please see the SSL options in the Consul section for more information (they
-  # are the same).
+  # The same settings as in the "miso" block.
   ssl {
-    # ...
+    ca_cert = "/etc/miso-template/openbao-ca.pem"
   }
 }
 ```
 
-## Templates
+You can also write the token in `token`. But do not write a token in a
+configuration file. Use `openbao_agent_token_file` or the variable `BAO_TOKEN`.
+If there is no token in these places, the program reads the file
+`~/.vault-token`. The command `bao login` writes this file.
 
-A `template` block defines the configuration for a template. Unlike other
-blocks, this block may be specified multiple times to configure multiple
-templates. It is also possible to configure templates via the CLI directly.
+### Kubernetes authentication
+
+In Kubernetes, the program can log in to OpenBao with its service account. Set
+the name of the OpenBao role:
+
+```hcl
+openbao {
+  address            = "https://openbao.example.com:8200"
+  k8s_auth_role_name = "my-role"
+
+  # The file that contains the token of the service account.
+  k8s_service_account_token_path = "/run/secrets/kubernetes.io/serviceaccount/token"
+
+  # The path of the authentication method in OpenBao.
+  k8s_service_mount_path = "kubernetes"
+}
+```
+
+## The `template` block
+
+Each `template` block configures one template. You can have many of them.
 
 ```hcl
 template {
-  # This is the source file on disk to use as the input template. This is often
-  # called the "Consul Template template". This option is required if not using
-  # the `contents` option.
-  source = "/path/on/disk/to/template.ctmpl"
+  # The template file. Use "source" or "contents", not both.
+  source = "/etc/miso-template/app.ctmpl"
 
-  # This is the destination path on disk where the source template will render.
-  # If the parent directories do not exist, Consul Template will attempt to
-  # create them, unless create_dest_dirs is false.
-  destination = "/path/on/disk/where/template/will/render.txt"
+  # The file that the program writes.
+  destination = "/etc/app/app.conf"
 
-  # This options tells Consul Template to create the parent directories of the
-  # destination path if they do not exist. The default value is true.
+  # Make the directories of the destination. The default is true.
   create_dest_dirs = true
 
-  # This option allows embedding the contents of a template in the configuration
-  # file rather then supplying the `source` path to the template file. This is
-  # useful for short templates. This option is mutually exclusive with the
-  # `source` option.
-  contents = "{{ keyOrDefault \"service/redis/maxconns@east-aws\" \"5\" }}"
-
-  # Exit with an error when accessing a struct or map field/key that does not
-  # exist. The default behavior will print "<no value>" when accessing a field
-  # that does not exist. It is highly recommended you set this to "true" when
-  # retrieving secrets from Vault.
-  error_on_missing_key = false
-
-  # This controls whether an error within the template will cause
-  # consul-template to immediately exit.
-  error_fatal = true
-
-  # This is the permission to render the file. If this option is left
-  # unspecified, Consul Template will attempt to match the permissions of the
-  # file that already exists at the destination path. If no file exists at that
-  # path, the permissions are 0644.
+  # The mode of the file. The default is the mode of the old file. If there is
+  # no old file, the default is 0644. Set this for a file with secrets.
   perms = 0600
 
-  # These are the user and group ownerships of the rendered file. They can be specified
-  # in the form of username/group name or UID/GID. If left unspecified, Consul Template
-  # will preserve the ownerships of the existing file. If no file exists, the
-  # ownerships will default to the user running Consul Template. This option is not
-  # supported on Windows.
-  user = 1000
-  group = 1000
+  # The owner and the group: a name or a number. The default is the owner of the
+  # old file. If there is no old file, the default is the user of the program.
+  user  = "app"
+  group = "app"
 
-  # This option backs up the previously rendered template at the destination
-  # path before writing a new one. It keeps exactly one backup. This option is
-  # useful for preventing accidental changes to the data without having a
-  # rollback strategy.
+  # Keep one copy of the old file with the suffix ".bak". The default is false.
   backup = true
 
-  # These are the delimiters to use in the template. The default is "{{" and
-  # "}}", but for some templates, it may be easier to use a different delimiter
-  # that does not conflict with the output file itself.
+  # Stop with an error when a template reads a field that does not exist. The
+  # default is false, and then the file contains "<no value>". Set this to true
+  # for a template with secrets.
+  error_on_missing_key = true
+
+  # Make an error in this template stop the program.
+  error_fatal = true
+
+  # The functions that the template cannot use. You can use "*" in a name.
+  function_denylist = ["plugin", "writeToFile", "sprig_*"]
+
+  # The function "file" can read only below this directory.
+  sandbox_path = "/etc/miso-template/files"
+
+  # The delimiters of this template.
   left_delimiter  = "{{"
   right_delimiter = "}}"
 
-  # These are functions that are not permitted in the template. If a template
-  # includes one of these functions, it will exit with an error.
-  function_denylist = []
-
-  # If a sandbox path is provided, any path provided to the `file` function is
-  # checked that it falls within the sandbox path. Relative paths that try to
-  # traverse outside the sandbox path will exit with an error.
-  sandbox_path = ""
-
-  # This is the `minimum(:maximum)` to wait before rendering a new template to
-  # disk and triggering a command, separated by a colon (`:`). If the optional
-  # maximum value is omitted, it is assumed to be 4x the required minimum value.
-  # This is a numeric time with a unit suffix ("5s"). There is no default value.
-  # The wait value for a template takes precedence over any globally-configured
-  # wait.
+  # The same as the general "wait" block, but only for this template.
   wait {
     min = "2s"
     max = "10s"
   }
 
-  # This is the optional exec block to give a command to be run when the template 
-  # is rendered. The command will only run if the resulting template changes. 
-  # The command must return within 30s (configurable), and it must have a 
-  # successful exit code.
-  # See the Exec section below and the Commands section in the README for more.
+  # The command that runs after the file changes.
   exec {
-      command = ["restart", "service", "foo"]
-      timeout = "30s"
+    command = ["systemctl", "reload", "app"]
+    timeout = "30s"
   }
-
-  # For backwards compatibility the template block also supports a bare
-  # `command` and `command_timeout` setting.
-  command = ["restart", "service", "foo"]
-  command_timeout = "60s"
 }
 ```
 
-## Modes
-
-Configure Consul Template to run in various modes with the following options.
-Visit [documentation on modes](modes.md) for more context on each mode.
-
-### Once Mode
-
-Configure Consul Template to execute each template exactly once and exits with
-the flag `-once` or in the configuration file.
+A short template can be in the configuration file. Use `contents`:
 
 ```hcl
-once = true
+template {
+  contents    = "{{ keyOrDefault \"app/limit\" \"5\" }}"
+  destination = "/etc/app/limit"
+}
 ```
 
-### De-Duplication Mode
+[Commands](commands.md) tells you about the two forms of a command. The old
+settings `command` and `command_timeout` of the `template` block also work.
 
-This block defines the configuration for running Consul Template in
-de-duplication mode. Please see the
-[de-duplication mode documentation](modes.md#de-duplication-mode) for more
-information on how de-duplication mode operates and the caveats of this mode.
+## The `deduplicate` block
+
+This block configures the [deduplication mode](modes.md#deduplication-mode).
+Each setting also enables the mode.
 
 ```hcl
 deduplicate {
-  # This enables de-duplication mode. Specifying any other options also enables
-  # de-duplication mode.
   enabled = true
 
-  # This is the prefix to the path in Consul's KV store where de-duplication
-  # templates will be pre-rendered and stored.
-  prefix = "consul-template/dedup/"
+  # The path in the KV store of OpenMiso.
+  prefix = "miso-template/dedup/"
 }
 ```
 
-### Exec Mode
+## The `exec` block
 
-This block defines the configuration for running Consul Template in exec mode.
-Please see the [exec mode documentation](modes.md#exec-mode) for more information on
-how exec mode operates and the caveats of this mode.
+This block configures the child process of the [exec mode](modes.md#exec-mode).
 
 ```hcl
 exec {
-  # This is the command to exec as a child process. There can be only one
-  # command per Consul Template process.
-  # Please see the Commands section in the README for more.
-  command = ["/usr/bin/app"]
+  # The command of the child process.
+  command = ["/usr/bin/app", "-config", "/etc/app/app.conf"]
 
-  # Timeout is the maximum amount of time to wait for a command to complete.
-  # By default, this is 0, which means "wait forever".
-  timeout = "0"
+  # The signal that the child process gets after a change of a template. There is
+  # no default. Without this setting, the program starts the child process again.
+  reload_signal = "SIGHUP"
 
-  # This is a random splay to wait before killing the command. The default
-  # value is 0 (no wait), but large clusters should consider setting a splay
-  # value to prevent all child processes from reloading at the same time when
-  # data changes occur. When this value is set to non-zero, Consul Template
-  # will wait a random period of time up to the splay value before reloading
-  # or killing the child process. This can be used to prevent the thundering
-  # herd problem on applications that do not gracefully reload.
+  # The signal that stops the child process.
+  kill_signal = "SIGINT"
+
+  # The time that the child process has to stop. After that, the program sends
+  # SIGKILL.
+  kill_timeout = "30s"
+
+  # A random time, up to this value, before the program sends a signal. It
+  # prevents a reload of all the instances at the same time. The default is "0s".
   splay = "5s"
 
   env {
-    # This specifies if the child process should not inherit the parent
-    # process's environment. By default, the child will have full access to the
-    # environment variables of the parent. Setting this to true will send only
-    # the values specified in `custom_env` to the child process.
+    # Do not give the environment of the program to the child process. Give it
+    # only the variables in "custom". The default is false.
     pristine = false
 
-    # This specifies additional custom environment variables in the form shown
-    # below to inject into the child's runtime environment. If a custom
-    # environment variable shares its name with a system environment variable,
-    # the custom environment variable takes precedence. Even if pristine,
-    # allowlist, or denylist is specified, all values in this option
-    # are given to the child process.
-    custom = ["PATH=$PATH:/etc/myapp/bin"]
+    # More variables for the child process. They replace the variables with the
+    # same name.
+    custom = ["APP_MODE=live"]
 
-    # This specifies a list of environment variables to exclusively include in
-    # the list of environment variables exposed to the child process. If
-    # specified, only those environment variables matching the given patterns
-    # are exposed to the child process. These strings are matched using Go's
-    # glob function, so wildcards are permitted.
-    allowlist = ["CONSUL_*"]
+    # Give only these variables to the child process. You can use "*".
+    allowlist = ["APP_*", "PATH"]
 
-    # This specifies a list of environment variables to exclusively prohibit in
-    # the list of environment variables exposed to the child process. If
-    # specified, any environment variables matching the given patterns will not
-    # be exposed to the child process, even if they are in the allowlist. The
-    # values in this option take precedence over the values in the allowlist.
-    # These strings are matched using Go's glob function, so wildcards are
-    # permitted.
-    denylist = ["VAULT_*"]
+    # Do not give these variables to the child process. This list is stronger
+    # than "allowlist".
+    denylist = ["BAO_*"]
   }
-
-  # This defines the signal that will be sent to the child process when a
-  # change occurs in a watched template. The signal will only be sent after the
-  # process is started, and the process will only be started after all
-  # dependent templates have been rendered at least once. The default value is
-  # nil, which tells Consul Template to stop the child process and spawn a new
-  # one instead of sending it a signal. This is useful for legacy applications
-  # or applications that cannot properly reload their configuration without a
-  # full reload.
-  reload_signal = ""
-
-  # This defines the signal sent to the child process when Consul Template is
-  # gracefully shutting down. The application should begin a graceful cleanup.
-  # If the application does not terminate before the `kill_timeout`, it will
-  # be terminated (effectively "kill -9"). The default value is "SIGINT".
-  kill_signal = "SIGINT"
-
-  # This defines the amount of time to wait for the child process to gracefully
-  # terminate when Consul Template exits. After this specified time, the child
-  # process will be force-killed (effectively "kill -9"). The default value is
-  # "30s".
-  kill_timeout = "2s"
 }
 ```
 
-[hcl]: https://github.com/hashicorp/hcl "HashiCorp Configuration Language (hcl)"
-[consul]: https://www.consul.io "Consul by HashiCorp"
-[consul-catalog]: https://www.consul.io/docs/commands/catalog.html "Consul Catalog"
-[consul-kv]: https://www.consul.io/docs/agent/kv.html "Consul KV"
-[vault]: https://www.vaultproject.io/ "Vault by HashiCorp"
+> [!WARNING]
+> The `env` block does not apply to the variables that the program makes from the
+> `miso` and `openbao` blocks. The child process always gets them, also the
+> token in `MISO_HTTP_TOKEN`. See [Commands](commands.md#environment).
+
+## Environment variables
+
+A value in the configuration replaces the value of a variable.
+
+### General variables
+
+| Variable | Setting |
+|---|---|
+| `CT_LOCAL_CONFIG` | The text of a configuration |
+| `CT_LOG`, `MISO_TEMPLATE_LOG`, `MISO_TEMPLATE_LOG_LEVEL` | `log_level` |
+
+### OpenMiso variables
+
+| Variable | Setting in the `miso` block |
+|---|---|
+| `MISO_HTTP_ADDR` | `address` |
+| `MISO_NAMESPACE` | `namespace` |
+| `MISO_PARTITION` | None: the partition of all the queries |
+| `MISO_HTTP_TOKEN` | `token` |
+| `MISO_HTTP_TOKEN_FILE` | `token_file` |
+| `MISO_HTTP_AUTH` | `auth`: the text `username:password` |
+| `MISO_HTTP_SSL` | `ssl.enabled` |
+| `MISO_HTTP_SSL_VERIFY` | `ssl.verify` |
+| `MISO_CACERT` | `ssl.ca_cert` |
+| `MISO_CAPATH` | `ssl.ca_path` |
+| `MISO_CLIENT_CERT` | `ssl.cert` |
+| `MISO_CLIENT_KEY` | `ssl.key` |
+| `MISO_TLS_SERVER_NAME` | `ssl.server_name` |
+
+When the `ssl` block enables TLS, the program ignores the variables for TLS.
+
+### OpenBao variables
+
+| Variable | Setting in the `openbao` block |
+|---|---|
+| `BAO_ADDR` | `address` |
+| `BAO_NAMESPACE` | `namespace` |
+| `BAO_TOKEN` | `token` |
+| `BAO_RENEW_TOKEN` | `renew_token` |
+| `BAO_UNWRAP_TOKEN` | `unwrap_token` |
+| `BAO_CACERT` | `ssl.ca_cert` |
+| `BAO_CACERT_BYTES` | `ssl.ca_cert_bytes` |
+| `BAO_CAPATH` | `ssl.ca_path` |
+| `BAO_CLIENT_CERT` | `ssl.cert` |
+| `BAO_CLIENT_KEY` | `ssl.key` |
+| `BAO_SKIP_VERIFY` | The opposite of `ssl.verify` |
+| `BAO_TLS_SERVER_NAME` | `ssl.server_name` |
+| `BAO_K8S_AUTH_ROLE_NAME` | `k8s_auth_role_name` |
+| `BAO_K8S_SERVICE_ACCOUNT_TOKEN` | `k8s_service_account_token` |
+| `BAO_K8S_SERVICE_ACCOUNT_TOKEN_PATH` | `k8s_service_account_token_path` |
+| `BAO_K8S_SERVICE_MOUNT_PATH` | `k8s_service_mount_path` |
+
+The program ignores the `CONSUL_*` and `VAULT_*` variables. Other variables of
+the OpenMiso and OpenBao commands have no effect, for example `BAO_MAX_RETRIES`.
+
+[hcl]: https://github.com/hashicorp/hcl
