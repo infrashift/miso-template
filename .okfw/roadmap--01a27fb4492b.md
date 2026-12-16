@@ -43,4 +43,5 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 When the code of a package is clean, its path goes in `.lint-clean-code`. Then the code gates examine all its lines. The STE gate examines only the comments that changed.
 
 1. Done: `version`, `signals`, `child`, `logging` and `renderer`. Support only Linux ([ADR-0009](/decisions/adr-0009-linux-only--01a28065e171.md)).
-2. Next: `test`, `watch`, `dependency`, `config`, `template`, `manager` and the main package.
+2. Done: `watch` and `test`.
+3. Next: `dependency`, `config`, `template`, `manager` and the main package.

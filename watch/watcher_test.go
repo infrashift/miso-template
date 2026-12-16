@@ -4,180 +4,98 @@
 package watch
 
 import (
-	"fmt"
+	"strconv"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	dep "github.com/infrashift/miso-template/dependency"
 )
 
-func TestAdd_updatesMap(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
-
-	d := &TestDep{}
-	if _, err := w.Add(d); err != nil {
-		t.Fatal(err)
-	}
-
-	_, exists := w.depViewMap[d.String()]
-	if !exists {
-		t.Errorf("expected Add to append to map")
-	}
+func newTestWatcher(t *testing.T) *Watcher {
+	t.Helper()
+	w := NewWatcher(&NewWatcherInput{Clients: dep.NewClientSet(), Once: true})
+	t.Cleanup(w.Stop)
+	return w
 }
 
-func TestAdd_exists(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
-
-	d := &TestDep{}
-	w.depViewMap[d.String()] = &View{}
-
-	added, err := w.Add(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if added != false {
-		t.Errorf("expected Add to return false")
-	}
+func TestWatcher_add(t *testing.T) {
+	w := newTestWatcher(t)
+	d := newDep("a", hasData("one", 1))
+	require.False(t, w.Watching(d))
+	require.True(t, w.Add(d))
+	require.True(t, w.Watching(d))
+	require.Equal(t, "one", receive(t, w.DataCh()).Data())
+	require.False(t, w.Add(d), "the view exists")
+	require.Equal(t, 1, w.Size())
 }
 
-func TestAdd_stopped(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
+func TestWatcher_remove(t *testing.T) {
+	w := newTestWatcher(t)
+	d := newDep("a", hasData("one", 1))
+	require.False(t, w.Remove(d))
+	require.True(t, w.Add(d))
+	require.True(t, w.Remove(d))
+	require.False(t, w.Watching(d))
+}
 
+func TestWatcher_size(t *testing.T) {
+	w := newTestWatcher(t)
+	require.Zero(t, w.Size())
+	for i := range 10 {
+		require.True(t, w.Add(newDep(strconv.Itoa(i), hasData("one", 1))))
+	}
+	require.Equal(t, 10, w.Size())
 	w.Stop()
-
-	d := &TestDep{}
-	added, err := w.Add(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if added != false {
-		t.Errorf("expected Add to return false when watcher is stopped")
-	}
-
-	if w.Watching(d) {
-		t.Errorf("expected Add not to add dependency when watcher is stopped")
-	}
+	require.Zero(t, w.Size())
 }
 
-func TestAdd_startsViewPoll(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
+func TestWatcher_stop(t *testing.T) {
+	w := newTestWatcher(t)
+	w.Stop()
+	w.Stop()
+	d := newDep("a", hasData("one", 1))
+	require.False(t, w.Add(d))
+	require.False(t, w.Watching(d))
 
-	added, err := w.Add(&TestDep{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if added != true {
-		t.Errorf("expected Add to return true")
-	}
-
-	select {
-	case err := <-w.errCh:
-		t.Fatal(err)
-	case <-w.dataCh:
-		// Got data, which means the poll was started
-	}
+	// The methods of a nil watcher are safe.
+	var none *Watcher
+	none.Stop()
+	require.Nil(t, none.ErrCh())
+	require.Nil(t, none.ServerErrCh())
 }
 
-func TestWatching_notExists(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
-
-	d := &TestDep{}
-	if w.Watching(d) == true {
-		t.Errorf("expected to not be watching")
-	}
+// typedDep is a fakeDep with a different type.
+type typedDep struct {
+	*fakeDep
+	kind dep.Type
 }
 
-func TestWatching_exists(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
+func (d typedDep) Type() dep.Type { return d.kind }
 
-	d := &TestDep{}
-	if _, err := w.Add(d); err != nil {
-		t.Fatal(err)
-	}
-
-	if w.Watching(d) == false {
-		t.Errorf("expected to be watching")
-	}
-}
-
-func TestRemove_exists(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
-
-	d := &TestDep{}
-	if _, err := w.Add(d); err != nil {
-		t.Fatal(err)
-	}
-
-	removed := w.Remove(d)
-	if removed != true {
-		t.Error("expected Remove to return true")
-	}
-
-	if _, ok := w.depViewMap[d.String()]; ok {
-		t.Error("expected dependency to be removed")
-	}
-}
-
-func TestRemove_doesNotExist(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
-
-	removed := w.Remove(&TestDep{})
-	if removed != false {
-		t.Fatal("expected Remove to return false")
-	}
-}
-
-func TestSize_empty(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
-
-	if w.Size() != 0 {
-		t.Errorf("expected %d to be %d", w.Size(), 0)
-	}
-}
-
-func TestSize_returnsNumViews(t *testing.T) {
-	w := NewWatcher(&NewWatcherInput{
-		Clients: dep.NewClientSet(),
-		Once:    true,
-	})
-
-	for i := 0; i < 10; i++ {
-		d := &TestDep{name: fmt.Sprintf("%d", i)}
-		if _, err := w.Add(d); err != nil {
-			t.Fatal(err)
+// Each type of dependency has its own retry function.
+func TestWatcher_retryFunc(t *testing.T) {
+	used := make(chan string, 1)
+	named := func(name string) RetryFunc {
+		return func(int) (bool, time.Duration) {
+			used <- name
+			return false, 0
 		}
 	}
-
-	if w.Size() != 10 {
-		t.Errorf("expected %d to be %d", w.Size(), 10)
+	w := NewWatcher(&NewWatcherInput{
+		Clients:          dep.NewClientSet(),
+		RetryFuncMiso:    named("miso"),
+		RetryFuncOpenBao: named("openbao"),
+		RetryFuncDefault: named("default"),
+	})
+	t.Cleanup(w.Stop)
+	for kind, want := range map[dep.Type]string{
+		dep.TypeMiso: "miso", dep.TypeOpenBao: "openbao", dep.TypeLocal: "default",
+	} {
+		require.True(t, w.Add(typedDep{newDep(want, answer{err: errServer}), kind}))
+		require.Equal(t, want, receive(t, used))
+		require.ErrorIs(t, receive(t, w.ServerErrCh()), errServer)
+		require.ErrorIs(t, receive(t, w.ErrCh()), errServer)
 	}
 }

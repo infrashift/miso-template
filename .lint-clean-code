@@ -7,3 +7,5 @@ signals
 child
 logging
 renderer
+watch
+test

@@ -4,346 +4,192 @@
 package watch
 
 import (
-	"errors"
-	"reflect"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
+
+	dep "github.com/infrashift/miso-template/dependency"
 )
 
-func TestPoll_returnsViewCh(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDep{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	viewCh := make(chan *View)
-	errCh := make(chan error)
-	serverErrCh := make(chan error)
-
-	go view.poll(viewCh, errCh, serverErrCh)
-	defer view.stop()
-
-	select {
-	case <-viewCh:
-		// Got this far, so the test passes
-	case err := <-errCh:
-		t.Errorf("error while polling: %s", err)
-	case <-view.stopCh:
-		t.Errorf("poll received premature stop")
-	}
+// activeView is a view with its channels.
+type activeView struct {
+	view      *View
+	views     chan *View
+	errs      chan error
+	serverErr chan error
+	ended     chan struct{}
 }
 
-func TestPoll_returnsErrCh(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDepFetchError{},
-	})
-	if err != nil {
-		t.Fatal(err)
+func startPoll(t *testing.T, input *NewViewInput) *activeView {
+	t.Helper()
+	p := &activeView{
+		view:      NewView(input),
+		views:     make(chan *View),
+		errs:      make(chan error),
+		serverErr: make(chan error),
+		ended:     make(chan struct{}),
 	}
-
-	viewCh := make(chan *View)
-	errCh := make(chan error)
-	serverErrCh := make(chan error)
-
-	go view.poll(viewCh, errCh, serverErrCh)
-	defer view.stop()
-
-	select {
-	case data := <-viewCh:
-		t.Errorf("expected no data, but got %+v", data)
-	case err := <-errCh:
-		expected := "failed to contact server"
-		select {
-		case <-serverErrCh:
-			t.Errorf("sent server error, expected lookup error")
-		default:
-
-		}
-		if err.Error() != expected {
-			t.Errorf("expected %q to be %q", err.Error(), expected)
-		}
-
-	case <-view.stopCh:
-		t.Errorf("poll received premature stop")
-	}
+	go func() {
+		defer close(p.ended)
+		p.view.poll(p.views, p.errs, p.serverErr)
+	}()
+	return p
 }
 
-func TestPoll_stopsViewStopCh(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDep{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+// retryTimes gives a function that permits a number of retries.
+func retryTimes(count int, sleep time.Duration) RetryFunc {
+	return func(retry int) (bool, time.Duration) { return retry < count, sleep }
+}
 
-	viewCh := make(chan *View)
-	errCh := make(chan error)
-	serverErrCh := make(chan error)
-
-	go view.poll(viewCh, errCh, serverErrCh)
-	view.stop()
-
-	select {
-	case <-viewCh:
-		t.Errorf("expected no data, but received view data")
-	case err := <-errCh:
-		t.Errorf("error while polling: %s", err)
-	case err := <-serverErrCh:
-		t.Errorf("server error while polling : %s", err)
-	case <-time.After(20 * time.Millisecond):
-		// No data was received, test passes
-	}
+func TestPoll_data(t *testing.T) {
+	p := startPoll(t, &NewViewInput{Dependency: newDep("a", hasData("one", 1), hasData("two", 2))})
+	require.Equal(t, "one", receive(t, p.views).Data())
+	data, index := receive(t, p.views).DataAndLastIndex()
+	require.Equal(t, "two", data)
+	require.Equal(t, uint64(2), index)
+	p.view.stop()
+	receive(t, p.ended)
 }
 
 func TestPoll_once(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDep{},
+	p := startPoll(t, &NewViewInput{Dependency: newDep("a", hasData("one", 1), hasData("two", 2)), Once: true})
+	require.Equal(t, "one", receive(t, p.views).Data())
+	receive(t, p.ended)
+}
+
+// Without a retry function, the error goes only to the error channel.
+func TestPoll_error(t *testing.T) {
+	p := startPoll(t, &NewViewInput{Dependency: newDep("a", answer{err: errServer})})
+	require.ErrorIs(t, receive(t, p.errs), errServer)
+	receive(t, p.ended)
+}
+
+func TestPoll_retry(t *testing.T) {
+	p := startPoll(t, &NewViewInput{
+		Dependency: newDep("a", answer{err: errServer}, hasData("one", 1)),
+		RetryFunc:  retryTimes(1, 50*time.Millisecond),
 	})
-	if err != nil {
-		t.Fatal(err)
+	start := time.Now()
+	require.ErrorIs(t, receive(t, p.serverErr), errServer)
+	require.Equal(t, "one", receive(t, p.views).Data())
+	require.GreaterOrEqual(t, time.Since(start), 50*time.Millisecond)
+	p.view.stop()
+	receive(t, p.ended)
+}
+
+func TestPoll_lastRetry(t *testing.T) {
+	p := startPoll(t, &NewViewInput{
+		Dependency: newDep("a", answer{err: errServer}),
+		RetryFunc:  retryTimes(2, time.Millisecond),
+	})
+	for range 3 {
+		require.ErrorIs(t, receive(t, p.serverErr), errServer)
 	}
+	require.ErrorIs(t, receive(t, p.errs), errServer)
+	receive(t, p.ended)
+}
 
-	viewCh := make(chan *View)
-	errCh := make(chan error)
-	serverErrCh := make(chan error)
-
-	go view.poll(viewCh, errCh, serverErrCh)
-	defer view.stop()
-
-	select {
-	case <-viewCh:
-		// Got this far, so the test passes
-	case err := <-errCh:
-		t.Errorf("error while polling: %s", err)
-	case <-view.stopCh:
-		t.Errorf("poll received premature stop")
+// After a response, the view has all its retries again.
+func TestPoll_responseResetsRetries(t *testing.T) {
+	broken := answer{err: errServer}
+	p := startPoll(t, &NewViewInput{
+		Dependency: newDep("a", broken, hasData("one", 1), broken, hasData("two", 2)),
+		RetryFunc:  retryTimes(1, time.Millisecond),
+	})
+	for _, want := range []string{"one", "two"} {
+		require.ErrorIs(t, receive(t, p.serverErr), errServer)
+		require.Equal(t, want, receive(t, p.views).Data())
 	}
+	p.view.stop()
+	receive(t, p.ended)
+}
 
-	select {
-	case <-viewCh:
-		t.Errorf("expected no data (should have stopped), but received view data")
-	case err := <-errCh:
-		t.Errorf("error while polling: %s", err)
-	case err := <-serverErrCh:
-		t.Errorf("server error while polling: %s", err)
-	case <-view.stopCh:
-		t.Errorf("poll received premature stop")
-	case <-time.After(20 * time.Millisecond):
-		// No data in 0.2s, so the test passes
+// The end of a token lease does not go to the error channel.
+func TestPoll_leaseExpired(t *testing.T) {
+	p := startPoll(t, &NewViewInput{Dependency: newDep("a", answer{err: dep.ErrLeaseExpired})})
+	receive(t, p.ended)
+	requireQuiet(t, p.errs)
+}
+
+// A view must stop when no code reads its channels.
+func TestPoll_stop(t *testing.T) {
+	blocked := newDep("blocked")
+	blocked.block = make(chan struct{})
+	for name, input := range map[string]*NewViewInput{
+		"data":         {Dependency: newDep("a", hasData("one", 1))},
+		"error":        {Dependency: newDep("a", answer{err: errServer})},
+		"server error": {Dependency: newDep("a", answer{err: errServer}), RetryFunc: retryTimes(1, 0)},
+		"fetch":        {Dependency: blocked},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := startPoll(t, input)
+			time.Sleep(20 * time.Millisecond)
+			p.view.stop()
+			receive(t, p.ended)
+		})
+	}
+	t.Run("retry", func(t *testing.T) {
+		p := startPoll(t, &NewViewInput{
+			Dependency: newDep("a", answer{err: errServer}), RetryFunc: retryTimes(1, time.Hour),
+		})
+		require.ErrorIs(t, receive(t, p.serverErr), errServer)
+		p.view.stop()
+		receive(t, p.ended)
+		requireQuiet(t, p.errs)
+	})
+}
+
+func TestFetch(t *testing.T) {
+	missing := answer{meta: &dep.ResponseMetadata{LastIndex: 1, BlockOnNil: true}}
+	stale := hasData("stale", 1)
+	stale.meta.LastContact = 50 * time.Millisecond
+	cases := []struct {
+		name  string
+		input *NewViewInput
+		want  any
+		err   string
+	}{
+		{"data", &NewViewInput{Dependency: newDep("a", hasData("one", 1))}, "one", ""},
+		{"nil data", &NewViewInput{Dependency: newDep("a", hasData(nil, 1))}, nil, ""},
+		{"error", &NewViewInput{Dependency: newDep("a", answer{err: errServer})}, nil, errServer.Error()},
+		{"no metadata", &NewViewInput{Dependency: newDep("a", answer{data: "one"})}, nil, "nil response metadata"},
+		{"wait for data", &NewViewInput{Dependency: newDep("a", missing, hasData("one", 2))}, "one", ""},
+		{"lower index", &NewViewInput{Dependency: newDep("a", missing, hasData("one", 0), hasData("two", 1))}, "two", ""},
+		{"stale", &NewViewInput{Dependency: newDep("a", stale, hasData("fresh", 1)), MaxStale: 10 * time.Millisecond}, "fresh", ""},
+		{"permitted stale", &NewViewInput{Dependency: newDep("a", stale), MaxStale: time.Second}, "stale", ""},
+		{"no lookup", &NewViewInput{Dependency: newDep("a", missing), FailLookupErrors: true}, nil, errLookup.Error()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			view := NewView(tc.input)
+			err := view.fetch()
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, view.Data())
+		})
 	}
 }
 
-func TestPoll_retries(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDepRetry{},
-		RetryFunc: func(retry int) (bool, time.Duration) {
-			return retry < 1, 250 * time.Millisecond
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	viewCh := make(chan *View)
-	errCh := make(chan error)
-	serverErrCh := make(chan error)
-
-	go view.poll(viewCh, errCh, serverErrCh)
-	defer view.stop()
-
-	select {
-	case <-viewCh:
-		t.Errorf("should not have gotten data yet")
-	case <-time.After(100 * time.Millisecond):
-	}
-
-	// need to receive error to avoid timeout
-	<-serverErrCh
-
-	select {
-	case <-viewCh:
-		// Got this far, so the test passes
-	case err := <-errCh:
-		t.Errorf("error while polling: %s", err)
-	case <-view.stopCh:
-		t.Errorf("poll received premature stop")
-	case <-time.After(2 * time.Second):
-		t.Fatalf("timeout")
-	}
-}
-
-func TestFetch_resetRetries(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDepSameIndex{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	doneCh := make(chan struct{})
-	successCh := make(chan struct{})
-	errCh := make(chan error)
-
-	go view.fetch(doneCh, successCh, errCh)
-
-	select {
-	case <-successCh:
-	case <-doneCh:
-		t.Error("should not be done")
-	case err := <-errCh:
-		t.Errorf("error while fetching: %s", err)
-	}
-}
-
-func TestFetch_failedLookupError(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency:       &TestDepBlock{},
-		FailLookupErrors: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	doneCh := make(chan struct{})
-	successCh := make(chan struct{})
-	errCh := make(chan error)
-
-	go view.fetch(doneCh, successCh, errCh)
-
-	select {
-	case <-time.After(time.Millisecond):
-		t.Errorf("timeout")
-	case <-doneCh:
-		t.Error("should not be done")
-	case err := <-errCh:
-		if !errors.Is(err, errLookup) {
-			t.Errorf("error while fetching: %s", err)
-		}
-	}
-}
-
-func TestFetch_maxStale(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDepStale{},
-		MaxStale:   10 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	doneCh := make(chan struct{})
-	successCh := make(chan struct{})
-	errCh := make(chan error)
-
-	go view.fetch(doneCh, successCh, errCh)
-
-	select {
-	case <-doneCh:
-		expected := "this is some fresh data"
-		if !reflect.DeepEqual(view.Data(), expected) {
-			t.Errorf("expected %q to be %q", view.Data(), expected)
-		}
-	case err := <-errCh:
-		t.Errorf("error while fetching: %s", err)
-	}
-}
-
-func TestFetch_savesView(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDep{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	doneCh := make(chan struct{})
-	successCh := make(chan struct{})
-	errCh := make(chan error)
-
-	go view.fetch(doneCh, successCh, errCh)
-
-	select {
-	case <-doneCh:
-		expected := "this is some data"
-		if !reflect.DeepEqual(view.Data(), expected) {
-			t.Errorf("expected %q to be %q", view.Data(), expected)
-		}
-	case err := <-errCh:
-		t.Errorf("error while fetching: %s", err)
-	}
-}
-
-func TestFetch_returnsErrCh(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDepFetchError{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	doneCh := make(chan struct{})
-	successCh := make(chan struct{})
-	errCh := make(chan error)
-
-	go view.fetch(doneCh, successCh, errCh)
-
-	select {
-	case <-doneCh:
-		t.Errorf("expected error, but received doneCh")
-	case err := <-errCh:
-		expected := "failed to contact server"
-		if err.Error() != expected {
-			t.Fatalf("expected error %q to be %q", err.Error(), expected)
-		}
-	}
-}
-
-func TestStop_stopsPolling(t *testing.T) {
-	view, err := NewView(&NewViewInput{
-		Dependency: &TestDep{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	viewCh := make(chan *View)
-	errCh := make(chan error)
-	serverErrCh := make(chan error)
-
-	go view.poll(viewCh, errCh, serverErrCh)
-	view.stop()
-
-	select {
-	case v := <-viewCh:
-		t.Errorf("got unexpected view: %#v", v)
-	case err := <-errCh:
-		t.Error(err)
-	case err := <-serverErrCh:
-		t.Error(err)
-	case <-view.stopCh:
-		// Successfully stopped
-	}
+// After stale data, the view asks the leader.
+func TestFetch_staleOptions(t *testing.T) {
+	stale := hasData("stale", 1)
+	stale.meta.LastContact = time.Minute
+	fake := newDep("a", stale, hasData("fresh", 7))
+	view := NewView(&NewViewInput{Dependency: fake, MaxStale: time.Second, BlockQueryWaitTime: time.Hour})
+	require.NoError(t, view.fetch())
+	require.Equal(t, []dep.QueryOptions{
+		{AllowStale: true, WaitTime: time.Hour},
+		{AllowStale: false, WaitTime: time.Hour},
+	}, fake.options)
 }
 
 func TestRateLimiter(t *testing.T) {
-	// test for rate limiting delay working
-	elapsed := minDelayBetweenUpdates / 2 // simulate time passing
-	start := time.Now().Add(-elapsed)     // add negative to subtract
-	dur := rateLimiter(start)             // should close to elapsed
-	if dur <= 0 {
-		t.Errorf("rate limiting duration should be > 0, found: %v", dur)
-	}
-	if dur > minDelayBetweenUpdates {
-		t.Errorf("rate limiting duration extected to be < %v, found %v",
-			minDelayBetweenUpdates, dur)
-	}
-	// test that you get 0 when enough time is past
-	elapsed = minDelayBetweenUpdates // simulate time passing
-	start = time.Now().Add(-elapsed) // add negative to subtract
-	dur = rateLimiter(start)         // should be 0
-	if dur != 0 {
-		t.Errorf("rate limiting duration should be 0, found: %v", dur)
-	}
+	dur := rateLimiter(time.Now().Add(-minDelayBetweenUpdates / 2))
+	require.Positive(t, dur)
+	require.LessOrEqual(t, dur, minDelayBetweenUpdates)
+	require.Zero(t, rateLimiter(time.Now().Add(-minDelayBetweenUpdates)))
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/infrashift/openmiso/api"
 )
 
+// Tenancy is a partition and a namespace.
 type Tenancy struct {
 	Partition string
 	Namespace string
@@ -56,52 +57,55 @@ func (t *TenancyHelper) Tenancy(s string) *Tenancy {
 	}
 }
 
+// AppendTenancyInfo adds the namespace and the partition to the name of a test.
 func (t *TenancyHelper) AppendTenancyInfo(name string, tenancy *Tenancy) string {
 	return fmt.Sprintf("%s_%s_Namespace_%s_Partition", name, tenancy.Namespace, tenancy.Partition)
 }
 
-func (t *TenancyHelper) RunWithTenancies(testFunc func(tenancy *Tenancy), test *testing.T, testName string) {
+// RunWithTenancies runs a test for each tenancy.
+func (t *TenancyHelper) RunWithTenancies(testFunc func(tenancy *Tenancy), test *testing.T, testName string) { // semscope: allow(NASA-P10-09) a test is a function
 	for _, tenancy := range t.TestTenancies() {
-		test.Run(t.AppendTenancyInfo(testName, tenancy), func(t *testing.T) {
+		test.Run(t.AppendTenancyInfo(testName, tenancy), func(*testing.T) {
 			testFunc(tenancy)
 		})
 	}
 }
 
-func (t *TenancyHelper) GenerateTenancyTests(generationFunc func(tenancy *Tenancy) []interface{}) []interface{} {
-	cases := make([]interface{}, 0)
-	for _, tenancy := range t.TestTenancies() {
-		cases = append(cases, generationFunc(tenancy)...)
-	}
-	return cases
+// CaseFunc gives the test cases for a tenancy.
+type CaseFunc func(tenancy *Tenancy) []any // semscope: allow(NASA-P10-09) the cases of a test are different for each tenancy
+
+// GenerateTenancyTests gives the test cases for all the tenancies.
+func (t *TenancyHelper) GenerateTenancyTests(cases CaseFunc) []any {
+	return append(t.GenerateDefaultTenancyTests(cases), t.GenerateNonDefaultTenancyTests(cases)...)
 }
 
-func (t *TenancyHelper) GenerateNonDefaultTenancyTests(generationFunc func(tenancy *Tenancy) []interface{}) []interface{} {
-	cases := make([]interface{}, 0)
+// GenerateNonDefaultTenancyTests gives the test cases for the tenancies that are
+// not in the default partition.
+func (t *TenancyHelper) GenerateNonDefaultTenancyTests(cases CaseFunc) []any {
+	return t.generate(cases, false)
+}
+
+// GenerateDefaultTenancyTests gives the test cases for the tenancies in the
+// default partition.
+func (t *TenancyHelper) GenerateDefaultTenancyTests(cases CaseFunc) []any {
+	return t.generate(cases, true)
+}
+
+func (t *TenancyHelper) generate(cases CaseFunc, inDefault bool) []any {
+	var all []any
 	for _, tenancy := range t.TestTenancies() {
-		if tenancy.Partition != "default" {
-			cases = append(cases, generationFunc(tenancy)...)
+		if (tenancy.Partition == "default") == inDefault {
+			all = append(all, cases(tenancy)...)
 		}
 	}
-	return cases
+	return all
 }
 
-func (t *TenancyHelper) GenerateDefaultTenancyTests(generationFunc func(tenancy *Tenancy) []interface{}) []interface{} {
-	cases := make([]interface{}, 0)
+// GetUniquePartitions gives each partition of the tenancies one time.
+func (t *TenancyHelper) GetUniquePartitions() map[api.Partition]any {
+	partitions := make(map[api.Partition]any)
 	for _, tenancy := range t.TestTenancies() {
-		if tenancy.Partition == "default" {
-			cases = append(cases, generationFunc(tenancy)...)
-		}
-	}
-	return cases
-}
-
-func (t *TenancyHelper) GetUniquePartitions() map[api.Partition]interface{} {
-	partitions := make(map[api.Partition]interface{})
-	for _, tenancy := range t.TestTenancies() {
-		partitions[api.Partition{
-			Name: tenancy.Partition,
-		}] = nil
+		partitions[api.Partition{Name: tenancy.Partition}] = nil
 	}
 	return partitions
 }

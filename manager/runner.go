@@ -246,12 +246,12 @@ func NewRunner(config *config.Config, dry bool) (*Runner, error) {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
 	// needs to be run early to do initial token handling
-	runner.openbaoTokenWatcher, err = watch.OpenBaoTokenWatcher(
-		clients, config.OpenBao, runner.DoneCh)
+	runner.openbaoTokenWatcher, err = watch.OpenBaoTokenWatcher(clients, config.OpenBao)
 	if err != nil {
 		return nil, err
 	}
 	if err := runner.init(clients); err != nil {
+		runner.openbaoTokenWatcher.Stop()
 		return nil, err
 	}
 	runner.finalConfigCopy = *runner.config.Copy()
@@ -908,9 +908,7 @@ func (r *Runner) watchMissing(event *RenderEvent, result *template.ExecuteResult
 		// With deduplication, the leader gets the data. But it does not share each
 		// type of dependency.
 		if isLeader || !d.CanShare() {
-			if _, err := r.watcher.Add(d); err != nil {
-				log.Printf("[ERR] (runner) failed to watch %s: %v", d, err)
-			}
+			r.watcher.Add(d)
 		}
 	}
 	return missing.Len() == 0
@@ -1445,18 +1443,15 @@ func newWatcher(c *config.Config, clients *dep.ClientSet) *watch.Watcher {
 	log.Printf("[INFO] (runner) creating watcher")
 
 	return watch.NewWatcher(&watch.NewWatcherInput{
-		Clients:               clients,
-		MaxStale:              config.TimeDurationVal(c.MaxStale),
-		Once:                  c.Once,
-		BlockQueryWaitTime:    config.TimeDurationVal(c.BlockQueryWaitTime),
-		RenewOpenBao:          clients.OpenBao().Token() != "" && config.BoolVal(c.OpenBao.RenewToken),
-		OpenBaoAgentTokenFile: config.StringVal(c.OpenBao.OpenBaoAgentTokenFile),
-		RetryFuncMiso:         watch.RetryFunc(c.Miso.Retry.RetryFunc()),
-		FailLookupErrors:      c.ErrOnFailedLookup,
+		Clients:            clients,
+		MaxStale:           config.TimeDurationVal(c.MaxStale),
+		Once:               c.Once,
+		BlockQueryWaitTime: config.TimeDurationVal(c.BlockQueryWaitTime),
+		RetryFuncMiso:      watch.RetryFunc(c.Miso.Retry.RetryFunc()),
+		FailLookupErrors:   c.ErrOnFailedLookup,
 		// TODO: Add a reasonable default retry - right now this only affects
 		// "local" dependencies like reading a file from disk.
 		RetryFuncDefault: nil,
 		RetryFuncOpenBao: watch.RetryFunc(c.OpenBao.Retry.RetryFunc()),
-		OpenBaoToken:     clients.OpenBao().Token(),
 	})
 }

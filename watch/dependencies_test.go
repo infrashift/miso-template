@@ -4,173 +4,80 @@
 package watch
 
 import (
-	"fmt"
-	"sync"
+	"errors"
+	"testing"
 	"time"
 
 	dep "github.com/infrashift/miso-template/dependency"
 )
 
-// TestDep is a special dependency that does not actually speaks to a server.
-type TestDep struct {
-	name string
+// answer is one response of a fakeDep.
+type answer struct {
+	data any
+	meta *dep.ResponseMetadata
+	err  error
 }
 
-func (d *TestDep) Fetch(clients *dep.ClientSet, opts *dep.QueryOptions) (interface{}, *dep.ResponseMetadata, error) {
-	time.Sleep(time.Millisecond)
-	data := "this is some data"
-	rm := &dep.ResponseMetadata{LastIndex: 1}
-	return data, rm, nil
-}
+// errServer is the error of a fakeDep that has no connection.
+var errServer = errors.New("failed to contact server") // semscope: allow(NASA-P10-06) a sentinel error
 
-func (d *TestDep) CanShare() bool {
-	return true
-}
-
-func (d *TestDep) String() string {
-	return fmt.Sprintf("test_dep(%s)", d.name)
-}
-
-func (d *TestDep) Stop() {}
-
-func (d *TestDep) Type() dep.Type {
-	return dep.TypeLocal
-}
-
-// TestDepStale is a special dependency that can be used to test what happens when
-// stale data is permitted.
-type TestDepStale struct {
-	name string
-}
-
-// Fetch is used to implement the dependency interface.
-func (d *TestDepStale) Fetch(clients *dep.ClientSet, opts *dep.QueryOptions) (interface{}, *dep.ResponseMetadata, error) {
-	time.Sleep(time.Millisecond)
-
-	if opts == nil {
-		opts = &dep.QueryOptions{}
-	}
-
-	if opts.AllowStale {
-		data := "this is some stale data"
-		rm := &dep.ResponseMetadata{LastIndex: 1, LastContact: 50 * time.Millisecond}
-		return data, rm, nil
-	}
-
-	data := "this is some fresh data"
-	rm := &dep.ResponseMetadata{LastIndex: 1}
-	return data, rm, nil
-}
-
-func (d *TestDepStale) CanShare() bool {
-	return true
-}
-
-func (d *TestDepStale) String() string {
-	return fmt.Sprintf("test_dep_stale(%s)", d.name)
-}
-
-func (d *TestDepStale) Stop() {}
-
-func (d *TestDepStale) Type() dep.Type {
-	return dep.TypeLocal
-}
-
-// TestDepFetchError is a special dependency that returns an error while fetching.
-type TestDepFetchError struct {
-	name string
-}
-
-func (d *TestDepFetchError) Fetch(clients *dep.ClientSet, opts *dep.QueryOptions) (interface{}, *dep.ResponseMetadata, error) {
-	time.Sleep(time.Millisecond)
-	return nil, nil, fmt.Errorf("failed to contact server")
-}
-
-func (d *TestDepFetchError) CanShare() bool {
-	return true
-}
-
-func (d *TestDepFetchError) String() string {
-	return fmt.Sprintf("test_dep_fetch_error(%s)", d.name)
-}
-
-func (d *TestDepFetchError) Stop() {}
-
-func (d *TestDepFetchError) Type() dep.Type {
-	return dep.TypeLocal
-}
-
-var _ dep.Dependency = (*TestDepSameIndex)(nil)
-
-type TestDepSameIndex struct{}
-
-func (d *TestDepSameIndex) Fetch(clients *dep.ClientSet, opts *dep.QueryOptions) (interface{}, *dep.ResponseMetadata, error) {
-	meta := &dep.ResponseMetadata{LastIndex: 100}
-	return nil, meta, nil
-}
-
-func (d *TestDepSameIndex) CanShare() bool {
-	return true
-}
-
-func (d *TestDepSameIndex) Stop() {}
-
-func (d *TestDepSameIndex) String() string {
-	return "test_dep_same_index"
-}
-
-func (d *TestDepSameIndex) Type() dep.Type {
-	return dep.TypeLocal
-}
-
-// TestDepRetry is a special dependency that errors on the first fetch and
-// succeeds on subsequent fetches.
-type TestDepRetry struct {
-	sync.Mutex
+// fakeDep is a dependency without a server. It gives its answers in sequence
+// and then repeats the last one. Only one fetch can use it.
+type fakeDep struct {
 	name    string
-	retried bool
+	answers []answer
+	options []dep.QueryOptions
+	block   chan struct{}
 }
 
-func (d *TestDepRetry) Fetch(clients *dep.ClientSet, opts *dep.QueryOptions) (interface{}, *dep.ResponseMetadata, error) {
-	time.Sleep(time.Millisecond)
+func newDep(name string, answers ...answer) *fakeDep {
+	return &fakeDep{name: name, answers: answers}
+}
 
-	d.Lock()
-	defer d.Unlock()
+// hasData gives an answer with data and an index.
+func hasData(data any, index uint64) answer {
+	return answer{data: data, meta: &dep.ResponseMetadata{LastIndex: index}}
+}
 
-	if d.retried {
-		data := "this is some data"
-		rm := &dep.ResponseMetadata{LastIndex: 1}
-		return data, rm, nil
+func (d *fakeDep) Fetch(_ *dep.ClientSet, opts *dep.QueryOptions) (any, *dep.ResponseMetadata, error) {
+	if d.block != nil {
+		<-d.block
+		return nil, nil, dep.ErrStopped
 	}
-
-	d.retried = true
-	return nil, nil, fmt.Errorf("failed to contact server (try again)")
+	time.Sleep(time.Millisecond)
+	next := d.answers[min(len(d.options), len(d.answers)-1)]
+	d.options = append(d.options, *opts)
+	return next.data, next.meta, next.err
 }
 
-func (d *TestDepRetry) CanShare() bool {
-	return true
+func (d *fakeDep) CanShare() bool { return true }
+func (d *fakeDep) String() string { return "fake(" + d.name + ")" }
+func (d *fakeDep) Type() dep.Type { return dep.TypeLocal }
+
+func (d *fakeDep) Stop() {
+	if d.block != nil {
+		close(d.block)
+	}
 }
 
-func (d *TestDepRetry) String() string {
-	return fmt.Sprintf("test_dep_retry(%s)", d.name)
+// receive gets the next value of the channel.
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(10 * time.Second):
+		t.Fatal("no value after 10 s")
+		panic("unreachable") //nolint:forbidigo // Fatal does not return.
+	}
 }
 
-func (d *TestDepRetry) Stop() {}
-
-func (d *TestDepRetry) Type() dep.Type {
-	return dep.TypeLocal
-}
-
-// TestDepBlock is a dependency that think's its blocking
-type TestDepBlock struct {
-	TestDep
-}
-
-func (d *TestDepBlock) Fetch(clients *dep.ClientSet, opts *dep.QueryOptions) (interface{}, *dep.ResponseMetadata, error) {
-	meta := &dep.ResponseMetadata{LastIndex: 100, BlockOnNil: true}
-	return nil, meta, nil
-}
-
-func (d *TestDepBlock) String() string {
-	return "test_dep_block"
+// requireQuiet makes sure that the channel gets no value for a short time.
+func requireQuiet[T any](t *testing.T, ch <-chan T) {
+	t.Helper()
+	select {
+	case value := <-ch:
+		t.Fatalf("unexpected value: %v", value)
+	case <-time.After(30 * time.Millisecond):
+	}
 }

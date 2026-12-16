@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,11 +24,6 @@ import (
 const (
 	openbaoAddr  = "http://127.0.0.1:8200"
 	openbaoToken = "a_token"
-)
-
-var (
-	testClients *dep.ClientSet
-	tokenRoleId string
 )
 
 func TestMain(m *testing.M) {
@@ -50,73 +44,54 @@ func main(m *testing.M) int {
 		}
 	}()
 
+	if err := setUpAppRole(); err != nil {
+		fmt.Fprintln(os.Stderr, "openbao approle:", err)
+		return 1
+	}
+	return m.Run()
+}
+
+// setUpAppRole makes a role, so that the OpenBao agent can log in.
+func setUpAppRole() error {
 	clients := dep.NewClientSet()
 	if err := clients.CreateOpenBaoClient(&dep.CreateOpenBaoClientInput{
 		Address: openbaoAddr,
 		Token:   openbaoToken,
 	}); err != nil {
-		panic(err)
+		return err
 	}
-
-	testClients = clients
-	tokenRoleId = openbaoTokenSetup(clients)
-
-	return m.Run()
-}
-
-// Sets up approle auto-auth for token generation/testing
-func openbaoTokenSetup(clients *dep.ClientSet) string {
-	vc := clients.OpenBao()
-
-	// OpenBao auth enable approle
-	err := vc.Sys().EnableAuthWithOptions("approle",
-		&api.MountInput{
-			Type: "approle",
-		})
-	if err != nil && !strings.Contains(err.Error(), "path is already in use") {
-		panic(err)
+	client := clients.OpenBao()
+	if err := client.Sys().EnableAuthWithOptions("approle", &api.MountInput{Type: "approle"}); err != nil {
+		return err
 	}
-
-	// OpenBao policy write foo 'path ...'
-	err = vc.Sys().PutPolicy("foo",
-		`path "secret/data/foo" { capabilities = ["read"] }`)
-	if err != nil {
-		panic(err)
+	if err := client.Sys().PutPolicy("foo", `path "secret/data/foo" { capabilities = ["read"] }`); err != nil {
+		return err
 	}
-
-	// OpenBao write auth/approle/role/foo ...
-	_, err = vc.Logical().Write("auth/approle/role/foo",
-		map[string]interface{}{
-			"token_policies":     "foo",
-			"secret_id_num_uses": 100,
-			"secret_id_ttl":      "5m",
-			"token_num_users":    10,
-			"token_ttl":          "7m",
-			"token_max_ttl":      "10m",
-		})
-	if err != nil {
-		panic(err)
-	}
-
-	var sec *api.Secret
-	// OpenBao read -field=role_id auth/approle/role/foo/role-id
-	sec, err = vc.Logical().Read("auth/approle/role/foo/role-id")
-	if err != nil {
-		panic(err)
-	}
-	role_id := sec.Data["role_id"]
-	return role_id.(string)
+	_, err := client.Logical().Write("auth/approle/role/foo", map[string]any{
+		"token_policies":     "foo",
+		"secret_id_num_uses": 100,
+		"secret_id_ttl":      "5m",
+		"token_num_uses":     10,
+		"token_ttl":          "7m",
+		"token_max_ttl":      "10m",
+	})
+	return err
 }
 
 // runOpenBaoAgent starts an OpenBao agent that gets one token. It returns the
 // path of the file with the token.
-func runOpenBaoAgent(t *testing.T, clients *dep.ClientSet, roleID string) string {
+func runOpenBaoAgent(t *testing.T, clients *dep.ClientSet) string {
 	t.Helper()
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "token.txt")
 	roleIDPath := filepath.Join(dir, "roleid")
 	secretIDPath := filepath.Join(dir, "secretid")
 	configPath := filepath.Join(dir, "openbao-agent-config.json")
+
+	role, err := clients.OpenBao().Logical().Read("auth/approle/role/foo/role-id")
+	require.NoError(t, err)
+	roleID, ok := role.Data["role_id"].(string)
+	require.True(t, ok, "the response must contain a role_id")
 
 	// Each run of the agent needs a new secret_id.
 	sec, err := clients.OpenBao().Logical().Write("auth/approle/role/foo/secret-id", nil)

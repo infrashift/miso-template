@@ -5,17 +5,17 @@ package watch
 
 import (
 	"errors"
-	"fmt"
 	"log"
-	"math/rand"
+	"math/rand/v2"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	dep "github.com/infrashift/miso-template/dependency"
 )
 
-var errLookup = fmt.Errorf("lookup error")
+var errLookup = errors.New("lookup error") // semscope: allow(NASA-P10-06) a sentinel error
 
 // View is a representation of a Dependency and the most recent data it has
 // received from Miso.
@@ -30,7 +30,7 @@ type View struct {
 	// data is the newest data from OpenMiso for this View. The fields below
 	// protect it and give its state.
 	dataLock     sync.RWMutex
-	data         interface{}
+	data         any
 	receivedData bool
 	lastIndex    uint64
 
@@ -49,6 +49,9 @@ type View struct {
 	// retryFunc is the function to invoke on failure to determine if a retry
 	// should be attempted.
 	retryFunc RetryFunc
+
+	// retries is the number of retries after the last response.
+	retries atomic.Int32
 
 	// stopCh is used to stop polling on this View
 	stopCh chan struct{}
@@ -83,7 +86,7 @@ type NewViewInput struct {
 }
 
 // NewView constructs a new view with the given inputs.
-func NewView(i *NewViewInput) (*View, error) {
+func NewView(i *NewViewInput) *View {
 	return &View{
 		dependency:         i.Dependency,
 		clients:            i.Clients,
@@ -93,7 +96,7 @@ func NewView(i *NewViewInput) (*View, error) {
 		failLookupErrors:   i.FailLookupErrors,
 		retryFunc:          i.RetryFunc,
 		stopCh:             make(chan struct{}, 1),
-	}, nil
+	}
 }
 
 // Dependency returns the dependency attached to this View.
@@ -102,7 +105,7 @@ func (v *View) Dependency() dep.Dependency {
 }
 
 // Data returns the most-recently-received data from OpenMiso for this View.
-func (v *View) Data() interface{} {
+func (v *View) Data() any {
 	v.dataLock.RLock()
 	defer v.dataLock.RUnlock()
 	return v.data
@@ -111,7 +114,7 @@ func (v *View) Data() interface{} {
 // DataAndLastIndex returns the most-recently-received data from OpenMiso for
 // this view, along with the last index. This is atomic so you will get the
 // index that goes with the data you are fetching.
-func (v *View) DataAndLastIndex() (interface{}, uint64) {
+func (v *View) DataAndLastIndex() (data any, lastIndex uint64) {
 	v.dataLock.RLock()
 	defer v.dataLock.RUnlock()
 	return v.data, v.lastIndex
@@ -128,194 +131,182 @@ func (v *View) active() bool {
 }
 
 // poll gets data from OpenMiso with the fetch function until the view stops. It
-// stops immediately, also while fetch waits for a response.
-func (v *View) poll(viewCh chan<- *View, errCh chan<- error, serverErrCh chan<- error) {
-	var retries int
-
+// stops immediately, also while fetch waits for a response. After an error it
+// tries again, as the retry function tells it. If serverErrCh is not nil, poll
+// also sends each error there.
+func (v *View) poll(viewCh chan<- *View, errCh, serverErrCh chan<- error) {
 	for v.active() {
-		doneCh := make(chan struct{}, 1)
-		successCh := make(chan struct{}, 1)
-		fetchErrCh := make(chan error, 1)
-		go v.fetch(doneCh, successCh, fetchErrCh)
+		result := make(chan error, 1)
+		go func() { result <- v.fetch() }()
 
-	WAIT:
+		var err error
 		select {
-		case <-doneCh:
-			// Reset the retry to avoid exponentially incrementing retries when we
-			// have some successful requests
-			retries = 0
-
-			log.Printf("[TRACE] (view) %s received data", v.dependency)
-			select {
-			case <-v.stopCh:
-				return
-			case viewCh <- v:
-			}
-
-			// If we are operating in once mode, do not loop - we received data at
-			// least once which is the API promise here.
-			if v.once {
-				return
-			}
-		case <-successCh:
-			// We successfully received a non-error response from the server. This
-			// does not mean we have data (that's dataCh's job), but rather this
-			// just resets the counter indicating we communicated successfully. For
-			// example, OpenMiso make have an outage, but when it returns, the view
-			// is unchanged. We have to reset the counter retries, but not update the
-			// actual template.
-			log.Printf("[TRACE] (view) %s successful contact, resetting retries", v.dependency)
-			retries = 0
-			goto WAIT
-		case err := <-fetchErrCh:
-			if !errors.Is(err, errLookup) && v.retryFunc != nil {
-				retry, sleep := v.retryFunc(retries)
-				serverErrCh <- err
-				if retry {
-					log.Printf("[WARN] (view) %s (retry attempt %d after %q)",
-						err, retries+1, sleep)
-					select {
-					case <-time.After(sleep):
-						retries++
-						continue
-					case <-v.stopCh:
-						return
-					}
-				}
-				log.Printf("[ERR] (view) %s (exceeded maximum retries)", err)
-			}
-
-			// Push the error back up to the watcher
-			select {
-			case <-v.stopCh:
-				return
-			case errCh <- err:
-				return
-			}
 		case <-v.stopCh:
-			log.Printf("[TRACE] (view) %s stopping poll (received on view stopCh)", v.dependency)
+			log.Printf("[TRACE] (view) %s stopped", v.dependency)
+			return
+		case err = <-result:
+		}
+
+		switch {
+		case errors.Is(err, dep.ErrStopped):
+			log.Printf("[TRACE] (view) %s reported stop", v.dependency)
+			return
+		case err == nil:
+			log.Printf("[TRACE] (view) %s received data", v.dependency)
+			if !send(v.stopCh, viewCh, v) || v.once {
+				return
+			}
+		case !v.waitForRetry(err, serverErrCh):
+			v.reportEnd(err, errCh)
 			return
 		}
 	}
 }
 
-// fetch queries the OpenMiso instance for the attached dependency. This API
-// promises that either data will be written to doneCh or an error will be
-// written to errCh. It is designed to be run in a goroutine that selects the
-// result of doneCh and errCh. It is assumed that only one instance of fetch
-// is running per View and therefore no locking or mutexes are used.
-func (v *View) fetch(doneCh, successCh chan<- struct{}, errCh chan<- error) {
-	log.Printf("[TRACE] (view) %s starting fetch", v.dependency)
-
-	var allowStale bool
-	if v.maxStale != 0 {
-		allowStale = true
+// waitForRetry waits for the time that the retry function gives. It reports
+// false when there are no more retries.
+func (v *View) waitForRetry(err error, serverErrCh chan<- error) bool {
+	if errors.Is(err, errLookup) || v.retryFunc == nil {
+		return false
 	}
+	count := int(v.retries.Load())
+	retry, sleep := v.retryFunc(count)
+	if serverErrCh != nil && !send(v.stopCh, serverErrCh, err) {
+		return false
+	}
+	if !retry {
+		log.Printf("[ERR] (view) %s (exceeded maximum retries)", err)
+		return false
+	}
+	log.Printf("[WARN] (view) %s (retry attempt %d after %q)", err, count+1, sleep)
+	v.retries.Add(1)
+	return v.pause(sleep)
+}
 
-	firstLoop := true // to disable rate limiting on first pass
-	// A reload of Miso Template stops the view, and then this loop must stop.
+// reportEnd sends the last error to the watcher. The end of a token lease is not
+// an error of the program, because OpenBao cannot renew each token. When a token
+// is not valid, the queries that use it give an error.
+func (v *View) reportEnd(err error, errCh chan<- error) {
+	if !v.active() {
+		return
+	}
+	if errors.Is(err, dep.ErrLeaseExpired) {
+		log.Printf("[WARN] (view) %s: the program does not renew the token again", v.dependency)
+		return
+	}
+	send(v.stopCh, errCh, err)
+}
+
+// send sends a value, if the view does not stop first.
+func send[T any](stopCh <-chan struct{}, ch chan<- T, value T) bool {
+	select {
+	case <-stopCh:
+		return false
+	case ch <- value:
+		return true
+	}
+}
+
+// pause waits for the duration. It reports false if the view stops first.
+func (v *View) pause(d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-v.stopCh:
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// fetch asks the dependency for data until there is new data or an error. Only
+// one fetch can run for a view.
+func (v *View) fetch() error {
+	log.Printf("[TRACE] (view) %s starting fetch", v.dependency)
+	allowStale := v.maxStale != 0
+	first := true // There is no rate limit for the first query.
+
 	for v.active() {
-		start := time.Now() // for rateLimiter below
-
+		start := time.Now()
 		data, rm, err := v.dependency.Fetch(v.clients, &dep.QueryOptions{
 			AllowStale: allowStale,
 			WaitTime:   v.blockQueryWaitTime,
 			WaitIndex:  v.lastIndex,
 		})
 		if err != nil {
-			if err == dep.ErrStopped {
-				log.Printf("[TRACE] (view) %s reported stop", v.dependency)
-			} else {
-				errCh <- err
-			}
-			return
+			return err
 		}
-
 		if rm == nil {
-			errCh <- fmt.Errorf("received nil response metadata - this is a bug " +
-				"and should be reported")
-			return
+			return errors.New("received nil response metadata - this is a bug and should be reported")
 		}
 
-		// If we got this far, we received data successfully. That data might not
-		// trigger a data update (because we could continue below), but we need to
-		// inform the poller to reset the retry count.
+		// The server gave a response, also if the data is not new.
 		log.Printf("[TRACE] (view) %s marking successful data response", v.dependency)
-		select {
-		case successCh <- struct{}{}:
-		default:
-		}
+		v.retries.Store(0)
 
 		if allowStale && rm.LastContact > v.maxStale {
-			allowStale = false
 			log.Printf("[TRACE] (view) %s stale data (last contact exceeded max_stale)", v.dependency)
+			allowStale = false
 			continue
 		}
+		allowStale = v.maxStale != 0
 
-		if v.maxStale != 0 {
-			allowStale = true
+		if v.failLookupErrors && !first && !v.receivedData {
+			return errLookup
 		}
-
-		if v.failLookupErrors && !firstLoop && !v.receivedData {
-			errCh <- errLookup
-			return
+		if !first {
+			v.pause(rateLimiter(start))
 		}
+		first = false
 
-		if dur := rateLimiter(start); dur > 1 && !firstLoop {
-			time.Sleep(dur)
+		if v.store(data, rm) {
+			return nil
 		}
-		firstLoop = false
-
-		// blocking queries that return due to block timeout
-		// will have the same index
-		if rm.LastIndex == v.lastIndex {
-			log.Printf("[TRACE] (view) %s no new data (index was the same)", v.dependency)
-			continue
-		}
-
-		v.dataLock.Lock()
-		if rm.LastIndex < v.lastIndex {
-			log.Printf("[TRACE] (view) %s had a lower index, resetting", v.dependency)
-			v.lastIndex = 0
-			v.dataLock.Unlock()
-			continue
-		}
-		v.lastIndex = rm.LastIndex
-
-		if v.receivedData && reflect.DeepEqual(data, v.data) {
-			log.Printf("[TRACE] (view) %s no new data (contents were the same)", v.dependency)
-			v.dataLock.Unlock()
-			continue
-		}
-
-		// this is for queries that are blocking but return a nil value on
-		// lookup failures, but you want the dependency to act like it is still
-		// blocking and loop back and hit it again.
-		if data == nil && rm.BlockOnNil {
-			log.Printf("[TRACE] (view) %s asked for blocking query", v.dependency)
-			v.dataLock.Unlock()
-			continue
-		}
-
-		v.data = data
-		v.receivedData = true
-		v.dataLock.Unlock()
-
-		close(doneCh)
-		return
 	}
+	return dep.ErrStopped
+}
+
+// store keeps the data if it is new. It reports that the data is new.
+func (v *View) store(data any, rm *dep.ResponseMetadata) bool {
+	v.dataLock.Lock()
+	defer v.dataLock.Unlock()
+
+	switch {
+	case rm.LastIndex == v.lastIndex:
+		// A query with a wait time gives the same index after its maximum time.
+		log.Printf("[TRACE] (view) %s no new data (index was the same)", v.dependency)
+		return false
+	case rm.LastIndex < v.lastIndex:
+		log.Printf("[TRACE] (view) %s had a lower index, resetting", v.dependency)
+		v.lastIndex = 0
+		return false
+	}
+	v.lastIndex = rm.LastIndex
+
+	switch {
+	case v.receivedData && reflect.DeepEqual(data, v.data):
+		log.Printf("[TRACE] (view) %s no new data (contents were the same)", v.dependency)
+		return false
+	case data == nil && rm.BlockOnNil:
+		// The object does not exist. Wait for it with the next query.
+		log.Printf("[TRACE] (view) %s asked for blocking query", v.dependency)
+		return false
+	}
+	v.data = data
+	v.receivedData = true
+	return true
 }
 
 const minDelayBetweenUpdates = time.Millisecond * 100
 
-// return a duration to sleep to limit the frequency of upstream calls
+// rateLimiter gives the time to wait before the next query. A random part
+// prevents that many views send a query at the same time.
 func rateLimiter(start time.Time) time.Duration {
 	remaining := minDelayBetweenUpdates - time.Since(start)
-	if remaining > 0 {
-		dither := time.Duration(rand.Int63n(20000000)) // 0-20ms
-		return remaining + dither
+	if remaining <= 0 {
+		return 0
 	}
-	return 0
+	return remaining + rand.N(20*time.Millisecond) //nolint:gosec // G404: this is not for security.
 }
 
 // stop halts polling of this view.

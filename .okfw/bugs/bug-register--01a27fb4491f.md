@@ -40,6 +40,9 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | A change of only `perms` had no effect. So a file with the mode 0644 stayed readable after the operator set 0600. | `renderer/renderer.go` | 2 | closed in phase 5 |
 | A signal or a question about the PID could remove the exit code of the child process. Then the program gave the exit code 0. | `child/child.go` | 3 | closed in phase 5 |
 | The kill signal changed the state of the child process without the write lock. | `child/child.go` | 4 | closed in phase 5 |
+| After one error of the token file or the token renewal, the program did not try again. It had no reader for the channel of the server errors. | `watch/view.go`, `manager/runner.go` | 2 | closed in phase 5 |
+| After an error during the unwrap, the OpenBao client used the wrapped token for all its requests. | `watch/openbao_token.go` | 3 | closed in phase 5 |
+| A view did not stop if no code read the channel of the server errors. | `watch/view.go` | 4 | closed in phase 5 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

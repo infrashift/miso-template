@@ -79,6 +79,13 @@ CalVer number.
 
 ### Fixed
 
+- The program reads the file of `openbao_agent_token_file` again after an error.
+  Before, one error stopped the updates of the token, and the program gave no
+  message about this. For example, the file did not exist for some seconds.
+- The program also tries the renewal of its OpenBao token again after an error. If
+  OpenBao cannot renew the token, the program writes a warning and continues.
+- When the program cannot unwrap a new OpenBao token, it continues with the old
+  token. Before, it used the wrapped token for its requests.
 - The program does not stop with a panic when `log_file` and `syslog` are both
   on.
 - Each line of a log file starts with the time.

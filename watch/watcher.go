@@ -1,6 +1,8 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package watch gets the data of the dependencies and tells the program about each
+// change.
 package watch
 
 import (
@@ -9,17 +11,18 @@ import (
 	"time"
 
 	dep "github.com/infrashift/miso-template/dependency"
-	"github.com/pkg/errors"
 )
 
 // dataBufferSize is the default number of views to process in a batch.
 const dataBufferSize = 2048
 
-type RetryFunc func(int) (bool, time.Duration)
+// RetryFunc tells if a view tries again after an error, and the time to wait. The
+// input is the number of retries after the last response.
+type RetryFunc func(int) (bool, time.Duration) // semscope: allow(NASA-P10-09) the configuration gives the function
 
 // Watcher is a top-level manager for views that poll OpenMiso for data.
 type Watcher struct {
-	sync.Mutex
+	lock sync.Mutex
 
 	// clients is the collection of API clients to talk to upstreams.
 	clients *dep.ClientSet
@@ -54,12 +57,16 @@ type Watcher struct {
 	// stopped signals if this watcher should stop adding any new dependencies
 	stopped bool
 
+	// stopCh closes when the watcher stops.
+	stopCh chan struct{}
+
 	// retryFuncs specifies the different ways to retry based on the upstream.
 	retryFuncMiso    RetryFunc
 	retryFuncDefault RetryFunc
 	retryFuncOpenBao RetryFunc
 }
 
+// NewWatcherInput is the input of NewWatcher.
 type NewWatcherInput struct {
 	// Clients is the client set to communicate with upstreams.
 	Clients *dep.ClientSet
@@ -77,15 +84,6 @@ type NewWatcherInput struct {
 	// return data after the first pass.
 	FailLookupErrors bool
 
-	// RenewOpenBao tells this watcher to renew OpenBao tokens.
-	RenewOpenBao bool
-
-	// OpenBaoToken is the OpenBao token to renew.
-	OpenBaoToken string
-
-	// OpenBaoAgentTokenFile is the path to OpenBao Agent token file
-	OpenBaoAgentTokenFile string
-
 	// RetryFuncs specify the different ways to retry based on the upstream.
 	RetryFuncMiso    RetryFunc
 	RetryFuncDefault RetryFunc
@@ -94,8 +92,9 @@ type NewWatcherInput struct {
 
 // NewWatcher creates a new watcher using the given API client.
 func NewWatcher(i *NewWatcherInput) *Watcher {
-	w := &Watcher{
+	return &Watcher{
 		clients:            i.Clients,
+		stopCh:             make(chan struct{}),
 		depViewMap:         make(map[string]*View),
 		dataCh:             make(chan *View, dataBufferSize),
 		errCh:              make(chan error),
@@ -108,7 +107,6 @@ func NewWatcher(i *NewWatcherInput) *Watcher {
 		retryFuncDefault:   i.RetryFuncDefault,
 		retryFuncOpenBao:   i.RetryFuncOpenBao,
 	}
-	return w
 }
 
 // DataCh returns a read-only channel of Views which is populated when a view
@@ -138,24 +136,21 @@ func (w *Watcher) ServerErrCh() <-chan error {
 // and start the associated view. If the dependency already exists, no action is
 // taken.
 //
-// If the Dependency already existed or the watcher was concurrently stopped, it
-// this function will return false. If the view was successfully created, it
-// will return true. If an error occurs while creating the view, it will be
-// returned here (but future errors returned by the view will happen on the
-// channel).
-func (w *Watcher) Add(d dep.Dependency) (bool, error) {
-	w.Lock()
-	defer w.Unlock()
+// The result is true if the watcher starts a new view. It is false if the view
+// exists or if the watcher stopped.
+func (w *Watcher) Add(d dep.Dependency) bool {
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	if w.stopped {
 		log.Printf("[TRACE] (watcher) did not add %s because watcher is stopped", d)
-		return false, nil
+		return false
 	}
 
 	log.Printf("[DEBUG] (watcher) adding %s", d)
 
 	if _, ok := w.depViewMap[d.String()]; ok {
 		log.Printf("[TRACE] (watcher) %s already exists, skipping", d)
-		return false, nil
+		return false
 	}
 
 	// Choose the correct retry function based off of the dependency's type.
@@ -169,7 +164,7 @@ func (w *Watcher) Add(d dep.Dependency) (bool, error) {
 		retryFunc = w.retryFuncDefault
 	}
 
-	v, err := NewView(&NewViewInput{
+	v := NewView(&NewViewInput{
 		Dependency:         d,
 		Clients:            w.clients,
 		MaxStale:           w.maxStale,
@@ -178,38 +173,21 @@ func (w *Watcher) Add(d dep.Dependency) (bool, error) {
 		Once:               w.once,
 		RetryFunc:          retryFunc,
 	})
-	if err != nil {
-		return false, errors.Wrap(err, "watcher")
-	}
-
 	log.Printf("[TRACE] (watcher) %s starting", d)
 
 	w.depViewMap[d.String()] = v
 	go v.poll(w.dataCh, w.errCh, w.serverErrCh)
 
-	return true, nil
+	return true
 }
 
 // Watching determines if the given dependency is being watched.
 func (w *Watcher) Watching(d dep.Dependency) bool {
-	w.Lock()
-	defer w.Unlock()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 
 	_, ok := w.depViewMap[d.String()]
 	return ok
-}
-
-// ForceWatching is used to force setting the internal state of watching
-// a dependency. This is only used for unit testing purposes.
-func (w *Watcher) ForceWatching(d dep.Dependency, enabled bool) {
-	w.Lock()
-	defer w.Unlock()
-
-	if enabled {
-		w.depViewMap[d.String()] = nil
-	} else {
-		delete(w.depViewMap, d.String())
-	}
 }
 
 // Remove removes the given dependency from the list and stops the
@@ -217,8 +195,8 @@ func (w *Watcher) ForceWatching(d dep.Dependency, enabled bool) {
 // function will return false. If the View does exist, this function will return
 // true upon successful deletion.
 func (w *Watcher) Remove(d dep.Dependency) bool {
-	w.Lock()
-	defer w.Unlock()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 
 	log.Printf("[DEBUG] (watcher) removing %s", d)
 
@@ -235,8 +213,8 @@ func (w *Watcher) Remove(d dep.Dependency) bool {
 
 // Size returns the number of views this watcher is watching.
 func (w *Watcher) Size() int {
-	w.Lock()
-	defer w.Unlock()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	return len(w.depViewMap)
 }
 
@@ -246,15 +224,17 @@ func (w *Watcher) Stop() {
 	if w == nil {
 		return
 	}
-	w.Lock()
-	defer w.Unlock()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 
+	if w.stopped {
+		return
+	}
+	w.stopped = true
+	close(w.stopCh)
 	log.Printf("[DEBUG] (watcher) stopping all views")
 
 	for _, view := range w.depViewMap {
-		if view == nil {
-			continue
-		}
 		log.Printf("[TRACE] (watcher) stopping %s", view.Dependency())
 		view.stop()
 	}
@@ -264,5 +244,4 @@ func (w *Watcher) Stop() {
 
 	// Close any idle TCP connections
 	w.clients.Stop()
-	w.stopped = true
 }

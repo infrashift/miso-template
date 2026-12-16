@@ -5,253 +5,156 @@ package watch
 
 import (
 	"encoding/json"
-	"fmt"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/openbao/openbao/api/v2"
+	"github.com/stretchr/testify/require"
+
 	"github.com/infrashift/miso-template/config"
 	dep "github.com/infrashift/miso-template/dependency"
-	"github.com/openbao/openbao/api/v2"
 )
 
-// approle auto-auth setup in watch_test.go, TestMain()
-func TestOpenBaoTokenWatcher(t *testing.T) {
-	// Do not run these tests in parallel. They change the permissions of the one
-	// OpenBao server.
-	t.Run("noop", func(t *testing.T) {
-		conf := config.DefaultOpenBaoConfig()
-		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
-		if err != nil {
-			t.Error(err)
-		}
-		defer watcher.Stop()
-		select {
-		case err := <-watcher.ErrCh():
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(time.Second):
-			return
-		}
-	})
-
-	t.Run("fixed_token", func(t *testing.T) {
-		testClients.OpenBao().SetToken(openbaoToken)
-		conf := config.DefaultOpenBaoConfig()
-		token := openbaoToken
-		conf.Token = &token
-		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
-		if err != nil {
-			t.Error(err)
-		}
-		defer watcher.Stop()
-		if watcher != nil {
-			t.Error("watcher should be nil")
-		}
-		if testClients.OpenBao().Token() != openbaoToken {
-			t.Error("Token should be " + openbaoToken)
-		}
-	})
-
-	t.Run("secretwrapped_token", func(t *testing.T) {
-		testClients.OpenBao().SetToken(openbaoToken)
-		conf := config.DefaultOpenBaoConfig()
-		data, err := json.Marshal(&api.SecretWrapInfo{Token: openbaoToken})
-		if err != nil {
-			t.Error(err)
-		}
-		jsonToken := string(data)
-		conf.Token = &jsonToken
-		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
-		if err != nil {
-			t.Error(err)
-		}
-		defer watcher.Stop()
-		if testClients.OpenBao().Token() != openbaoToken {
-			t.Error("Token should be " + openbaoToken)
-		}
-	})
-
-	t.Run("tokenfile", func(t *testing.T) {
-		// setup
-		testClients.OpenBao().SetToken(openbaoToken)
-		tokenfile := runOpenBaoAgent(t, testClients, tokenRoleId)
-		defer testClients.OpenBao().SetToken(openbaoToken)
-		conf := config.DefaultOpenBaoConfig()
-		token := openbaoToken
-		conf.Token = &token
-		conf.OpenBaoAgentTokenFile = &tokenfile
-		// test data
-		doneCh := make(chan struct{})
-		watcher, err := OpenBaoTokenWatcher(testClients, conf, doneCh)
-		if err != nil {
-			t.Error(err)
-		}
-		defer watcher.Stop()
-		// tests
-		select {
-		case <-time.After(50 * time.Millisecond):
-			// XXX remove this timer in hashicat port
-			doneCh <- struct{}{}
-		case err := <-watcher.ErrCh():
-			t.Error(err)
-		}
-
-		if testClients.OpenBao().Token() == openbaoToken {
-			t.Error("Token should not be " + openbaoToken)
-		}
-	})
-
-	t.Run("renew", func(t *testing.T) {
-		// The OpenBao client does the renewal. This test makes sure that the
-		// call gives no error.
-		testClients.OpenBao().SetToken(openbaoToken)
-		renew := true
-		_, err := testClients.OpenBao().Auth().Token().Create(
-			&api.TokenCreateRequest{
-				ID:        "b_token",
-				TTL:       "1m",
-				Renewable: &renew,
-			})
-		if err != nil {
-			t.Error(err)
-		}
-		conf := config.DefaultOpenBaoConfig()
-		token := "b_token"
-		conf.Token = &token //
-		conf.RenewToken = &renew
-		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
-		if err != nil {
-			t.Error(err)
-		}
-		defer watcher.Stop()
-
-		select {
-		case err := <-watcher.ErrCh():
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(time.Millisecond * 100):
-			// give it a chance to throw an error
-		}
-	})
+// newClients gives a new client set for the OpenBao server of the tests.
+func newClients(t *testing.T, token string) *dep.ClientSet {
+	t.Helper()
+	clients := dep.NewClientSet()
+	require.NoError(t, clients.CreateOpenBaoClient(&dep.CreateOpenBaoClientInput{
+		Address: openbaoAddr,
+		Token:   token,
+	}))
+	return clients
 }
 
-func TestOpenBaoTokenRefreshToken(t *testing.T) {
-	watcher := NewWatcher(&NewWatcherInput{
-		Clients: testClients,
-	})
-	// force watcher to be synchronous so we can control test flow
-	watcher.dataCh = make(chan *View) // no buffer
-	wrapinfo := api.SecretWrapInfo{
-		Token: "btoken",
+// tokenConfig gives a configuration with fast retries.
+func tokenConfig(token string) *config.OpenBaoConfig {
+	c := config.DefaultOpenBaoConfig()
+	// With an empty token, Finalize reads the file .vault-token of the user. A
+	// test must not use that token.
+	c.Token = config.String("not used")
+	c.RenewToken = config.Bool(false)
+	c.Retry = &config.RetryConfig{
+		Attempts: config.Int(2),
+		Backoff:  config.TimeDuration(time.Millisecond),
 	}
-	b, _ := json.Marshal(wrapinfo)
-	type testcase struct {
-		name, raw_token, exp_token string
-	}
-	openbao := testClients.OpenBao()
-	testcases := []testcase{
-		{name: "noop", raw_token: "foo", exp_token: "foo"},
-		{name: "spaces", raw_token: " foo ", exp_token: "foo"},
-		{name: "secretwrap", raw_token: string(b), exp_token: "btoken"},
-	}
-	for i, tc := range testcases {
-		tc := tc // avoid for-loop pointer wart
-		name := fmt.Sprintf("%d_%s", i, tc.name)
+	c.Finalize()
+	c.Token = &token
+	return c
+}
+
+// wrapped gives the text that the OpenBao agent writes with a wrap_ttl.
+func wrapped(t *testing.T, token string) string {
+	t.Helper()
+	text, err := json.Marshal(api.SecretWrapInfo{Token: token})
+	require.NoError(t, err)
+	return string(text)
+}
+
+func TestOpenBaoTokenWatcher_noWatcher(t *testing.T) {
+	for name, text := range map[string]string{
+		"no token": "", "token": "a", "spaces": " a\n", "JSON": wrapped(t, "a"),
+	} {
 		t.Run(name, func(t *testing.T) {
-			var wg sync.WaitGroup
-			dCh := make(chan struct{})
-			watchLoop, err := watchTokenFile(watcher, "", "XXX", false, dCh)
-			if err != nil {
-				t.Error(err)
+			clients := newClients(t, "")
+			watcher, err := OpenBaoTokenWatcher(clients, tokenConfig(text))
+			require.NoError(t, err)
+			require.Nil(t, watcher)
+			want := "a"
+			if text == "" {
+				want = ""
 			}
-			wg.Add(1)
-			go func() {
-				watchLoop()
-				wg.Done()
-			}()
-			fd := fakeDep{name: name}
-			watcher.dataCh <- &View{dependency: fd, data: tc.raw_token}
-			close(dCh) // close doneCh to stop watchLoop
-			wg.Wait()
-			if openbao.Token() != tc.exp_token {
-				t.Errorf("bad token, expected: '%s', received '%s'",
-					tc.exp_token, tc.raw_token)
+			require.Equal(t, want, clients.OpenBao().Token())
+		})
+	}
+}
+
+// The watcher gets the token that an OpenBao agent writes to a file.
+func TestOpenBaoTokenWatcher_agent(t *testing.T) {
+	clients := newClients(t, "")
+	tokenFile := runOpenBaoAgent(t, newClients(t, openbaoToken))
+	conf := tokenConfig("first")
+	conf.OpenBaoAgentTokenFile = &tokenFile
+	watcher, err := OpenBaoTokenWatcher(clients, conf)
+	require.NoError(t, err)
+	t.Cleanup(watcher.Stop)
+	require.Eventually(t, func() bool { return clients.OpenBao().Token() != "first" },
+		10*time.Second, 5*time.Millisecond)
+	requireQuiet(t, watcher.ErrCh())
+}
+
+// Without a token file, the retries end and the program gets the error.
+func TestOpenBaoTokenWatcher_noFile(t *testing.T) {
+	conf := tokenConfig("first")
+	conf.OpenBaoAgentTokenFile = config.String("/no/such/file")
+	watcher, err := OpenBaoTokenWatcher(newClients(t, ""), conf)
+	require.NoError(t, err)
+	t.Cleanup(watcher.Stop)
+	require.ErrorContains(t, receive(t, watcher.ErrCh()), "/no/such/file")
+}
+
+func TestOpenBaoTokenWatcher_renew(t *testing.T) {
+	tokens := newClients(t, openbaoToken).OpenBao().Auth().Token()
+	secret, err := tokens.Create(&api.TokenCreateRequest{TTL: "1m", Renewable: config.Bool(true)})
+	require.NoError(t, err)
+	// OpenBao cannot renew the root token. This must not stop the program.
+	for name, token := range map[string]string{"renewable": secret.Auth.ClientToken, "root": openbaoToken} {
+		t.Run(name, func(t *testing.T) {
+			conf := tokenConfig(token)
+			conf.RenewToken = config.Bool(true)
+			watcher, err := OpenBaoTokenWatcher(newClients(t, ""), conf)
+			require.NoError(t, err)
+			t.Cleanup(watcher.Stop)
+			select {
+			case err := <-watcher.ErrCh():
+				t.Fatal(err)
+			case <-time.After(300 * time.Millisecond):
 			}
 		})
+	}
+}
+
+func TestUpdateToken(t *testing.T) {
+	client := newClients(t, "first").OpenBao()
+	watcher := newTestWatcher(t)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		watcher.updateToken(client, "first", false)
+	}()
+	for _, tc := range []struct {
+		data any
+		want string
+	}{
+		{"second", "second"},
+		{" third\n", "third"},
+		{wrapped(t, "fourth"), "fourth"},
+		{"", "fourth"},
+		{nil, "fourth"},
+		{"fifth", "fifth"},
+	} {
+		watcher.dataCh <- &View{data: tc.data}
+		require.Eventually(t, func() bool { return len(watcher.dataCh) == 0 && client.Token() == tc.want },
+			5*time.Second, time.Millisecond)
 	}
 	watcher.Stop()
+	receive(t, ended)
 }
 
-// When OpenBao-agent uses the wrap_ttl option it writes a json blob instead of
-// a raw token. This verifies it will extract the token from that when needed.
-// It doesn't test unwrap. The integration test covers that for now.
-func TestOpenBaoTokenGetToken(t *testing.T) {
-	t.Run("table_test", func(t *testing.T) {
-		wrapinfo := api.SecretWrapInfo{
-			Token: "btoken",
-		}
-		b, _ := json.Marshal(wrapinfo)
-		testcases := []struct{ in, out string }{
-			{in: "", out: ""},
-			{in: "atoken", out: "atoken"},
-			{in: string(b), out: "btoken"},
-		}
-		for _, tc := range testcases {
-			dummy := &setTokenFaker{}
-			token, _ := unpackToken(dummy, tc.in, false)
-			if token != tc.out {
-				t.Errorf("unpackToken, wanted: '%v', got: '%v'", tc.out, token)
-			}
-		}
-	})
-	t.Run("unwrap_test", func(t *testing.T) {
-		openbao := testClients.OpenBao()
-		openbao.SetToken(openbaoToken)
-		openbao.SetWrappingLookupFunc(func(_, path string) string {
-			if path == "auth/token/create" {
-				return "30s"
-			}
-			return ""
-		})
-		defer openbao.SetWrappingLookupFunc(nil)
+func TestUnpackToken_unwrap(t *testing.T) {
+	root := newClients(t, openbaoToken).OpenBao()
+	root.SetWrappingLookupFunc(func(string, string) string { return "30s" })
+	secret, err := root.Auth().Token().Create(&api.TokenCreateRequest{TTL: "1h"})
+	require.NoError(t, err)
+	wrap := secret.WrapInfo.Token
 
-		secret, err := openbao.Auth().Token().Create(&api.TokenCreateRequest{
-			Lease: "1h",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+	client := newClients(t, "first").OpenBao()
+	token, err := unpackToken(client, wrap, true)
+	require.NoError(t, err)
+	require.NotEmpty(t, token)
+	require.NotEqual(t, wrap, token)
 
-		unwrap := true
-		wrappedToken := secret.WrapInfo.Token
-		token, err := unpackToken(openbao, wrappedToken, unwrap)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if token == wrappedToken {
-			t.Errorf("tokens should not match")
-		}
-	})
-}
-
-type setTokenFaker struct {
-	Token string
-}
-
-func (t *setTokenFaker) SetToken(token string) {}
-func (t *setTokenFaker) Logical() *api.Logical { return nil }
-
-var _ dep.Dependency = (*fakeDep)(nil)
-
-type fakeDep struct{ name string }
-
-func (d fakeDep) String() string { return d.name }
-func (d fakeDep) CanShare() bool { return false }
-func (d fakeDep) Stop()          {}
-func (d fakeDep) Type() dep.Type { return dep.TypeMiso }
-func (d fakeDep) Fetch(*dep.ClientSet, *dep.QueryOptions) (interface{}, *dep.ResponseMetadata, error) {
-	return d.name, nil, nil
+	// A wrapped token is valid one time. The error must not change the client.
+	_, err = unpackToken(client, wrap, true)
+	require.ErrorContains(t, err, "openbao unwrap")
+	require.Equal(t, "first", client.Token())
 }
