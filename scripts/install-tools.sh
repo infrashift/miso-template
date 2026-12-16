@@ -137,9 +137,13 @@ install_one() {
       v="$(lock WHAC_VERSION)"
       release whac WHAC_SHA256 "$gh_url/infrashift/whac-a-leak/releases/download/$v/whac_${v#v}_linux_amd64.tar.gz" \
         whac.tgz "whac_${v#v}_linux_amd64/whac" ;;
-    consul | vault)
-      v="$(lock "${1^^}_VERSION")"
-      release "$1" "${1^^}_SHA256" "$hc_url/$1/$v/$1_${v}_linux_amd64.zip" "$1.zip" "$1" ;;
+    consul)
+      v="$(lock CONSUL_VERSION)"
+      release consul CONSUL_SHA256 "$hc_url/consul/$v/consul_${v}_linux_amd64.zip" consul.zip consul ;;
+    bao)
+      v="$(lock BAO_VERSION)"
+      release bao BAO_SHA256 "$gh_url/openbao/openbao/releases/download/v$v/openbao_${v}_linux_amd64.tar.gz" \
+        bao.tgz bao ;;
     govulncheck) go_tool govulncheck GOVULNCHECK_VERSION golang.org/x/vuln/cmd/govulncheck ;;
     gotestsum) go_tool gotestsum GOTESTSUM_VERSION gotest.tools/gotestsum ;;
     *)
@@ -149,7 +153,7 @@ install_one() {
 }
 
 all=(zmake go golangci-lint shellcheck okfw semscope lexiscope whac govulncheck gotestsum
-  consul vault)
+  consul bao)
 if [[ $# -eq 0 ]]; then
   set -- "${all[@]}"
 fi

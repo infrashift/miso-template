@@ -8,7 +8,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
-	"math/rand"
 	"net/url"
 	"os"
 	"strings"
@@ -16,9 +15,6 @@ import (
 
 	"github.com/pkg/errors"
 )
-
-// Ensure implements
-var _ Dependency = (*VaultPKIQuery)(nil)
 
 // Return type containing PEMs as strings
 type PemEncoded struct {
@@ -57,8 +53,8 @@ func (a PemEncoded) Data() PemEncoded {
 	return a
 }
 
-// VaultPKIQuery is the dependency to Vault for a secret
-type VaultPKIQuery struct {
+// OpenBaoPKIQuery is the dependency to OpenBao for a secret
+type OpenBaoPKIQuery struct {
 	stopCh  chan struct{}
 	sleepCh chan time.Duration
 
@@ -67,12 +63,12 @@ type VaultPKIQuery struct {
 	filePath string
 }
 
-// NewVaultReadQuery creates a new datacenter dependency.
-func NewVaultPKIQuery(urlpath, filepath string, data map[string]interface{}) (*VaultPKIQuery, error) {
+// NewOpenBaoPKIQuery creates a new dependency for a certificate.
+func NewOpenBaoPKIQuery(urlpath, filepath string, data map[string]interface{}) (*OpenBaoPKIQuery, error) {
 	urlpath = strings.TrimSpace(urlpath)
 	urlpath = strings.Trim(urlpath, "/")
 	if urlpath == "" {
-		return nil, fmt.Errorf("vault.read: invalid format: %q", urlpath)
+		return nil, fmt.Errorf("openbao.read: invalid format: %q", urlpath)
 	}
 
 	secretURL, err := url.Parse(urlpath)
@@ -80,7 +76,7 @@ func NewVaultPKIQuery(urlpath, filepath string, data map[string]interface{}) (*V
 		return nil, err
 	}
 
-	return &VaultPKIQuery{
+	return &OpenBaoPKIQuery{
 		stopCh:   make(chan struct{}, 1),
 		sleepCh:  make(chan time.Duration, 1),
 		pkiPath:  secretURL.Path,
@@ -89,8 +85,8 @@ func NewVaultPKIQuery(urlpath, filepath string, data map[string]interface{}) (*V
 	}, nil
 }
 
-// Fetch queries the Vault API
-func (d *VaultPKIQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface{}, *ResponseMetadata, error) {
+// Fetch queries the OpenBao API
+func (d *OpenBaoPKIQuery) Fetch(clients *ClientSet, _ *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -118,7 +114,7 @@ func (d *VaultPKIQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface
 			return encPems, err
 		}
 
-		if sleepFor, ok := goodFor(cert); ok {
+		if sleepFor, ok := goodFor(cert, clients.OpenBaoLease()); ok {
 			d.sleepCh <- sleepFor
 			return encPems, nil
 		}
@@ -141,7 +137,7 @@ func (d *VaultPKIQuery) Fetch(clients *ClientSet, opts *QueryOptions) (interface
 
 // returns time left in ~90% of the original lease and a boolean
 // that returns false if cert needs renewing, true otherwise
-func goodFor(cert *x509.Certificate) (time.Duration, bool) {
+func goodFor(cert *x509.Certificate, lease OpenBaoLease) (time.Duration, bool) {
 	// If we got called with a cert that doesn't exist, just say there's no
 	// time left, and it needs to be renewed
 	if cert == nil {
@@ -153,15 +149,10 @@ func goodFor(cert *x509.Certificate) (time.Duration, bool) {
 		return 0, false
 	}
 
-	lifespanDur := end.Sub(start)
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
-	lifespanMilliseconds := lifespanDur.Milliseconds()
-	// calculate the 'time the certificate should be rotated' by figuring out -3%
-	// +3% + VaultLeaseRenewalThreshold of the lifespan and adding it to the
-	// start
-	rotationTime := start.Add(time.Millisecond * time.Duration(
-		float64(lifespanMilliseconds)*VaultLeaseRenewalThreshold+float64(lifespanMilliseconds*(int64(r.Intn(6)-3)/100.0)),
-	))
+	// The lease settings give the part of the life of the certificate that
+	// passes before the rotation.
+	lifespan := float64(end.Sub(start))
+	rotationTime := start.Add(time.Duration(lifespan * lease.renewalPart(certificateSpread)))
 
 	// after we have the 'time the certificate should be rotated', figure out how
 	// far it is from now to sleep
@@ -231,53 +222,56 @@ func nextPem(encoded []byte) (aPem []byte, theRest []byte) {
 	return aPem, theRest
 }
 
-// Vault call to fetch the PKI Cert PEM data
-func (d *VaultPKIQuery) fetchPEMs(clients *ClientSet) ([]byte, error) {
-	vaultSecret, err := clients.Vault().Logical().Write(d.pkiPath, d.data)
+// fetchPEMs requests a new certificate and returns all the PEM blocks of the
+// response.
+func (d *OpenBaoPKIQuery) fetchPEMs(clients *ClientSet) ([]byte, error) {
+	openbaoSecret, err := clients.OpenBao().Logical().Write(d.pkiPath, d.data)
 	switch {
 	case err != nil:
 		return nil, errors.Wrap(err, d.String())
-	case vaultSecret == nil:
+	case openbaoSecret == nil:
 		return nil, fmt.Errorf("no secret exists at %s", d.pkiPath)
 	}
-	printVaultWarnings(d, vaultSecret.Warnings)
-	pems := bytes.Buffer{}
+	printOpenBaoWarnings(d, openbaoSecret.Warnings)
+	return pemData(openbaoSecret.Data), nil
+}
 
-	for k, v := range vaultSecret.Data {
-		switch v := v.(type) {
-		case string:
-			pems.WriteString(v + "\n")
-		case []interface{}:
-			if k == "ca_chain" {
-				for _, item := range v {
-					switch item := item.(type) {
-					case string:
-						pems.WriteString(item + "\n")
-					}
-				}
-			}
+// pemData joins the strings of the response and the strings of its ca_chain.
+func pemData(data map[string]interface{}) []byte {
+	var pems bytes.Buffer
+	for _, v := range data {
+		if text, ok := v.(string); ok {
+			pems.WriteString(text + "\n")
 		}
 	}
-
-	return pems.Bytes(), nil
+	chain, ok := data["ca_chain"].([]interface{})
+	if !ok {
+		return pems.Bytes()
+	}
+	for _, item := range chain {
+		if text, ok := item.(string); ok {
+			pems.WriteString(text + "\n")
+		}
+	}
+	return pems.Bytes()
 }
 
 // CanShare returns if this dependency is shareable.
-func (d *VaultPKIQuery) CanShare() bool {
+func (d *OpenBaoPKIQuery) CanShare() bool {
 	return false
 }
 
 // Stop halts the given dependency's fetch.
-func (d *VaultPKIQuery) Stop() {
+func (d *OpenBaoPKIQuery) Stop() {
 	close(d.stopCh)
 }
 
 // String returns the human-friendly version of this dependency.
-func (d *VaultPKIQuery) String() string {
-	return fmt.Sprintf("vault.pki(%s->%s)", d.pkiPath, d.filePath)
+func (d *OpenBaoPKIQuery) String() string {
+	return fmt.Sprintf("openbao.pki(%s->%s)", d.pkiPath, d.filePath)
 }
 
 // Type returns the type of this dependency.
-func (d *VaultPKIQuery) Type() Type {
-	return TypeVault
+func (d *OpenBaoPKIQuery) Type() Type {
+	return TypeOpenBao
 }

@@ -72,7 +72,7 @@ type TemplateConfig struct {
 
 	// Perms are the file system permissions to use when creating the file on
 	// disk. This is useful for when files contain sensitive information, such as
-	// secrets from Vault.
+	// secrets from OpenBao.
 	Perms *os.FileMode `mapstructure:"perms"`
 
 	// User is the username or uid that will be set when creating the file on disk.
@@ -129,10 +129,9 @@ type TemplateConfig struct {
 	SandboxPath *string `mapstructure:"sandbox_path"`
 
 	// MapToEnvironmentVariable is the name of the environment variable this
-	// template should map to. It is currently only used by Vault Agent and
-	// will be ignored otherwise. When specified, Vault Agent will render the
-	// contents of this template to the given environment variable instead
-	// of a file. This field is mutually exclusive with `Destination`.
+	// template sets. Only a program that contains this package uses it. The
+	// program then puts the result of the template in the variable, not in
+	// a file. This field is mutually exclusive with `Destination`.
 	MapToEnvironmentVariable *string `mapstructure:"-"`
 }
 

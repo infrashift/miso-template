@@ -425,11 +425,11 @@ func TestCLI_ParseFlags(t *testing.T) {
 		},
 		{
 			"exec-env-denylist",
-			[]string{"-exec-env-denylist", "VAULT_*"},
+			[]string{"-exec-env-denylist", "BAO_*"},
 			&config.Config{
 				Exec: &config.ExecConfig{
 					Env: &config.EnvConfig{
-						Denylist: []string{"VAULT_*"},
+						Denylist: []string{"BAO_*"},
 					},
 				},
 			},
@@ -438,14 +438,14 @@ func TestCLI_ParseFlags(t *testing.T) {
 		{
 			"exec-env-denylist-multiple",
 			[]string{
-				"-exec-env-denylist", "VAULT_*",
+				"-exec-env-denylist", "BAO_*",
 				"-exec-env-denylist", "CONSUL_*",
 			},
 			&config.Config{
 				Exec: &config.ExecConfig{
 					Env: &config.EnvConfig{
 						Denylist: []string{
-							"VAULT_*",
+							"BAO_*",
 							"CONSUL_*",
 						},
 					},
@@ -586,20 +586,20 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-addr",
-			[]string{"-vault-addr", "vault_addr"},
+			"openbao-addr",
+			[]string{"-openbao-addr", "openbao_addr"},
 			&config.Config{
-				Vault: &config.VaultConfig{
-					Address: config.String("vault_addr"),
+				OpenBao: &config.OpenBaoConfig{
+					Address: config.String("openbao_addr"),
 				},
 			},
 			false,
 		},
 		{
-			"vault-retry",
-			[]string{"-vault-retry"},
+			"openbao-retry",
+			[]string{"-openbao-retry"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Retry: &config.RetryConfig{
 						Enabled: config.Bool(true),
 					},
@@ -608,10 +608,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-retry-attempts",
-			[]string{"-vault-retry-attempts", "20"},
+			"openbao-retry-attempts",
+			[]string{"-openbao-retry-attempts", "20"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Retry: &config.RetryConfig{
 						Attempts: config.Int(20),
 					},
@@ -620,10 +620,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-retry-backoff",
-			[]string{"-vault-retry-backoff", "30s"},
+			"openbao-retry-backoff",
+			[]string{"-openbao-retry-backoff", "30s"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Retry: &config.RetryConfig{
 						Backoff: config.TimeDuration(30 * time.Second),
 					},
@@ -632,10 +632,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-retry-max-backoff",
-			[]string{"-vault-retry-max-backoff", "60s"},
+			"openbao-retry-max-backoff",
+			[]string{"-openbao-retry-max-backoff", "60s"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Retry: &config.RetryConfig{
 						MaxBackoff: config.TimeDuration(60 * time.Second),
 					},
@@ -644,20 +644,20 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-renew-token",
-			[]string{"-vault-renew-token"},
+			"openbao-renew-token",
+			[]string{"-openbao-renew-token"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					RenewToken: config.Bool(true),
 				},
 			},
 			false,
 		},
 		{
-			"vault-ssl",
-			[]string{"-vault-ssl"},
+			"openbao-ssl",
+			[]string{"-openbao-ssl"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					SSL: &config.SSLConfig{
 						Enabled: config.Bool(true),
 					},
@@ -666,10 +666,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-ssl-ca-cert",
-			[]string{"-vault-ssl-ca-cert", "ca_cert"},
+			"openbao-ssl-ca-cert",
+			[]string{"-openbao-ssl-ca-cert", "ca_cert"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					SSL: &config.SSLConfig{
 						CaCert: config.String("ca_cert"),
 					},
@@ -678,10 +678,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-ssl-ca-path",
-			[]string{"-vault-ssl-ca-path", "ca_path"},
+			"openbao-ssl-ca-path",
+			[]string{"-openbao-ssl-ca-path", "ca_path"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					SSL: &config.SSLConfig{
 						CaPath: config.String("ca_path"),
 					},
@@ -690,10 +690,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-ssl-cert",
-			[]string{"-vault-ssl-cert", "cert"},
+			"openbao-ssl-cert",
+			[]string{"-openbao-ssl-cert", "cert"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					SSL: &config.SSLConfig{
 						Cert: config.String("cert"),
 					},
@@ -702,10 +702,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-ssl-key",
-			[]string{"-vault-ssl-key", "key"},
+			"openbao-ssl-key",
+			[]string{"-openbao-ssl-key", "key"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					SSL: &config.SSLConfig{
 						Key: config.String("key"),
 					},
@@ -714,10 +714,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-ssl-server-name",
-			[]string{"-vault-ssl-server-name", "server_name"},
+			"openbao-ssl-server-name",
+			[]string{"-openbao-ssl-server-name", "server_name"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					SSL: &config.SSLConfig{
 						ServerName: config.String("server_name"),
 					},
@@ -726,10 +726,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-ssl-verify",
-			[]string{"-vault-ssl-verify"},
+			"openbao-ssl-verify",
+			[]string{"-openbao-ssl-verify"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					SSL: &config.SSLConfig{
 						Verify: config.Bool(true),
 					},
@@ -738,30 +738,30 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-token",
-			[]string{"-vault-token", "token"},
+			"openbao-token",
+			[]string{"-openbao-token", "token"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Token: config.String("token"),
 				},
 			},
 			false,
 		},
 		{
-			"vault-agent-token-file",
-			[]string{"-vault-agent-token-file", "/tmp/vault/agent/token"},
+			"openbao-agent-token-file",
+			[]string{"-openbao-agent-token-file", "/tmp/openbao/agent/token"},
 			&config.Config{
-				Vault: &config.VaultConfig{
-					VaultAgentTokenFile: config.String("/tmp/vault/agent/token"),
+				OpenBao: &config.OpenBaoConfig{
+					OpenBaoAgentTokenFile: config.String("/tmp/openbao/agent/token"),
 				},
 			},
 			false,
 		},
 		{
-			"vault-transport-dial-keep-alive",
-			[]string{"-vault-transport-dial-keep-alive", "30s"},
+			"openbao-transport-dial-keep-alive",
+			[]string{"-openbao-transport-dial-keep-alive", "30s"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Transport: &config.TransportConfig{
 						DialKeepAlive: config.TimeDuration(30 * time.Second),
 					},
@@ -770,10 +770,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-transport-dial-timeout",
-			[]string{"-vault-transport-dial-timeout", "30s"},
+			"openbao-transport-dial-timeout",
+			[]string{"-openbao-transport-dial-timeout", "30s"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Transport: &config.TransportConfig{
 						DialTimeout: config.TimeDuration(30 * time.Second),
 					},
@@ -782,10 +782,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-transport-disable-keep-alives",
-			[]string{"-vault-transport-disable-keep-alives"},
+			"openbao-transport-disable-keep-alives",
+			[]string{"-openbao-transport-disable-keep-alives"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Transport: &config.TransportConfig{
 						DisableKeepAlives: config.Bool(true),
 					},
@@ -794,10 +794,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-transport-max-idle-conns-per-host",
-			[]string{"-vault-transport-max-idle-conns-per-host", "100"},
+			"openbao-transport-max-idle-conns-per-host",
+			[]string{"-openbao-transport-max-idle-conns-per-host", "100"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Transport: &config.TransportConfig{
 						MaxIdleConnsPerHost: config.Int(100),
 					},
@@ -806,10 +806,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-transport-max-conns-per-host",
-			[]string{"-vault-transport-max-conns-per-host", "25"},
+			"openbao-transport-max-conns-per-host",
+			[]string{"-openbao-transport-max-conns-per-host", "25"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Transport: &config.TransportConfig{
 						MaxConnsPerHost: config.Int(25),
 					},
@@ -818,10 +818,10 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-transport-tls-handshake-timeout",
-			[]string{"-vault-transport-tls-handshake-timeout", "30s"},
+			"openbao-transport-tls-handshake-timeout",
+			[]string{"-openbao-transport-tls-handshake-timeout", "30s"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					Transport: &config.TransportConfig{
 						TLSHandshakeTimeout: config.TimeDuration(30 * time.Second),
 					},
@@ -830,20 +830,20 @@ func TestCLI_ParseFlags(t *testing.T) {
 			false,
 		},
 		{
-			"vault-unwrap-token",
-			[]string{"-vault-unwrap-token"},
+			"openbao-unwrap-token",
+			[]string{"-openbao-unwrap-token"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					UnwrapToken: config.Bool(true),
 				},
 			},
 			false,
 		},
 		{
-			"vault-default-lease-duration",
-			[]string{"-vault-default-lease-duration", "60s"},
+			"openbao-default-lease-duration",
+			[]string{"-openbao-default-lease-duration", "60s"},
 			&config.Config{
-				Vault: &config.VaultConfig{
+				OpenBao: &config.OpenBaoConfig{
 					DefaultLeaseDuration: config.TimeDuration(60 * time.Second),
 				},
 			},
@@ -1003,7 +1003,7 @@ func TestCLI_Run(t *testing.T) {
 				"-once",
 				"-wait", "30s", // should not wait
 				"-consul-addr", testConsul.HTTPAddr,
-				"-vault-renew-token=false",
+				"-openbao-renew-token=false",
 				"-template", f.Name() + ":" + dest.Name(),
 			})
 		}()

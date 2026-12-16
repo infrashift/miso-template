@@ -16,25 +16,20 @@ import (
 	"time"
 
 	"github.com/hashicorp/consul-template/renderer"
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 )
 
-func init() {
-	VaultDefaultLeaseDuration = 0
-	VaultLeaseRenewalThreshold = .90
-}
-
-func Test_VaultPKI_uniqueID(t *testing.T) {
-	d1, _ := NewVaultPKIQuery("pki/issue/example-dot-com", "/unique_1", nil)
+func Test_OpenBaoPKI_uniqueID(t *testing.T) {
+	d1, _ := NewOpenBaoPKIQuery("pki/issue/example-dot-com", "/unique_1", nil)
 	id1 := d1.String()
-	d2, _ := NewVaultPKIQuery("pki/issue/example-dot-com", "/unique_2", nil)
+	d2, _ := NewOpenBaoPKIQuery("pki/issue/example-dot-com", "/unique_2", nil)
 	id2 := d2.String()
 	if id1 == id2 {
 		t.Errorf("IDs should be unique.\n%s\n%s", id1, id2)
 	}
 }
 
-func Test_VaultPKI_notGoodFor(t *testing.T) {
+func Test_OpenBaoPKI_notGoodFor(t *testing.T) {
 	tests := map[string]struct {
 		input []byte
 	}{
@@ -43,13 +38,13 @@ func Test_VaultPKI_notGoodFor(t *testing.T) {
 	}
 
 	for name, tc := range tests {
-		// only test the negation, postive is tested below with pemsificates
-		// fetched in Vault integration tests (creating pemss is non-trivial)
+		// This test examines only old certificates. The tests with a server
+		// examine good certificates.
 		_, cert, err := pemsCert(tc.input)
 		if err != nil {
 			t.Error(err)
 		}
-		dur, ok := goodFor(cert)
+		dur, ok := goodFor(cert, testLease())
 		if ok != false {
 			t.Errorf("%v: should be false", name)
 		}
@@ -81,14 +76,14 @@ func Test_VaulkPKI_goodFor(t *testing.T) {
 			NotAfter:  NotAfter,
 		}
 
-		dur, ok := goodFor(&certificate)
+		dur, ok := goodFor(&certificate, testLease())
 		if ok == false {
 			t.Errorf("%v: should be true", name)
 		}
 
 		ratio := dur.Seconds() / (NotAfter.Sub(NotBefore).Seconds())
 		// allow for a .01 epsilon for floating point comparison to prevent flakey tests
-		if ratio < (VaultLeaseRenewalThreshold-.04) || ratio > (VaultLeaseRenewalThreshold+.04) {
+		if ratio < (DefaultOpenBaoLeaseRenewalThreshold-.04) || ratio > (DefaultOpenBaoLeaseRenewalThreshold+.04) {
 			t.Errorf(
 				"%v: should be between 87 and 93, but was %.2f. NotBefore: %s, NotAfter: %s",
 				name,
@@ -100,7 +95,7 @@ func Test_VaulkPKI_goodFor(t *testing.T) {
 	}
 }
 
-func Test_VaultPKI_pemsCert(t *testing.T) {
+func Test_OpenBaoPKI_pemsCert(t *testing.T) {
 	// tests w/ valid pems, and having it hidden behind various things
 	want := strings.TrimRight(strings.TrimSpace(validCert), "\n")
 	for k, testpems := range validPermutations() {
@@ -141,7 +136,7 @@ func Test_VaultPKI_pemsCert(t *testing.T) {
 	}
 }
 
-func Test_VaultPKI_fetchPEM(t *testing.T) {
+func Test_OpenBaoPKI_fetchPEM(t *testing.T) {
 	clients := testClients
 
 	data := map[string]interface{}{
@@ -149,7 +144,7 @@ func Test_VaultPKI_fetchPEM(t *testing.T) {
 		"ttl":         "2h",
 		"ip_sans":     "127.0.0.1,192.168.2.2",
 	}
-	d, err := NewVaultPKIQuery("pki/issue/example-dot-com", "/dev/null", data)
+	d, err := NewOpenBaoPKIQuery("pki/issue/example-dot-com", "/dev/null", data)
 	if err != nil {
 		t.Error(err)
 	}
@@ -161,7 +156,7 @@ func Test_VaultPKI_fetchPEM(t *testing.T) {
 		t.Errorf("pemsificate not fetched, got: %s", string(encPEM))
 	}
 	// test path error
-	d, err = NewVaultPKIQuery("pki/issue/does-not-exist", "/dev/null", data)
+	d, err = NewOpenBaoPKIQuery("pki/issue/does-not-exist", "/dev/null", data)
 	if err != nil {
 		t.Error(err)
 	}
@@ -172,7 +167,7 @@ func Test_VaultPKI_fetchPEM(t *testing.T) {
 	}
 }
 
-func Test_VaultPKI_refetch(t *testing.T) {
+func Test_OpenBaoPKI_refetch(t *testing.T) {
 	t.Parallel() // have time waits, so parallel might help
 
 	f, err := os.CreateTemp("", "")
@@ -195,7 +190,7 @@ func Test_VaultPKI_refetch(t *testing.T) {
 		"ttl":         TTL,
 		"ip_sans":     "127.0.0.1,192.168.2.2",
 	}
-	d, err := NewVaultPKIQuery("pki/issue/example-dot-com", f.Name(), data)
+	d, err := NewOpenBaoPKIQuery("pki/issue/example-dot-com", f.Name(), data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +218,7 @@ func Test_VaultPKI_refetch(t *testing.T) {
 	}
 
 	// re-fetch, should be the same pems pulled from the file
-	// if re-fetched from Vault it will be different
+	// OpenBao gives a different certificate for each request
 	<-d.sleepCh // drain sleepCh to trigger reusing the cached copy
 	act2, rm, err := d.Fetch(clients, nil)
 	if err != nil {
@@ -247,7 +242,7 @@ func Test_VaultPKI_refetch(t *testing.T) {
 	// goodFor will always return needs renewal
 	<-d.sleepCh
 	time.Sleep(time.Millisecond * time.Duration(
-		float64(ttlDuration.Milliseconds())*VaultLeaseRenewalThreshold+float64(ttlDuration.Milliseconds()*(int64(4)/100.0)),
+		float64(ttlDuration.Milliseconds())*(DefaultOpenBaoLeaseRenewalThreshold+.04),
 	))
 	act3, rm, err := d.Fetch(clients, nil)
 	if err != nil {

@@ -7,19 +7,19 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 )
 
-func TestNewVaultTokenQuery(t *testing.T) {
+func TestNewOpenBaoTokenQuery(t *testing.T) {
 	cases := []struct {
 		name string
-		exp  *VaultTokenQuery
+		exp  *OpenBaoTokenQuery
 		err  bool
 	}{
 		{
 			"default",
-			&VaultTokenQuery{
+			&OpenBaoTokenQuery{
 				secret: &Secret{
 					Auth: &SecretAuth{
 						ClientToken:   "my-token",
@@ -27,7 +27,7 @@ func TestNewVaultTokenQuery(t *testing.T) {
 						LeaseDuration: 1,
 					},
 				},
-				vaultSecret: &api.Secret{
+				openbaoSecret: &api.Secret{
 					Auth: &api.SecretAuth{
 						ClientToken:   "my-token",
 						Renewable:     true,
@@ -41,7 +41,7 @@ func TestNewVaultTokenQuery(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			act, err := NewVaultTokenQuery("my-token")
+			act, err := NewOpenBaoTokenQuery("my-token")
 			if (err != nil) != tc.err {
 				t.Fatal(err)
 			}
@@ -55,20 +55,20 @@ func TestNewVaultTokenQuery(t *testing.T) {
 	}
 }
 
-func TestVaultTokenQuery_String(t *testing.T) {
+func TestOpenBaoTokenQuery_String(t *testing.T) {
 	cases := []struct {
 		name string
 		exp  string
 	}{
 		{
 			"default",
-			"vault.token",
+			"openbao.token",
 		},
 	}
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultTokenQuery("my-token")
+			d, err := NewOpenBaoTokenQuery("my-token")
 			if err != nil {
 				t.Fatal(err)
 			}

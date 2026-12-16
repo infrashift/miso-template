@@ -6,23 +6,22 @@ package watch
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/consul-template/config"
 	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 )
 
 // approle auto-auth setup in watch_test.go, TestMain()
-func TestVaultTokenWatcher(t *testing.T) {
-	// Don't set the below to run in parallel. They mess with the single
-	// running vault's permissions.
+func TestOpenBaoTokenWatcher(t *testing.T) {
+	// Do not run these tests in parallel. They change the permissions of the one
+	// OpenBao server.
 	t.Run("noop", func(t *testing.T) {
-		conf := config.DefaultVaultConfig()
-		watcher, err := VaultTokenWatcher(testClients, conf, nil)
+		conf := config.DefaultOpenBaoConfig()
+		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
 		if err != nil {
 			t.Error(err)
 		}
@@ -38,11 +37,11 @@ func TestVaultTokenWatcher(t *testing.T) {
 	})
 
 	t.Run("fixed_token", func(t *testing.T) {
-		testClients.Vault().SetToken(vaultToken)
-		conf := config.DefaultVaultConfig()
-		token := vaultToken
+		testClients.OpenBao().SetToken(openbaoToken)
+		conf := config.DefaultOpenBaoConfig()
+		token := openbaoToken
 		conf.Token = &token
-		watcher, err := VaultTokenWatcher(testClients, conf, nil)
+		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
 		if err != nil {
 			t.Error(err)
 		}
@@ -50,45 +49,42 @@ func TestVaultTokenWatcher(t *testing.T) {
 		if watcher != nil {
 			t.Error("watcher should be nil")
 		}
-		if testClients.Vault().Token() != vaultToken {
-			t.Error("Token should be " + vaultToken)
+		if testClients.OpenBao().Token() != openbaoToken {
+			t.Error("Token should be " + openbaoToken)
 		}
 	})
 
 	t.Run("secretwrapped_token", func(t *testing.T) {
-		testClients.Vault().SetToken(vaultToken)
-		conf := config.DefaultVaultConfig()
-		data, err := json.Marshal(&api.SecretWrapInfo{Token: vaultToken})
+		testClients.OpenBao().SetToken(openbaoToken)
+		conf := config.DefaultOpenBaoConfig()
+		data, err := json.Marshal(&api.SecretWrapInfo{Token: openbaoToken})
 		if err != nil {
 			t.Error(err)
 		}
 		jsonToken := string(data)
 		conf.Token = &jsonToken
-		watcher, err := VaultTokenWatcher(testClients, conf, nil)
+		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
 		if err != nil {
 			t.Error(err)
 		}
 		defer watcher.Stop()
-		if testClients.Vault().Token() != vaultToken {
-			t.Error("Token should be " + vaultToken)
+		if testClients.OpenBao().Token() != openbaoToken {
+			t.Error("Token should be " + openbaoToken)
 		}
 	})
 
 	t.Run("tokenfile", func(t *testing.T) {
 		// setup
-		testClients.Vault().SetToken(vaultToken)
-		tokenfile := runVaultAgent(testClients, tokenRoleId)
-		defer func() {
-			testClients.Vault().SetToken(vaultToken)
-			os.Remove(tokenfile)
-		}()
-		conf := config.DefaultVaultConfig()
-		token := vaultToken
+		testClients.OpenBao().SetToken(openbaoToken)
+		tokenfile := runOpenBaoAgent(t, testClients, tokenRoleId)
+		defer testClients.OpenBao().SetToken(openbaoToken)
+		conf := config.DefaultOpenBaoConfig()
+		token := openbaoToken
 		conf.Token = &token
-		conf.VaultAgentTokenFile = &tokenfile
+		conf.OpenBaoAgentTokenFile = &tokenfile
 		// test data
 		doneCh := make(chan struct{})
-		watcher, err := VaultTokenWatcher(testClients, conf, doneCh)
+		watcher, err := OpenBaoTokenWatcher(testClients, conf, doneCh)
 		if err != nil {
 			t.Error(err)
 		}
@@ -102,18 +98,17 @@ func TestVaultTokenWatcher(t *testing.T) {
 			t.Error(err)
 		}
 
-		if testClients.Vault().Token() == vaultToken {
-			t.Error("Token should not be " + vaultToken)
+		if testClients.OpenBao().Token() == openbaoToken {
+			t.Error("Token should not be " + openbaoToken)
 		}
 	})
 
 	t.Run("renew", func(t *testing.T) {
-		// exercise the renewer: the action is all inside the vault api
-		// calls and vault so there's little to check.. so we just try
-		// to call it and make sure it doesn't error
-		testClients.Vault().SetToken(vaultToken)
+		// The OpenBao client does the renewal. This test makes sure that the
+		// call gives no error.
+		testClients.OpenBao().SetToken(openbaoToken)
 		renew := true
-		_, err := testClients.Vault().Auth().Token().Create(
+		_, err := testClients.OpenBao().Auth().Token().Create(
 			&api.TokenCreateRequest{
 				ID:        "b_token",
 				TTL:       "1m",
@@ -122,11 +117,11 @@ func TestVaultTokenWatcher(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
-		conf := config.DefaultVaultConfig()
+		conf := config.DefaultOpenBaoConfig()
 		token := "b_token"
 		conf.Token = &token //
 		conf.RenewToken = &renew
-		watcher, err := VaultTokenWatcher(testClients, conf, nil)
+		watcher, err := OpenBaoTokenWatcher(testClients, conf, nil)
 		if err != nil {
 			t.Error(err)
 		}
@@ -143,7 +138,7 @@ func TestVaultTokenWatcher(t *testing.T) {
 	})
 }
 
-func TestVaultTokenRefreshToken(t *testing.T) {
+func TestOpenBaoTokenRefreshToken(t *testing.T) {
 	watcher := NewWatcher(&NewWatcherInput{
 		Clients: testClients,
 	})
@@ -156,7 +151,7 @@ func TestVaultTokenRefreshToken(t *testing.T) {
 	type testcase struct {
 		name, raw_token, exp_token string
 	}
-	vault := testClients.Vault()
+	openbao := testClients.OpenBao()
 	testcases := []testcase{
 		{name: "noop", raw_token: "foo", exp_token: "foo"},
 		{name: "spaces", raw_token: " foo ", exp_token: "foo"},
@@ -181,7 +176,7 @@ func TestVaultTokenRefreshToken(t *testing.T) {
 			watcher.dataCh <- &View{dependency: fd, data: tc.raw_token}
 			close(dCh) // close doneCh to stop watchLoop
 			wg.Wait()
-			if vault.Token() != tc.exp_token {
+			if openbao.Token() != tc.exp_token {
 				t.Errorf("bad token, expected: '%s', received '%s'",
 					tc.exp_token, tc.raw_token)
 			}
@@ -190,10 +185,10 @@ func TestVaultTokenRefreshToken(t *testing.T) {
 	watcher.Stop()
 }
 
-// When vault-agent uses the wrap_ttl option it writes a json blob instead of
+// When OpenBao-agent uses the wrap_ttl option it writes a json blob instead of
 // a raw token. This verifies it will extract the token from that when needed.
 // It doesn't test unwrap. The integration test covers that for now.
-func TestVaultTokenGetToken(t *testing.T) {
+func TestOpenBaoTokenGetToken(t *testing.T) {
 	t.Run("table_test", func(t *testing.T) {
 		wrapinfo := api.SecretWrapInfo{
 			Token: "btoken",
@@ -213,17 +208,17 @@ func TestVaultTokenGetToken(t *testing.T) {
 		}
 	})
 	t.Run("unwrap_test", func(t *testing.T) {
-		vault := testClients.Vault()
-		vault.SetToken(vaultToken)
-		vault.SetWrappingLookupFunc(func(operation, path string) string {
+		openbao := testClients.OpenBao()
+		openbao.SetToken(openbaoToken)
+		openbao.SetWrappingLookupFunc(func(_, path string) string {
 			if path == "auth/token/create" {
 				return "30s"
 			}
 			return ""
 		})
-		defer vault.SetWrappingLookupFunc(nil)
+		defer openbao.SetWrappingLookupFunc(nil)
 
-		secret, err := vault.Auth().Token().Create(&api.TokenCreateRequest{
+		secret, err := openbao.Auth().Token().Create(&api.TokenCreateRequest{
 			Lease: "1h",
 		})
 		if err != nil {
@@ -232,7 +227,7 @@ func TestVaultTokenGetToken(t *testing.T) {
 
 		unwrap := true
 		wrappedToken := secret.WrapInfo.Token
-		token, err := unpackToken(vault, wrappedToken, unwrap)
+		token, err := unpackToken(openbao, wrappedToken, unwrap)
 		if err != nil {
 			t.Fatal(err)
 		}

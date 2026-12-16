@@ -11,17 +11,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewVaultReadQuery(t *testing.T) {
+func TestNewOpenBaoReadQuery(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
-		exp  *VaultReadQuery
+		exp  *OpenBaoReadQuery
 		err  bool
 	}{
 		{
@@ -33,7 +33,7 @@ func TestNewVaultReadQuery(t *testing.T) {
 		{
 			"path",
 			"path",
-			&VaultReadQuery{
+			&OpenBaoReadQuery{
 				rawPath:     "path",
 				queryValues: url.Values{},
 			},
@@ -42,7 +42,7 @@ func TestNewVaultReadQuery(t *testing.T) {
 		{
 			"leading_slash",
 			"/leading/slash",
-			&VaultReadQuery{
+			&OpenBaoReadQuery{
 				rawPath:     "leading/slash",
 				queryValues: url.Values{},
 			},
@@ -51,7 +51,7 @@ func TestNewVaultReadQuery(t *testing.T) {
 		{
 			"trailing_slash",
 			"trailing/slash/",
-			&VaultReadQuery{
+			&OpenBaoReadQuery{
 				rawPath:     "trailing/slash",
 				queryValues: url.Values{},
 			},
@@ -60,7 +60,7 @@ func TestNewVaultReadQuery(t *testing.T) {
 		{
 			"query_param",
 			"path?version=3",
-			&VaultReadQuery{
+			&OpenBaoReadQuery{
 				rawPath: "path",
 				queryValues: url.Values{
 					"version": []string{"3"},
@@ -72,7 +72,7 @@ func TestNewVaultReadQuery(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			act, err := NewVaultReadQuery(tc.i)
+			act, err := NewOpenBaoReadQuery(tc.i)
 			if (err != nil) != tc.err {
 				t.Fatal(err)
 			}
@@ -87,20 +87,20 @@ func TestNewVaultReadQuery(t *testing.T) {
 	}
 }
 
-func TestVaultReadQuery_Fetch_KVv1(t *testing.T) {
-	clients, vault := testVaultServer(t, "read_fetch_v1", "1")
-	secretsPath := vault.secretsPath
+func TestOpenBaoReadQuery_Fetch_KVv1(t *testing.T) {
+	clients, openbao := testOpenBaoServer(t, "read_fetch_v1", "1")
+	secretsPath := openbao.secretsPath
 	// Enable v1 kv for versioned secrets
-	vc := clients.Vault()
-	if err := vc.Sys().TuneMountAllowNil(secretsPath, api.TuneMountConfigInput{
-		Options: &map[string]string{
+	vc := clients.OpenBao()
+	if err := vc.Sys().TuneMount(secretsPath, api.MountConfigInput{
+		Options: map[string]string{
 			"version": "1",
 		},
 	}); err != nil {
 		t.Fatalf("Error tuning secrets engine: %s", err)
 	}
 
-	err := vault.CreateSecret("foo/bar", map[string]interface{}{
+	err := openbao.CreateSecret("foo/bar", map[string]interface{}{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
 	})
@@ -135,7 +135,7 @@ func TestVaultReadQuery_Fetch_KVv1(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultReadQuery(tc.i)
+			d, err := NewOpenBaoReadQuery(tc.i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +157,7 @@ func TestVaultReadQuery_Fetch_KVv1(t *testing.T) {
 	}
 
 	t.Run("stops", func(t *testing.T) {
-		d, err := NewVaultReadQuery(secretsPath + "/foo/bar")
+		d, err := NewOpenBaoReadQuery(secretsPath + "/foo/bar")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +197,7 @@ func TestVaultReadQuery_Fetch_KVv1(t *testing.T) {
 	})
 
 	t.Run("fires_changes", func(t *testing.T) {
-		d, err := NewVaultReadQuery(secretsPath + "/foo/bar")
+		d, err := NewOpenBaoReadQuery(secretsPath + "/foo/bar")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -226,7 +226,7 @@ func TestVaultReadQuery_Fetch_KVv1(t *testing.T) {
 	})
 
 	t.Run("nonrenewable-sleeper", func(t *testing.T) {
-		d, err := NewVaultReadQuery(secretsPath + "/foo/bar")
+		d, err := NewOpenBaoReadQuery(secretsPath + "/foo/bar")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,36 +259,27 @@ func TestVaultReadQuery_Fetch_KVv1(t *testing.T) {
 	})
 }
 
-func TestVaultReadQuery_Fetch_KVv2(t *testing.T) {
-	clients, vault := testVaultServer(t, "read_fetch_v2", "2")
-	secretsPath := vault.secretsPath
+func TestOpenBaoReadQuery_Fetch_KVv2(t *testing.T) {
+	clients, openbao := testOpenBaoServer(t, "read_fetch_v2", "2")
+	secretsPath := openbao.secretsPath
 
 	// Write an initial value to the secret path
-	err := vault.CreateSecret("data/foo/bar", map[string]interface{}{
+	require.NoError(t, openbao.CreateSecret("data/foo/bar", map[string]interface{}{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	// Write a new value to increment the version
-	err = vault.CreateSecret("data/foo/bar", map[string]interface{}{
+	require.NoError(t, openbao.CreateSecret("data/foo/bar", map[string]interface{}{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zop",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	// Write a different secret with the path containing "data/data*/" prefix
-	err = vault.CreateSecret("data/datafoo/bar", map[string]interface{}{
+	require.NoError(t, openbao.CreateSecret("data/datafoo/bar", map[string]interface{}{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zop",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	cases := []struct {
 		name string
@@ -371,7 +362,7 @@ func TestVaultReadQuery_Fetch_KVv2(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultReadQuery(tc.i)
+			d, err := NewOpenBaoReadQuery(tc.i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -394,7 +385,7 @@ func TestVaultReadQuery_Fetch_KVv2(t *testing.T) {
 	}
 
 	t.Run("read_metadata", func(t *testing.T) {
-		d, err := NewVaultReadQuery(secretsPath + "/metadata/foo/bar")
+		d, err := NewOpenBaoReadQuery(secretsPath + "/metadata/foo/bar")
 		require.NoError(t, err)
 
 		act, _, err := d.Fetch(clients, nil)
@@ -409,19 +400,19 @@ func TestVaultReadQuery_Fetch_KVv2(t *testing.T) {
 		// only needed for KVv2 as KVv1 doesn't have metadata
 		path := "data/foo/zed"
 		// create and delete a secret
-		err = vault.CreateSecret(path, map[string]interface{}{
+		err := openbao.CreateSecret(path, map[string]interface{}{
 			"zip": "zop",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = vault.deleteSecret(path)
+		err = openbao.deleteSecret(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		// now look for entry with metadata but no data (deleted secret)
-		path = vault.secretsPath + "/" + path
-		d, err := NewVaultReadQuery(path)
+		path = openbao.secretsPath + "/" + path
+		d, err := NewOpenBaoReadQuery(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -437,7 +428,7 @@ func TestVaultReadQuery_Fetch_KVv2(t *testing.T) {
 	})
 
 	t.Run("stops", func(t *testing.T) {
-		d, err := NewVaultReadQuery(secretsPath + "/foo/bar")
+		d, err := NewOpenBaoReadQuery(secretsPath + "/foo/bar")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -478,7 +469,7 @@ func TestVaultReadQuery_Fetch_KVv2(t *testing.T) {
 
 	for _, dataPrefix := range []string{"", "/data"} {
 		t.Run(fmt.Sprintf("fires_changes%s", dataPrefix), func(t *testing.T) {
-			d, err := NewVaultReadQuery(fmt.Sprintf("%s%s/foo/bar",
+			d, err := NewOpenBaoReadQuery(fmt.Sprintf("%s%s/foo/bar",
 				secretsPath, dataPrefix))
 			if err != nil {
 				t.Fatal(err)
@@ -509,12 +500,12 @@ func TestVaultReadQuery_Fetch_KVv2(t *testing.T) {
 	}
 }
 
-// TestVaultReadQuery_Fetch_PKI_Anonymous asserts that vault.read can fetch a
+// TestOpenBaoReadQuery_Fetch_PKI_Anonymous asserts that OpenBao.read can fetch a
 // pki ca public cert even even when running unauthenticated client.
-func TestVaultReadQuery_Fetch_PKI_Anonymous(t *testing.T) {
+func TestOpenBaoReadQuery_Fetch_PKI_Anonymous(t *testing.T) {
 	clients := testClients
 
-	vc := clients.Vault()
+	vc := clients.OpenBao()
 	_, err := vc.Logical().Write("sys/policies/acl/secrets-only",
 		map[string]interface{}{
 			"policy": `path "secret/*" { capabilities = ["create", "read"] }`,
@@ -524,20 +515,20 @@ func TestVaultReadQuery_Fetch_PKI_Anonymous(t *testing.T) {
 	}
 
 	anonClient := NewClientSet()
-	anonClient.CreateVaultClient(&CreateVaultClientInput{
-		Address: vaultAddr,
+	require.NoError(t, anonClient.CreateOpenBaoClient(&CreateOpenBaoClientInput{
+		Address: openbaoAddr,
 		Token:   "",
-	})
-	_, err = anonClient.vault.client.Auth().Token().LookupSelf()
-	// 'missing client token' vault <1.9.7, 'permission denied' vault >1.10.0
+	}))
+	_, err = anonClient.openbao.client.Auth().Token().LookupSelf()
+	// The server gives one of these two errors to a request without a token.
 	if err == nil ||
 		(!strings.Contains(err.Error(), "missing client token") &&
 			!strings.Contains(err.Error(), "permission denied")) {
-		// check environment for VAULT_TOKEN
-		t.Fatalf("expected a 'missing client token' (vault < 1.10) or 'permission denied' error but found: %v", err)
+		// check environment for BAO_TOKEN
+		t.Fatalf("expected a 'missing client token' or 'permission denied' error but found: %v", err)
 	}
 
-	d, err := NewVaultReadQuery("pki/cert/ca")
+	d, err := NewOpenBaoReadQuery("pki/cert/ca")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,14 +549,14 @@ func TestVaultReadQuery_Fetch_PKI_Anonymous(t *testing.T) {
 	}
 }
 
-// TestVaultReadQuery_Fetch_NonSecrets asserts that vault.read can fetch a
+// TestOpenBaoReadQuery_Fetch_NonSecrets asserts that OpenBao.read can fetch a
 // non-secret
-func TestVaultReadQuery_Fetch_NonSecrets(t *testing.T) {
+func TestOpenBaoReadQuery_Fetch_NonSecrets(t *testing.T) {
 	var err error
 
 	clients := testClients
 
-	vc := clients.Vault()
+	vc := clients.OpenBao()
 
 	err = vc.Sys().EnableAuth("approle", "approle", "")
 	if err != nil && !strings.Contains(err.Error(), "path is already in use") {
@@ -593,16 +584,16 @@ func TestVaultReadQuery_Fetch_NonSecrets(t *testing.T) {
 	}
 
 	anonClient := NewClientSet()
-	anonClient.CreateVaultClient(&CreateVaultClientInput{
-		Address: vaultAddr,
+	require.NoError(t, anonClient.CreateOpenBaoClient(&CreateOpenBaoClientInput{
+		Address: openbaoAddr,
 		Token:   secret.Auth.ClientToken,
-	})
-	_, err = anonClient.vault.client.Auth().Token().LookupSelf()
+	}))
+	_, err = anonClient.openbao.client.Auth().Token().LookupSelf()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	d, err := NewVaultReadQuery("auth/approle/role/my-approle/role-id")
+	d, err := NewOpenBaoReadQuery("auth/approle/role/my-approle/role-id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +612,7 @@ func TestVaultReadQuery_Fetch_NonSecrets(t *testing.T) {
 	}
 }
 
-func TestVaultReadQuery_String(t *testing.T) {
+func TestOpenBaoReadQuery_String(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
@@ -630,18 +621,18 @@ func TestVaultReadQuery_String(t *testing.T) {
 		{
 			"path",
 			"path",
-			"vault.read(path)",
+			"openbao.read(path)",
 		},
 		{
 			"path_version",
 			"path?version=3",
-			"vault.read(path.v3)",
+			"openbao.read(path.v3)",
 		},
 	}
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultReadQuery(tc.i)
+			d, err := NewOpenBaoReadQuery(tc.i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -816,7 +807,7 @@ func TestShimKVv2Path(t *testing.T) {
 // in the correct scenarios.
 func TestDeletedKVv2(t *testing.T) {
 	// Intentionally using string literals here since they are taken
-	// directly from Vault's API.
+	// directly from OpenBao's API.
 	assert.True(t, deletedKVv2(&api.Secret{
 		Data: map[string]interface{}{
 			"metadata": map[string]interface{}{

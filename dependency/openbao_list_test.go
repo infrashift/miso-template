@@ -11,11 +11,11 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestNewVaultListQuery(t *testing.T) {
+func TestNewOpenBaoListQuery(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
-		exp  *VaultListQuery
+		exp  *OpenBaoListQuery
 		err  bool
 	}{
 		{
@@ -27,7 +27,7 @@ func TestNewVaultListQuery(t *testing.T) {
 		{
 			"path",
 			"path",
-			&VaultListQuery{
+			&OpenBaoListQuery{
 				path: "path",
 			},
 			false,
@@ -35,7 +35,7 @@ func TestNewVaultListQuery(t *testing.T) {
 		{
 			"leading_slash",
 			"/leading/slash",
-			&VaultListQuery{
+			&OpenBaoListQuery{
 				path: "leading/slash",
 			},
 			false,
@@ -43,7 +43,7 @@ func TestNewVaultListQuery(t *testing.T) {
 		{
 			"trailing_slash",
 			"trailing/slash/",
-			&VaultListQuery{
+			&OpenBaoListQuery{
 				path: "trailing/slash",
 			},
 			false,
@@ -52,7 +52,7 @@ func TestNewVaultListQuery(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			act, err := NewVaultListQuery(tc.i)
+			act, err := NewOpenBaoListQuery(tc.i)
 			if (err != nil) != tc.err {
 				t.Fatal(err)
 			}
@@ -66,14 +66,14 @@ func TestNewVaultListQuery(t *testing.T) {
 	}
 }
 
-func TestVaultListQuery_Fetch(t *testing.T) {
-	clients, vault := testVaultServer(t, "listfetch", "1")
-	secretsPath := vault.secretsPath
+func TestOpenBaoListQuery_Fetch(t *testing.T) {
+	clients, openbao := testOpenBaoServer(t, "listfetch", "1")
+	secretsPath := openbao.secretsPath
 
-	clientsKvV2, vaultKvV2 := testVaultServer(t, "listfetchV2", "2")
-	secretsPathV2 := vaultKvV2.secretsPath
+	clientsKvV2, openbaoKvV2 := testOpenBaoServer(t, "listfetchV2", "2")
+	secretsPathV2 := openbaoKvV2.secretsPath
 
-	err := vault.CreateSecret("foo/bar", map[string]interface{}{
+	err := openbao.CreateSecret("foo/bar", map[string]interface{}{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
 	})
@@ -81,7 +81,7 @@ func TestVaultListQuery_Fetch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = vaultKvV2.CreateSecret("foo/bar", map[string]interface{}{
+	err = openbaoKvV2.CreateSecret("foo/bar", map[string]interface{}{
 		"ttl": "100ms", // explicitly make this a short duration for testing
 		"zip": "zap",
 	})
@@ -123,7 +123,7 @@ func TestVaultListQuery_Fetch(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultListQuery(tc.i)
+			d, err := NewOpenBaoListQuery(tc.i)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +138,7 @@ func TestVaultListQuery_Fetch(t *testing.T) {
 	}
 
 	t.Run("stops", func(t *testing.T) {
-		d, err := NewVaultListQuery(secretsPath + "/foo/bar")
+		d, err := NewOpenBaoListQuery(secretsPath + "/foo/bar")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +175,7 @@ func TestVaultListQuery_Fetch(t *testing.T) {
 	})
 
 	t.Run("fires_changes", func(t *testing.T) {
-		d, err := NewVaultListQuery(secretsPath)
+		d, err := NewOpenBaoListQuery(secretsPath)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +204,7 @@ func TestVaultListQuery_Fetch(t *testing.T) {
 	})
 }
 
-func TestVaultListQuery_String(t *testing.T) {
+func TestOpenBaoListQuery_String(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
@@ -213,13 +213,13 @@ func TestVaultListQuery_String(t *testing.T) {
 		{
 			"path",
 			"path",
-			"vault.list(path)",
+			"openbao.list(path)",
 		},
 	}
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultListQuery(tc.i)
+			d, err := NewOpenBaoListQuery(tc.i)
 			if err != nil {
 				t.Fatal(err)
 			}

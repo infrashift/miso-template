@@ -1404,9 +1404,9 @@ func TestRunner_stoppedWatcher(t *testing.T) {
 	stopCtx, stopNow := context.WithCancel(ctx)
 	t.Cleanup(stopNow)
 
-	// Test server to simulate Vault cluster responses.
+	// Test server to simulate OpenBao cluster responses.
 	reqNum := atomic.Uint64{}
-	vaultServer := httptest.NewServer(
+	openbaoServer := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			t.Logf("GET %q", req.URL.Path)
 			if req.URL.Path == "/v1/secret/data/test1" {
@@ -1434,7 +1434,7 @@ func TestRunner_stoppedWatcher(t *testing.T) {
 
 		}))
 
-	t.Cleanup(vaultServer.Close)
+	t.Cleanup(openbaoServer.Close)
 
 	out, err := os.CreateTemp(t.TempDir(), "")
 	if err != nil {
@@ -1443,8 +1443,8 @@ func TestRunner_stoppedWatcher(t *testing.T) {
 	defer os.Remove(out.Name())
 
 	c := config.DefaultConfig().Merge(&config.Config{
-		Vault: &config.VaultConfig{
-			Address: &vaultServer.URL,
+		OpenBao: &config.OpenBaoConfig{
+			Address: &openbaoServer.URL,
 		},
 		Templates: &config.TemplateConfigs{
 			&config.TemplateConfig{
@@ -1464,9 +1464,8 @@ func TestRunner_stoppedWatcher(t *testing.T) {
 
 	go r.Start()
 
-	// the mock vault server controls the stopCtx so that we can be sure we've
-	// rendered the empty template, set up the watcher, and have started the
-	// next poll
+	// The mock OpenBao server controls stopCtx. The context ends after the first
+	// render of the empty template and the start of the next poll.
 	select {
 	case <-stopCtx.Done():
 		r.Stop()

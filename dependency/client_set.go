@@ -15,17 +15,18 @@ import (
 
 	consulapi "github.com/hashicorp/consul/api"
 	rootcerts "github.com/hashicorp/go-rootcerts"
-	vaultapi "github.com/hashicorp/vault/api"
-	vaultkubernetesauth "github.com/hashicorp/vault/api/auth/kubernetes"
+	openbaokubernetesauth "github.com/openbao/openbao/api/auth/kubernetes/v2"
+	openbaoapi "github.com/openbao/openbao/api/v2"
 )
 
 // ClientSet is a collection of clients that dependencies use to communicate
-// with remote services like Consul or Vault.
+// with remote services like Consul or OpenBao.
 type ClientSet struct {
 	sync.RWMutex
 
-	vault  *vaultClient
-	consul *consulClient
+	openbao      *openbaoClient
+	openbaoLease OpenBaoLease
+	consul       *consulClient
 }
 
 // consulClient is a wrapper around a real Consul API client.
@@ -34,9 +35,9 @@ type consulClient struct {
 	transport *http.Transport
 }
 
-// vaultClient is a wrapper around a real Vault API client.
-type vaultClient struct {
-	client     *vaultapi.Client
+// openbaoClient is a wrapper around a real OpenBao API client.
+type openbaoClient struct {
+	client     *openbaoapi.Client
 	httpClient *http.Client
 }
 
@@ -77,8 +78,8 @@ type CreateConsulClientInput struct {
 	TransportTLSHandshakeTimeout time.Duration
 }
 
-// CreateVaultClientInput is used as input to the CreateVaultClient function.
-type CreateVaultClientInput struct {
+// CreateOpenBaoClientInput is the input of the CreateOpenBaoClient function.
+type CreateOpenBaoClientInput struct {
 	Address         string
 	Namespace       string
 	Token           string
@@ -115,7 +116,12 @@ type CreateVaultClientInput struct {
 
 // NewClientSet creates a new client set that is ready to accept clients.
 func NewClientSet() *ClientSet {
-	return &ClientSet{}
+	return &ClientSet{
+		openbaoLease: OpenBaoLease{
+			DefaultDuration:  DefaultOpenBaoLeaseDuration,
+			RenewalThreshold: DefaultOpenBaoLeaseRenewalThreshold,
+		},
+	}
 }
 
 // CreateConsulClient creates a new Consul API client from the given input.
@@ -229,94 +235,31 @@ func (c *ClientSet) CreateConsulClient(i *CreateConsulClientInput) error {
 	return nil
 }
 
-func (c *ClientSet) CreateVaultClient(i *CreateVaultClientInput) error {
-	vaultConfig := vaultapi.DefaultConfig()
+// defaultOpenBaoAddress is the address when the configuration has none.
+const defaultOpenBaoAddress = "https://127.0.0.1:8200"
+
+// CreateOpenBaoClient creates a new OpenBao API client from the given input.
+// The client reads no environment variable. The config package reads the
+// BAO_* variables. DefaultConfig of the OpenBao client also reads the VAULT_*
+// variables, so this function does not use it (ADR-0003).
+func (c *ClientSet) CreateOpenBaoClient(i *CreateOpenBaoClientInput) error {
+	openbaoConfig := openbaoapi.NewConfig()
+	openbaoConfig.Address = defaultOpenBaoAddress
 
 	if i.Address != "" {
-		vaultConfig.Address = i.Address
+		openbaoConfig.Address = i.Address
 	}
 
-	// This transport will attempt to keep connections open to the Vault server.
-	var dialer TransportDialer
-	dialer = &net.Dialer{
-		Timeout:   i.TransportDialTimeout,
-		KeepAlive: i.TransportDialKeepAlive,
+	transport, err := newOpenBaoTransport(i)
+	if err != nil {
+		return err
 	}
-
-	if i.TransportCustomDialer != nil {
-		dialer = i.TransportCustomDialer
-	}
-
-	transport := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		Dial:                dialer.Dial,
-		DisableKeepAlives:   i.TransportDisableKeepAlives,
-		MaxIdleConns:        i.TransportMaxIdleConns,
-		IdleConnTimeout:     i.TransportIdleConnTimeout,
-		MaxIdleConnsPerHost: i.TransportMaxIdleConnsPerHost,
-		MaxConnsPerHost:     i.TransportMaxConnsPerHost,
-		TLSHandshakeTimeout: i.TransportTLSHandshakeTimeout,
-	}
-
-	// Configure TLS
-	if i.TLSConfig != nil {
-		// Use the provided TLS config directly
-		transport.TLSClientConfig = i.TLSConfig
-	} else if i.SSLEnabled {
-		// Build TLS config from SSL fields
-		var tlsConfig tls.Config
-
-		// Custom certificate or certificate and key
-		if i.SSLCert != "" && i.SSLKey != "" {
-			cert, err := tls.LoadX509KeyPair(i.SSLCert, i.SSLKey)
-			if err != nil {
-				return fmt.Errorf("client set: vault: %s", err)
-			}
-			tlsConfig.Certificates = []tls.Certificate{cert}
-		} else if i.SSLCert != "" {
-			cert, err := tls.LoadX509KeyPair(i.SSLCert, i.SSLCert)
-			if err != nil {
-				return fmt.Errorf("client set: vault: %s", err)
-			}
-			tlsConfig.Certificates = []tls.Certificate{cert}
-		}
-
-		// Custom CA certificate
-		if i.SSLCACert != "" || i.SSLCAPath != "" || i.SSLCACertBytes != "" {
-			rootConfig := &rootcerts.Config{
-				CAFile:        i.SSLCACert,
-				CACertificate: []byte(i.SSLCACertBytes),
-				CAPath:        i.SSLCAPath,
-			}
-			if err := rootcerts.ConfigureTLS(&tlsConfig, rootConfig); err != nil {
-				return fmt.Errorf("client set: vault configuring TLS failed: %s", err)
-			}
-		}
-
-		// Construct all the certificates now
-		tlsConfig.BuildNameToCertificate()
-
-		// SSL verification
-		if i.ServerName != "" {
-			tlsConfig.ServerName = i.ServerName
-			tlsConfig.InsecureSkipVerify = false
-		}
-		if !i.SSLVerify {
-			log.Printf("[WARN] (clients) disabling vault SSL verification")
-			tlsConfig.InsecureSkipVerify = true
-		}
-
-		// Save the TLS config on our transport
-		transport.TLSClientConfig = &tlsConfig
-	}
-
-	// Setup the new transport
-	vaultConfig.HttpClient.Transport = transport
+	openbaoConfig.HttpClient.Transport = transport
 
 	// Create the client
-	client, err := vaultapi.NewClient(vaultConfig)
+	client, err := openbaoapi.NewClient(openbaoConfig)
 	if err != nil {
-		return fmt.Errorf("client set: vault: %s", err)
+		return fmt.Errorf("client set: openbao: %w", err)
 	}
 
 	if i.ClientUserAgent != "" {
@@ -333,7 +276,7 @@ func (c *ClientSet) CreateVaultClient(i *CreateVaultClientInput) error {
 	if i.K8SAuthRoleName != "" && i.Token == "" {
 		err = prepareK8SServiceTokenAuth(i, client)
 		if err != nil {
-			return fmt.Errorf("client set: vault: %w", err)
+			return fmt.Errorf("client set: openbao: %w", err)
 		}
 	}
 
@@ -343,13 +286,83 @@ func (c *ClientSet) CreateVaultClient(i *CreateVaultClientInput) error {
 
 	// Save the data on ourselves
 	c.Lock()
-	c.vault = &vaultClient{
+	c.openbao = &openbaoClient{
 		client:     client,
-		httpClient: vaultConfig.HttpClient,
+		httpClient: openbaoConfig.HttpClient,
 	}
 	c.Unlock()
 
 	return nil
+}
+
+// newOpenBaoTransport returns a transport that keeps its connections to the
+// OpenBao server open.
+func newOpenBaoTransport(i *CreateOpenBaoClientInput) (*http.Transport, error) {
+	var dialer TransportDialer = &net.Dialer{
+		Timeout:   i.TransportDialTimeout,
+		KeepAlive: i.TransportDialKeepAlive,
+	}
+	if i.TransportCustomDialer != nil {
+		dialer = i.TransportCustomDialer
+	}
+
+	transport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         dialer.DialContext,
+		DisableKeepAlives:   i.TransportDisableKeepAlives,
+		MaxIdleConns:        i.TransportMaxIdleConns,
+		IdleConnTimeout:     i.TransportIdleConnTimeout,
+		MaxIdleConnsPerHost: i.TransportMaxIdleConnsPerHost,
+		MaxConnsPerHost:     i.TransportMaxConnsPerHost,
+		TLSHandshakeTimeout: i.TransportTLSHandshakeTimeout,
+	}
+
+	switch {
+	case i.TLSConfig != nil:
+		transport.TLSClientConfig = i.TLSConfig
+	case i.SSLEnabled:
+		tlsConfig, err := openbaoTLSConfig(i)
+		if err != nil {
+			return nil, err
+		}
+		transport.TLSClientConfig = tlsConfig
+	}
+	return transport, nil
+}
+
+// openbaoTLSConfig makes a TLS configuration from the SSL fields of the input.
+func openbaoTLSConfig(i *CreateOpenBaoClientInput) (*tls.Config, error) {
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: i.ServerName}
+
+	if i.SSLCert != "" {
+		// One file can contain the certificate and the key.
+		key := i.SSLKey
+		if key == "" {
+			key = i.SSLCert
+		}
+		cert, err := tls.LoadX509KeyPair(i.SSLCert, key)
+		if err != nil {
+			return nil, fmt.Errorf("client set: openbao: %w", err)
+		}
+		tlsConfig.Certificates = []tls.Certificate{cert}
+	}
+
+	if i.SSLCACert != "" || i.SSLCAPath != "" || i.SSLCACertBytes != "" {
+		rootConfig := &rootcerts.Config{
+			CAFile:        i.SSLCACert,
+			CACertificate: []byte(i.SSLCACertBytes),
+			CAPath:        i.SSLCAPath,
+		}
+		if err := rootcerts.ConfigureTLS(tlsConfig, rootConfig); err != nil {
+			return nil, fmt.Errorf("client set: openbao configuring TLS failed: %w", err)
+		}
+	}
+
+	if !i.SSLVerify {
+		log.Printf("[WARN] (clients) disabling openbao SSL verification")
+		tlsConfig.InsecureSkipVerify = true //nolint:gosec // G402: the user turns off the verification in the configuration.
+	}
+	return tlsConfig, nil
 }
 
 // Consul returns the Consul client for this set.
@@ -359,11 +372,11 @@ func (c *ClientSet) Consul() *consulapi.Client {
 	return c.consul.client
 }
 
-// Vault returns the Vault client for this set.
-func (c *ClientSet) Vault() *vaultapi.Client {
+// OpenBao returns the OpenBao client for this set.
+func (c *ClientSet) OpenBao() *openbaoapi.Client {
 	c.RLock()
 	defer c.RUnlock()
-	return c.vault.client
+	return c.openbao.client
 }
 
 // Stop closes all idle connections for any attached clients.
@@ -375,24 +388,24 @@ func (c *ClientSet) Stop() {
 		c.consul.transport.CloseIdleConnections()
 	}
 
-	if c.vault != nil {
-		c.vault.httpClient.Transport.(*http.Transport).CloseIdleConnections()
+	if c.openbao != nil {
+		c.openbao.httpClient.CloseIdleConnections()
 	}
 }
 
 func prepareK8SServiceTokenAuth(
-	i *CreateVaultClientInput,
-	client *vaultapi.Client,
+	i *CreateOpenBaoClientInput,
+	client *openbaoapi.Client,
 ) (err error) {
-	opts := make([]vaultkubernetesauth.LoginOption, 0, 2)
+	opts := make([]openbaokubernetesauth.LoginOption, 0, 2)
 
 	switch {
 	case i.K8SServiceAccountToken != "":
-		opts = append(opts, vaultkubernetesauth.WithServiceAccountToken(
+		opts = append(opts, openbaokubernetesauth.WithServiceAccountToken(
 			i.K8SServiceAccountToken,
 		))
 	case i.K8SServiceAccountTokenPath != "":
-		opts = append(opts, vaultkubernetesauth.WithServiceAccountTokenPath(
+		opts = append(opts, openbaokubernetesauth.WithServiceAccountTokenPath(
 			i.K8SServiceAccountTokenPath,
 		))
 	default:
@@ -401,12 +414,12 @@ func prepareK8SServiceTokenAuth(
 	}
 
 	if i.K8SServiceMountPath != "" {
-		opts = append(opts, vaultkubernetesauth.WithMountPath(
+		opts = append(opts, openbaokubernetesauth.WithMountPath(
 			i.K8SServiceMountPath,
 		))
 	}
 
-	k8sAuth, err := vaultkubernetesauth.NewKubernetesAuth(i.K8SAuthRoleName, opts...)
+	k8sAuth, err := openbaokubernetesauth.NewKubernetesAuth(i.K8SAuthRoleName, opts...)
 	if err != nil {
 		return fmt.Errorf("k8s auth: new kubernetes auth: %w", err)
 	}

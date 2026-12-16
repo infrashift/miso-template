@@ -356,12 +356,12 @@ func redactinator(used *dep.Set, b *Brain, err error) error {
 				}
 				if vd.WrapInfo != nil {
 					collect(vd.WrapInfo.Token)
-					// WrappedAccessor is a live Vault accessor; redact it
+					// WrappedAccessor is a live OpenBao accessor; redact it
 					// alongside Token.
 					collect(vd.WrapInfo.WrappedAccessor)
 				}
 			}
-			// VaultPKIQuery stores a dep.PemEncoded; Key is private key
+			// OpenBaoPKIQuery stores a dep.PemEncoded; Key is private key
 			// material and must be redacted along with Cert, CA and CAChain.
 			if pem, ok := data.(dep.PemEncoded); ok {
 				collect(pem.Key)

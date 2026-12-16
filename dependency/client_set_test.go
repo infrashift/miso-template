@@ -16,7 +16,7 @@ import (
 
 	"github.com/hashicorp/consul-template/test"
 	"github.com/hashicorp/go-rootcerts"
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +26,7 @@ const userAgent = "my-user-agent"
 func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 	t.Parallel()
 
-	validSecret := &api.Secret{Auth: &api.SecretAuth{ClientToken: vaultToken}}
+	validSecret := &api.Secret{Auth: &api.SecretAuth{ClientToken: openbaoToken}}
 	invalidSecret := &api.Secret{Auth: &api.SecretAuth{ClientToken: "invalid"}}
 	require.NotEqual(t, validSecret, invalidSecret)
 
@@ -39,7 +39,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 	t.Run("service_token_value", func(t *testing.T) {
 		t.Parallel()
 
-		testServerAddr := newVaultMockReversedProxy(t, vaultMock{
+		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
 			HandleJSON: func(_ *http.Request, data map[string]interface{}) interface{} {
 				assert.Equal(t, data["jwt"], "service_token", data)
@@ -50,7 +50,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 		})
 
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
 			K8SAuthRoleName:        "default",
@@ -60,14 +60,14 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err = clientSet.Vault().Logical().List("/entities")
+		_, err = clientSet.OpenBao().Logical().List("/entities")
 		require.NoError(t, err)
 	})
 
 	t.Run("service_token_from_file", func(t *testing.T) {
 		t.Parallel()
 
-		testServerAddr := newVaultMockReversedProxy(t, vaultMock{
+		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
 			HandleJSON: func(_ *http.Request, data map[string]interface{}) interface{} {
 				assert.Equal(t, data["jwt"], "service_token", data)
@@ -80,7 +80,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 		f := test.CreateTempfile(t, []byte("service_token"))
 
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                    testServerAddr,
 			ClientUserAgent:            userAgent,
 			K8SAuthRoleName:            "default_file",
@@ -90,14 +90,14 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err = clientSet.Vault().Logical().List("/entities")
+		_, err = clientSet.OpenBao().Logical().List("/entities")
 		require.NoError(t, err)
 	})
 
 	t.Run("service_token_file_value_priority", func(t *testing.T) {
 		t.Parallel()
 
-		testServerAddr := newVaultMockReversedProxy(t, vaultMock{
+		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
 			HandleJSON: func(_ *http.Request, data map[string]interface{}) interface{} {
 				assert.Equal(t, data["jwt"], "service_token_value", data)
@@ -110,7 +110,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 		f := test.CreateTempfile(t, []byte("service_token_file"))
 
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                    testServerAddr,
 			ClientUserAgent:            userAgent,
 			K8SAuthRoleName:            "default",
@@ -121,14 +121,14 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err = clientSet.Vault().Logical().List("/entities")
+		_, err = clientSet.OpenBao().Logical().List("/entities")
 		require.NoError(t, err)
 	})
 
 	t.Run("mount_path", func(t *testing.T) {
 		t.Parallel()
 
-		testServerAddr := newVaultMockReversedProxy(t, vaultMock{
+		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("mount_path"),
 			HandleJSON: func(r *http.Request, data map[string]interface{}) interface{} {
 				return validSecret
@@ -136,7 +136,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 		})
 
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
 			K8SAuthRoleName:        "default",
@@ -147,33 +147,33 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err = clientSet.Vault().Logical().List("/entities")
+		_, err = clientSet.OpenBao().Logical().List("/entities")
 		require.NoError(t, err)
 	})
 
 	t.Run("token_already_set", func(t *testing.T) {
 		t.Parallel()
 
-		testServerAddr := newVaultMockReversedProxy(t)
+		testServerAddr := newOpenBaoMockReversedProxy(t)
 
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
-			Token:                  vaultToken,
+			Token:                  openbaoToken,
 			K8SAuthRoleName:        "default",
 			K8SServiceAccountToken: "service_token",
 		})
 		require.NoError(t, err)
 
-		_, err = clientSet.Vault().Logical().List("/entities")
+		_, err = clientSet.OpenBao().Logical().List("/entities")
 		require.NoError(t, err)
 	})
 
 	t.Run("auth_failed", func(t *testing.T) {
 		t.Parallel()
 
-		testServerAddr := newVaultMockReversedProxy(t, vaultMock{
+		testServerAddr := newOpenBaoMockReversedProxy(t, openbaoMock{
 			HandleCond: k8sLoginPathCond("kubernetes"),
 			HandleJSON: func(*http.Request, map[string]interface{}) interface{} {
 				return invalidSecret
@@ -181,7 +181,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 		})
 
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
 			K8SAuthRoleName:        "default",
@@ -189,17 +189,17 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		_, err = clientSet.Vault().Logical().List("/entities")
+		_, err = clientSet.OpenBao().Logical().List("/entities")
 		require.Error(t, err)
 	})
 }
 
-type vaultMock struct {
+type openbaoMock struct {
 	HandleCond func(r *http.Request) bool
 	HandleJSON func(r *http.Request, data map[string]interface{}) interface{}
 }
 
-func (m vaultMock) processReq(tb testing.TB, w http.ResponseWriter, r *http.Request) {
+func (m openbaoMock) processReq(tb testing.TB, w http.ResponseWriter, r *http.Request) {
 	if m.HandleJSON == nil {
 		return
 	}
@@ -229,14 +229,14 @@ func (m vaultMock) processReq(tb testing.TB, w http.ResponseWriter, r *http.Requ
 	assert.NoError(tb, err)
 }
 
-// newVaultMockReversedProxy mocks some calls and proxies others to Vault.
-func newVaultMockReversedProxy(tb testing.TB, mocks ...vaultMock) string {
+// newOpenBaoMockReversedProxy mocks some calls and proxies others to OpenBao.
+func newOpenBaoMockReversedProxy(tb testing.TB, mocks ...openbaoMock) string {
 	tb.Helper()
 
-	vaultURL, err := url.Parse(vaultAddr)
+	openbaoURL, err := url.Parse(openbaoAddr)
 	require.NoError(tb, err)
 
-	vaultReverseProxy := httputil.NewSingleHostReverseProxy(vaultURL)
+	openbaoReverseProxy := httputil.NewSingleHostReverseProxy(openbaoURL)
 
 	testServer := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +250,7 @@ func newVaultMockReversedProxy(tb testing.TB, mocks ...vaultMock) string {
 				return
 			}
 
-			vaultReverseProxy.ServeHTTP(w, r)
+			openbaoReverseProxy.ServeHTTP(w, r)
 		}),
 	)
 	tb.Cleanup(testServer.Close)
@@ -258,27 +258,27 @@ func newVaultMockReversedProxy(tb testing.TB, mocks ...vaultMock) string {
 	return testServer.URL
 }
 
-func TestClientSet_CreateVaultClient_TLSConfig(t *testing.T) {
+func TestClientSet_CreateOpenBaoClient_TLSConfig(t *testing.T) {
 	t.Parallel()
 
 	tlsConfig := &tls.Config{}
 	rootConfig := &rootcerts.Config{
-		CAFile: testVaultTLS.caPemPath,
+		CAFile: testOpenBaoCA,
 	}
 	require.NoError(t, rootcerts.ConfigureTLS(tlsConfig, rootConfig))
 
 	t.Run("with_tlsconfig", func(t *testing.T) {
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			ClientUserAgent: userAgent,
-			Address:         vaultHttpsAddr,
-			Token:           vaultToken,
+			Address:         openbaoHTTPSAddr,
+			Token:           openbaoToken,
 			TLSConfig:       tlsConfig,
 		})
 		require.NoError(t, err)
 
 		// Verify client was created and can communicate
-		client := clientSet.Vault()
+		client := clientSet.OpenBao()
 		require.NotNil(t, client)
 
 		// Make a simple API call to verify it works
@@ -292,10 +292,10 @@ func TestClientSet_CreateVaultClient_TLSConfig(t *testing.T) {
 		// SSL fields are ignored (even if they would cause errors)
 
 		clientSet := NewClientSet()
-		err := clientSet.CreateVaultClient(&CreateVaultClientInput{
+		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			ClientUserAgent: userAgent,
-			Address:         vaultHttpsAddr,
-			Token:           vaultToken,
+			Address:         openbaoHTTPSAddr,
+			Token:           openbaoToken,
 			TLSConfig:       tlsConfig,
 			SSLEnabled:      true,
 			SSLVerify:       true,
@@ -305,7 +305,7 @@ func TestClientSet_CreateVaultClient_TLSConfig(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify client works despite invalid SSL fields
-		client := clientSet.Vault()
+		client := clientSet.OpenBao()
 		require.NotNil(t, client)
 
 		health, err := client.Sys().Health()

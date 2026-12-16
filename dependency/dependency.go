@@ -32,7 +32,7 @@ type Type int
 
 const (
 	TypeConsul Type = iota
-	TypeVault
+	TypeOpenBao
 	TypeLocal
 )
 
@@ -66,7 +66,7 @@ type QueryOptions struct {
 	Datacenter          string
 	Near                string
 	RequireConsistent   bool
-	VaultGrace          time.Duration
+	OpenBaoGrace        time.Duration
 	WaitIndex           uint64
 	WaitTime            time.Duration
 	ConsulPeer          string

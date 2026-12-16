@@ -6,12 +6,12 @@ package dependency
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -19,30 +19,31 @@ import (
 
 	"github.com/hashicorp/consul/api"
 	"github.com/hashicorp/consul/sdk/testutil"
-	vapi "github.com/hashicorp/vault/api"
+	vapi "github.com/openbao/openbao/api/v2"
 
 	"github.com/hashicorp/consul-template/test"
 )
 
 const (
-	vaultAddr        = "http://127.0.0.1:8200"
-	vaultHttpsListen = "127.0.0.1:8210"
-	vaultHttpsAddr   = "https://" + vaultHttpsListen
-	vaultToken       = "a_token"
+	openbaoAddr        = "http://127.0.0.1:8200"
+	openbaoHTTPSListen = "127.0.0.1:8210"
+	openbaoHTTPSAddr   = "https://" + openbaoHTTPSListen
+	openbaoToken       = "a_token"
 )
 
 var (
-	testConsul    *testutil.TestServer
-	testVault     *vaultServer
-	testVaultTLS  *vaultServer
-	testClients   *ClientSet
-	tenancyHelper *test.TenancyHelper
+	testConsul     *testutil.TestServer
+	testOpenBao    *test.OpenBaoServer
+	testOpenBaoTLS *test.OpenBaoServer
+	testOpenBaoCA  string
+	testClients    *ClientSet
+	tenancyHelper  *test.TenancyHelper
 )
 
 func TestMain(m *testing.M) {
 	log.SetOutput(io.Discard)
-	runTestVault()
-	runTestVaultTLS()
+	runTestOpenBao()
+	runTestOpenBaoTLS()
 	tb := &test.TestingTB{}
 	runTestConsul(tb)
 	clients := NewClientSet()
@@ -53,9 +54,7 @@ func TestMain(m *testing.M) {
 		// the background. Here we catch the panic and the re-raise it.
 		// This doesn't do anything if we get panics in individual test cases
 		if r := recover(); r != nil {
-			testConsul.Stop()
-			testVault.Stop()
-			testVaultTLS.Stop()
+			stopTestClients()
 			panic(r)
 		}
 	}()
@@ -74,14 +73,15 @@ func TestMain(m *testing.M) {
 		tenancyHelper = t
 	}
 
-	if err := clients.CreateVaultClient(&CreateVaultClientInput{
-		Address: vaultAddr,
-		Token:   vaultToken,
+	if err := clients.CreateOpenBaoClient(&CreateOpenBaoClientInput{
+		Address: openbaoAddr,
+		Token:   openbaoToken,
 	}); err != nil {
-		testConsul.Stop()
-		testVault.Stop()
-		Fatalf("failed to create vault client: %v\n", err)
+		stopTestClients()
+		Fatalf("failed to create openbao client: %v\n", err)
 	}
+	// The tests of the list query do not wait between two requests.
+	clients.SetOpenBaoLease(testLease())
 	testClients = clients
 
 	if err := testClients.createConsulPartitions(); err != nil {
@@ -94,7 +94,7 @@ func TestMain(m *testing.M) {
 		Fatalf("failed to create consul namespaces: %v\n", err)
 	}
 
-	setupVaultPKI(clients)
+	setupOpenBaoPKI(clients)
 
 	if err := testClients.createConsulTestResources(); err != nil {
 		stopTestClients()
@@ -110,8 +110,9 @@ func TestMain(m *testing.M) {
 
 func stopTestClients() {
 	testConsul.Stop()
-	testVault.Stop()
-	testVaultTLS.Stop()
+	if err := errors.Join(testOpenBao.Stop(), testOpenBaoTLS.Stop()); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to stop openbao: %v\n", err)
+	}
 }
 
 func (c *ClientSet) createConsulTestResources() error {
@@ -282,108 +283,58 @@ func runTestConsul(tb testutil.TestingTB) {
 	testConsul = consul
 }
 
-type vaultServer struct {
+// openbaoServer is a secrets engine of the test server.
+type openbaoServer struct {
 	secretsPath string
-	caPemPath   string
-	cmd         *exec.Cmd
 }
 
-// waitForVaultReady polls addr/v1/sys/health (using client) until it responds
-// or the 15-second deadline is exceeded, at which point it calls Fatalf.
-func waitForVaultReady(addr string, client *http.Client) {
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := client.Get(addr + "/v1/sys/health")
-		if err == nil {
-			resp.Body.Close()
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+func runTestOpenBao() {
+	server, err := test.StartOpenBao(openbaoAddr, openbaoToken, &http.Client{Timeout: time.Second})
+	if err != nil {
+		Fatalf("%v", err)
 	}
-	Fatalf("vault at %s did not become ready within 15s", addr)
+	testOpenBao = server
 }
 
-func runTestVault() {
-	path, err := exec.LookPath("vault")
-	if err != nil || path == "" {
-		Fatalf("vault not found on $PATH")
-	}
-	args := []string{
-		"server", "-dev", "-dev-root-token-id", vaultToken,
-		"-dev-no-store-token",
-	}
-	cmd := exec.Command("vault", args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-
-	if err := cmd.Start(); err != nil {
-		Fatalf("vault failed to start: %v", err)
-	}
-	testVault = &vaultServer{cmd: cmd}
-	waitForVaultReady(vaultAddr, &http.Client{Timeout: 500 * time.Millisecond})
-}
-
-func runTestVaultTLS() {
-	path, err := exec.LookPath("vault")
-	if err != nil || path == "" {
-		Fatalf("vault not found on $PATH")
-	}
-
-	tmpDir, err := os.MkdirTemp("", "")
+func runTestOpenBaoTLS() {
+	dir, err := os.MkdirTemp("", "")
 	if err != nil {
 		Fatalf("error creating temp dir: %v", err)
 	}
 
-	args := []string{
-		"server", "-dev", "-dev-root-token-id", vaultToken,
-		"-dev-listen-address", vaultHttpsListen,
-		"-dev-no-store-token", "-dev-tls", "-dev-tls-cert-dir", tmpDir,
-	}
-	cmd := exec.Command("vault", args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-
-	fmt.Println("tpmdir", tmpDir)
-	if err := cmd.Start(); err != nil {
-		Fatalf("vault failed to start: %v", err)
-	}
-	testVaultTLS = &vaultServer{
-		cmd:       cmd,
-		caPemPath: filepath.Join(tmpDir, "vault-ca.pem"),
-	}
-	// The TLS server uses a self-signed cert; skip verification for the health check.
-	tlsClient := &http.Client{
-		Timeout: 500 * time.Millisecond,
+	// The server makes its own certificate. The health check does not verify it.
+	client := &http.Client{
+		Timeout: time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // G402: a test server on this computer.
 		},
 	}
-	waitForVaultReady(vaultHttpsAddr, tlsClient)
-}
-
-func (v vaultServer) Stop() error {
-	if v.cmd != nil && v.cmd.Process != nil {
-		return v.cmd.Process.Signal(os.Interrupt)
+	server, err := test.StartOpenBao(openbaoHTTPSAddr, openbaoToken, client,
+		"-dev-listen-address", openbaoHTTPSListen, "-dev-tls", "-dev-tls-cert-dir", dir)
+	if err != nil {
+		Fatalf("%v", err)
 	}
-	return nil
+	testOpenBaoTLS = server
+	// OpenBao keeps this file name.
+	testOpenBaoCA = filepath.Join(dir, "vault-ca.pem")
 }
 
-func testVaultServer(t *testing.T, secrets_path, version string,
-) (*ClientSet, *vaultServer) {
-	vc := testClients.Vault()
-	if err := vc.Sys().Mount(secrets_path, &vapi.MountInput{
+func testOpenBaoServer(t *testing.T, secretsPath, version string,
+) (*ClientSet, *openbaoServer) {
+	vc := testClients.OpenBao()
+	if err := vc.Sys().Mount(secretsPath, &vapi.MountInput{
 		Type:        "kv",
 		Description: "test mount",
 		Options:     map[string]string{"version": version},
 	}); err != nil {
 		t.Fatalf("Error creating secrets engine: %s", err)
 	}
-	return testClients, &vaultServer{secretsPath: secrets_path}
+	return testClients, &openbaoServer{secretsPath: secretsPath}
 }
 
-func (v *vaultServer) CreateSecret(path string, data map[string]interface{},
+func (v *openbaoServer) CreateSecret(path string, data map[string]interface{},
 ) error {
-	q, err := NewVaultWriteQuery(v.secretsPath+"/"+path, data)
+	q, err := NewOpenBaoWriteQuery(v.secretsPath+"/"+path, data)
 	if err != nil {
 		return err
 	}
@@ -395,8 +346,8 @@ func (v *vaultServer) CreateSecret(path string, data map[string]interface{},
 }
 
 // deleteSecret lets us delete keys as needed for tests
-func (v *vaultServer) deleteSecret(path string) error {
-	_, err := testClients.Vault().Logical().Delete(v.secretsPath + "/" + path)
+func (v *openbaoServer) deleteSecret(path string) error {
+	_, err := testClients.OpenBao().Logical().Delete(v.secretsPath + "/" + path)
 	if err != nil {
 		fmt.Println(err)
 	}
@@ -407,10 +358,10 @@ func TestCanShare(t *testing.T) {
 	deps := []Dependency{
 		&CatalogNodeQuery{},
 		&FileQuery{},
-		&VaultListQuery{},
-		&VaultReadQuery{},
-		&VaultTokenQuery{},
-		&VaultWriteQuery{},
+		&OpenBaoListQuery{},
+		&OpenBaoReadQuery{},
+		&OpenBaoTokenQuery{},
+		&OpenBaoWriteQuery{},
 	}
 
 	for _, d := range deps {

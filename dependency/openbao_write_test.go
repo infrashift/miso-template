@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 )
 
-func TestNewVaultWriteQuery(t *testing.T) {
+func TestNewOpenBaoWriteQuery(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
 		d    map[string]interface{}
-		exp  *VaultWriteQuery
+		exp  *OpenBaoWriteQuery
 		err  bool
 	}{
 		{
@@ -32,7 +32,7 @@ func TestNewVaultWriteQuery(t *testing.T) {
 			"path",
 			"path",
 			nil,
-			&VaultWriteQuery{
+			&OpenBaoWriteQuery{
 				path:     "path",
 				data:     nil,
 				dataHash: "da39a3ee",
@@ -45,7 +45,7 @@ func TestNewVaultWriteQuery(t *testing.T) {
 			map[string]interface{}{
 				"foo": "bar",
 			},
-			&VaultWriteQuery{
+			&OpenBaoWriteQuery{
 				path: "data",
 				data: map[string]interface{}{
 					"foo": "bar",
@@ -58,7 +58,7 @@ func TestNewVaultWriteQuery(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			act, err := NewVaultWriteQuery(tc.i, tc.d)
+			act, err := NewOpenBaoWriteQuery(tc.i, tc.d)
 			if (err != nil) != tc.err {
 				t.Fatal(err)
 			}
@@ -73,20 +73,20 @@ func TestNewVaultWriteQuery(t *testing.T) {
 	}
 }
 
-func TestVaultWriteSecretKV_Fetch(t *testing.T) {
+func TestOpenBaoWriteSecretKV_Fetch(t *testing.T) {
 	// previously triggered a nil-pointer-deref panic in wq.Fetch() with KVv1
-	// due to writeSecret() returning nil for vaultSecret
+	// because writeSecret() returned nil for openbaoSecret
 	// see GH-1252
 	t.Run("write_secret_v1", func(t *testing.T) {
-		clients, vault := testVaultServer(t, "write_secret_v1", "1")
-		secretsPath := vault.secretsPath
+		clients, openbao := testOpenBaoServer(t, "write_secret_v1", "1")
+		secretsPath := openbao.secretsPath
 
 		path := secretsPath + "/foo"
 		exp := map[string]interface{}{
 			"bar": "zed",
 		}
 
-		wq, err := NewVaultWriteQuery(path, exp)
+		wq, err := NewOpenBaoWriteQuery(path, exp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +96,7 @@ func TestVaultWriteSecretKV_Fetch(t *testing.T) {
 			fmt.Println(err)
 		}
 
-		rq, err := NewVaultReadQuery(path)
+		rq, err := NewOpenBaoReadQuery(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,20 +107,19 @@ func TestVaultWriteSecretKV_Fetch(t *testing.T) {
 		assert.Equal(t, exp, act.Data)
 	})
 
-	// previously triggered vault returning "no data provided" with KVv2 as the
-	// data structure passed in didn't have additional wrapping map with the
-	// "data" key as used in KVv2
+	// A KVv2 engine needs the data in a map with the key "data". Without this
+	// map, OpenBao returns "no data provided".
 	// see GH-1252
 	t.Run("write_secret_v2", func(t *testing.T) {
-		clients, vault := testVaultServer(t, "write_secret_v2", "2")
-		secretsPath := vault.secretsPath
+		clients, openbao := testOpenBaoServer(t, "write_secret_v2", "2")
+		secretsPath := openbao.secretsPath
 
 		path := secretsPath + "/data/foo"
 		exp := map[string]interface{}{
 			"bar": "zed",
 		}
 
-		wq, err := NewVaultWriteQuery(path, exp)
+		wq, err := NewOpenBaoWriteQuery(path, exp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +129,7 @@ func TestVaultWriteSecretKV_Fetch(t *testing.T) {
 			fmt.Println(err)
 		}
 
-		rq, err := NewVaultReadQuery(path)
+		rq, err := NewOpenBaoReadQuery(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,18 +140,18 @@ func TestVaultWriteSecretKV_Fetch(t *testing.T) {
 		assert.Equal(t, exp, act.Data["data"])
 	})
 
-	// VaultWriteQuery should work properly on kv-v2 secrets engines if /data/
-	// is not present on secret path
+	// OpenBaoWriteQuery adds /data/ to the path of a KVv2 secret if the path does
+	// not contain it.
 	t.Run("write_secret_v2_without_data_in_path", func(t *testing.T) {
-		clients, vault := testVaultServer(t, "write_secret_v2_without_data_in_path", "2")
-		secretsPath := vault.secretsPath
+		clients, openbao := testOpenBaoServer(t, "write_secret_v2_without_data_in_path", "2")
+		secretsPath := openbao.secretsPath
 
 		path := secretsPath + "/foo"
 		exp := map[string]interface{}{
 			"bar": "zed",
 		}
 
-		wq, err := NewVaultWriteQuery(path, exp)
+		wq, err := NewOpenBaoWriteQuery(path, exp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +161,7 @@ func TestVaultWriteSecretKV_Fetch(t *testing.T) {
 			fmt.Println(err)
 		}
 
-		rq, err := NewVaultReadQuery(path)
+		rq, err := NewOpenBaoReadQuery(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,16 +173,16 @@ func TestVaultWriteSecretKV_Fetch(t *testing.T) {
 	})
 }
 
-func TestVaultWriteQuery_Fetch(t *testing.T) {
+func TestOpenBaoWriteQuery_Fetch(t *testing.T) {
 	clients := testClients
 
-	if err := clients.Vault().Sys().Mount("transit", &api.MountInput{
+	if err := clients.OpenBao().Sys().Mount("transit", &api.MountInput{
 		Type: "transit",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := clients.Vault().Logical().Write("transit/keys/test", nil); err != nil {
+	if _, err := clients.OpenBao().Logical().Write("transit/keys/test", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -223,7 +222,7 @@ func TestVaultWriteQuery_Fetch(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultWriteQuery(tc.i, tc.d)
+			d, err := NewOpenBaoWriteQuery(tc.i, tc.d)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -249,7 +248,7 @@ func TestVaultWriteQuery_Fetch(t *testing.T) {
 	}
 
 	t.Run("stops", func(t *testing.T) {
-		d, err := NewVaultWriteQuery("transit/encrypt/test", map[string]interface{}{
+		d, err := NewOpenBaoWriteQuery("transit/encrypt/test", map[string]interface{}{
 			"plaintext": b64("test"),
 		})
 		if err != nil {
@@ -291,7 +290,7 @@ func TestVaultWriteQuery_Fetch(t *testing.T) {
 	})
 
 	t.Run("fires_changes", func(t *testing.T) {
-		d, err := NewVaultWriteQuery("transit/encrypt/test", map[string]interface{}{
+		d, err := NewOpenBaoWriteQuery("transit/encrypt/test", map[string]interface{}{
 			"plaintext": b64("test"),
 		})
 		if err != nil {
@@ -322,7 +321,7 @@ func TestVaultWriteQuery_Fetch(t *testing.T) {
 	})
 
 	t.Run("nonrenewable-sleeper", func(t *testing.T) {
-		d, err := NewVaultWriteQuery("transit/encrypt/test",
+		d, err := NewOpenBaoWriteQuery("transit/encrypt/test",
 			map[string]interface{}{
 				"plaintext": b64("test"),
 			})
@@ -358,7 +357,7 @@ func TestVaultWriteQuery_Fetch(t *testing.T) {
 	})
 }
 
-func TestVaultWriteQuery_String(t *testing.T) {
+func TestOpenBaoWriteQuery_String(t *testing.T) {
 	cases := []struct {
 		name string
 		i    string
@@ -369,7 +368,7 @@ func TestVaultWriteQuery_String(t *testing.T) {
 			"path_nil_data",
 			"path",
 			nil,
-			"vault.write(path -> da39a3ee)",
+			"openbao.write(path -> da39a3ee)",
 		},
 		{
 			"path_data",
@@ -377,13 +376,13 @@ func TestVaultWriteQuery_String(t *testing.T) {
 			map[string]interface{}{
 				"foo": "bar",
 			},
-			"vault.write(path -> ab03a894)",
+			"openbao.write(path -> ab03a894)",
 		},
 	}
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			d, err := NewVaultWriteQuery(tc.i, tc.d)
+			d, err := NewOpenBaoWriteQuery(tc.i, tc.d)
 			if err != nil {
 				t.Fatal(err)
 			}

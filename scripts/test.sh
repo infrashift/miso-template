@@ -14,9 +14,9 @@ tools="${TOOLS:-$root/.tools}"
 gotestsum_cmd="${GOTESTSUM:-$tools/bin/gotestsum}"
 [[ $# -gt 0 ]] || set -- ./...
 
-# The tests start the consul and vault binaries that they find on PATH.
+# The tests start the consul and bao binaries that they find on PATH.
 # Put the pinned test servers first, so that the tests never run other ones.
-for srv in consul vault; do
+for srv in consul bao; do
   [[ -x "$tools/bin/$srv" ]] || { echo "$srv is missing: run 'zmake tools-install' first" >&2; exit 2; }
 done
 export PATH="$tools/bin:$PATH"
@@ -33,8 +33,11 @@ skip='^(TestListExportedServicesQuery_Fetch|TestListImportedServicesQuery_Fetch)
 reports="$root/bin/reports"
 mkdir -p "$reports"
 status=0
-run_tests() {
-  local name="$1"
+
+# run_once NAME PACKAGE...: run the tests of the packages one time, with reruns
+# of the failed tests.
+run_once() {
+  local name="$1" rc=0
   shift
   local rerun_report="$reports/test-reruns-$name.txt"
   : > "$rerun_report"
@@ -42,11 +45,31 @@ run_tests() {
     --rerun-fails=2 --rerun-fails-abort-on-data-race \
     --rerun-fails-report="$rerun_report" \
     --junitfile="$reports/junit-$name.xml" \
+    --jsonfile="$reports/test-$name.json" \
     --packages="$*" -- \
-    -race -count=1 -p 1 -timeout=10m -skip "$skip" -tags "${GO_TAGS:-}" || status=$?
-  if [[ -s "$rerun_report" ]]; then
+    -race -count=1 -p 1 -timeout=10m -skip "$skip" -tags "${GO_TAGS:-}" || rc=$?
+  if [[ "$rc" -eq 0 && -s "$rerun_report" ]]; then
     echo "NOTE  flaky tests passed on a rerun. See $rerun_report:" >&2
     cat "$rerun_report" >&2
+  fi
+  return "$rc"
+}
+
+# run_tests NAME PACKAGE...: run the tests of the packages. When a package
+# fails but none of its tests fails, for example in TestMain, gotestsum starts
+# it again with no test and reports a pass. So run each of these packages again
+# in full.
+run_tests() {
+  local name="$1"
+  run_once "$@" || { status=1; return 0; }
+  local -a stopped=()
+  mapfile -t stopped < <("$root/scripts/failed-packages.sh" "$reports/test-$name.json")
+  [[ ${#stopped[@]} -gt 0 ]] || return 0
+  echo "NOTE  these packages failed before their tests ran: ${stopped[*]}" >&2
+  run_once "$name-again" "${stopped[@]}" || { status=1; return 0; }
+  if [[ -n "$("$root/scripts/failed-packages.sh" "$reports/test-$name-again.json")" ]]; then
+    echo "FAIL  a package failed again before its tests ran" >&2
+    status=1
   fi
 }
 

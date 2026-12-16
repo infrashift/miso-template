@@ -12,65 +12,64 @@ import (
 
 	"github.com/hashicorp/consul-template/config"
 	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 )
 
-// VaultTokenWatcher monitors the vault token for updates
-func VaultTokenWatcher(
-	clients *dep.ClientSet, c *config.VaultConfig, doneCh chan struct{},
+// OpenBaoTokenWatcher monitors the OpenBao token for updates
+func OpenBaoTokenWatcher(
+	clients *dep.ClientSet, c *config.OpenBaoConfig, doneCh chan struct{},
 ) (*Watcher, error) {
-	// c.Vault.Token is populated by the config code from all places
-	// vault tokens are supported. So if there is no token set here,
-	// tokens are not being used.
+	// The config package looks for a token in all the possible places. If there
+	// is no token here, the program uses no token.
 	raw_token := strings.TrimSpace(config.StringVal(c.Token))
 	if raw_token == "" {
 		return nil, nil
 	}
 
 	unwrap := config.BoolVal(c.UnwrapToken)
-	vault := clients.Vault()
+	openbao := clients.OpenBao()
 	// get/set token once when kicked off, async after that..
-	token, err := unpackToken(vault, raw_token, unwrap)
+	token, err := unpackToken(openbao, raw_token, unwrap)
 	if err != nil {
-		return nil, fmt.Errorf("vaultwatcher: %w", err)
+		return nil, fmt.Errorf("openbaowatcher: %w", err)
 	}
-	vault.SetToken(token)
+	openbao.SetToken(token)
 
 	var once sync.Once
 	var watcher *Watcher
 	getWatcher := func() *Watcher {
 		once.Do(func() {
 			watcher = NewWatcher(&NewWatcherInput{
-				Clients:        clients,
-				RetryFuncVault: RetryFunc(c.Retry.RetryFunc()),
+				Clients:          clients,
+				RetryFuncOpenBao: RetryFunc(c.Retry.RetryFunc()),
 			})
 		})
 		return watcher
 	}
 
-	// Vault Agent Token File process //
-	tokenFile := strings.TrimSpace(config.StringVal(c.VaultAgentTokenFile))
+	// OpenBao Agent Token File process //
+	tokenFile := strings.TrimSpace(config.StringVal(c.OpenBaoAgentTokenFile))
 	if tokenFile != "" {
 		w := getWatcher()
 		watchLoop, err := watchTokenFile(w, tokenFile, raw_token, unwrap, doneCh)
 		if err != nil {
-			return nil, fmt.Errorf("vaultwatcher: %w", err)
+			return nil, fmt.Errorf("openbaowatcher: %w", err)
 		}
 		go watchLoop()
 	}
 
-	// Vault Token Renewal process //
-	renewVault := vault.Token() != "" && config.BoolVal(c.RenewToken)
-	if renewVault {
+	// OpenBao Token Renewal process //
+	renewOpenBao := openbao.Token() != "" && config.BoolVal(c.RenewToken)
+	if renewOpenBao {
 		w := getWatcher()
-		vt, err := dep.NewVaultTokenQuery(token)
+		vt, err := dep.NewOpenBaoTokenQuery(token)
 		if err != nil {
 			w.Stop()
-			return nil, fmt.Errorf("vaultwatcher: %w", err)
+			return nil, fmt.Errorf("openbaowatcher: %w", err)
 		}
 		if _, err := w.Add(vt); err != nil {
 			w.Stop()
-			return nil, fmt.Errorf("vaultwatcher: %w", err)
+			return nil, fmt.Errorf("openbaowatcher: %w", err)
 		}
 	}
 
@@ -81,48 +80,47 @@ func watchTokenFile(
 	w *Watcher, tokenFile, raw_token string, unwrap bool, doneCh chan struct{},
 ) (func(), error) {
 	// watcher, tokenFile, raw_token, unwrap, doneCh
-	atf, err := dep.NewVaultAgentTokenQuery(tokenFile)
+	atf, err := dep.NewOpenBaoAgentTokenQuery(tokenFile)
 	if err != nil {
-		return nil, fmt.Errorf("vaultwatcher: %w", err)
+		return nil, fmt.Errorf("openbaowatcher: %w", err)
 	}
 	if _, err := w.Add(atf); err != nil {
 		w.Stop()
-		return nil, fmt.Errorf("vaultwatcher: %w", err)
+		return nil, fmt.Errorf("openbaowatcher: %w", err)
 	}
-	vault := w.clients.Vault()
+	openbao := w.clients.OpenBao()
 	return func() {
-		for {
+		for running := true; running; {
 			select {
 			case v := <-w.DataCh():
 				new_raw_token := strings.TrimSpace(v.Data().(string))
 				if new_raw_token == raw_token {
 					break
 				}
-				token, err := unpackToken(vault, new_raw_token, unwrap)
+				token, err := unpackToken(openbao, new_raw_token, unwrap)
 				switch err {
 				case nil:
 					raw_token = new_raw_token
-					vault.SetToken(token)
+					openbao.SetToken(token)
 				default:
 					log.Printf("[INFO] %s", err)
 				}
 			case <-doneCh:
-				return
+				running = false
 			}
 		}
 	}, nil
 }
 
-type vaultClient interface {
+type openbaoClient interface {
 	SetToken(string)
 	Logical() *api.Logical
 }
 
 // unpackToken grabs the real token from raw_token (unwrap, etc)
-func unpackToken(client vaultClient, token string, unwrap bool) (string, error) {
-	// If vault agent specifies wrap_ttl for the token it is returned as
-	// a SecretWrapInfo struct marshalled into JSON instead of the normal raw
-	// token. This checks for that and pulls out the token if it is the case.
+func unpackToken(client openbaoClient, token string, unwrap bool) (string, error) {
+	// If the OpenBao agent has a wrap_ttl for the token, the agent writes a
+	// SecretWrapInfo in JSON, not the token. Get the token from that JSON.
 	var wrapinfo api.SecretWrapInfo
 	if err := json.Unmarshal([]byte(token), &wrapinfo); err == nil {
 		token = wrapinfo.Token
@@ -137,13 +135,13 @@ func unpackToken(client vaultClient, token string, unwrap bool) (string, error) 
 		secret, err := client.Logical().Unwrap(token)
 		switch {
 		case err != nil:
-			return token, fmt.Errorf("vault unwrap: %s", err)
+			return token, fmt.Errorf("openbao unwrap: %w", err)
 		case secret == nil:
-			return token, fmt.Errorf("vault unwrap: no secret")
+			return token, fmt.Errorf("openbao unwrap: no secret")
 		case secret.Auth == nil:
-			return token, fmt.Errorf("vault unwrap: no secret auth")
+			return token, fmt.Errorf("openbao unwrap: no secret auth")
 		case secret.Auth.ClientToken == "":
-			return token, fmt.Errorf("vault unwrap: no token returned")
+			return token, fmt.Errorf("openbao unwrap: no token returned")
 		default:
 			token = secret.Auth.ClientToken
 		}

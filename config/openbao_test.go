@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 )
 
-func TestVaultConfig_Copy(t *testing.T) {
+func TestOpenBaoConfig_Copy(t *testing.T) {
 	cases := []struct {
 		name string
-		a    *VaultConfig
+		a    *OpenBaoConfig
 	}{
 		{
 			"nil",
@@ -24,11 +24,11 @@ func TestVaultConfig_Copy(t *testing.T) {
 		},
 		{
 			"empty",
-			&VaultConfig{},
+			&OpenBaoConfig{},
 		},
 		{
 			"same_enabled",
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String("address"),
 				Enabled:    Bool(true),
 				Namespace:  String("foo"),
@@ -43,7 +43,7 @@ func TestVaultConfig_Copy(t *testing.T) {
 					DialKeepAlive: TimeDuration(20 * time.Second),
 				},
 				UnwrapToken:                Bool(true),
-				VaultAgentTokenFile:        String("/tmp/vault/agent/token"),
+				OpenBaoAgentTokenFile:      String("/tmp/openbao/agent/token"),
 				DefaultLeaseDuration:       TimeDuration(5 * time.Minute),
 				LeaseRenewalThreshold:      Float64(0.70),
 				K8SAuthRoleName:            String("default"),
@@ -65,30 +65,31 @@ func TestVaultConfig_Copy(t *testing.T) {
 }
 
 // test simple nil rendering (there was a bug for this)
-func TestVaultGoString(t *testing.T) {
-	v := &VaultConfig{}
-	v.GoString()
-	(*v).GoString()
+func TestOpenBaoGoString(t *testing.T) {
+	v := &OpenBaoConfig{}
+	if v.GoString() == "" {
+		t.Error("the text of an empty configuration must not be empty")
+	}
 }
 
-func TestVaultConfig_Merge(t *testing.T) {
+func TestOpenBaoConfig_Merge(t *testing.T) {
 	cases := []struct {
 		name string
-		a    *VaultConfig
-		b    *VaultConfig
-		r    *VaultConfig
+		a    *OpenBaoConfig
+		b    *OpenBaoConfig
+		r    *OpenBaoConfig
 	}{
 		{
 			"nil_a",
 			nil,
-			&VaultConfig{},
-			&VaultConfig{},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{},
 		},
 		{
 			"nil_b",
-			&VaultConfig{},
+			&OpenBaoConfig{},
 			nil,
-			&VaultConfig{},
+			&OpenBaoConfig{},
 		},
 		{
 			"nil_both",
@@ -98,369 +99,369 @@ func TestVaultConfig_Merge(t *testing.T) {
 		},
 		{
 			"empty",
-			&VaultConfig{},
-			&VaultConfig{},
-			&VaultConfig{},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{},
 		},
 		{
 			"enabled_overrides",
-			&VaultConfig{Enabled: Bool(true)},
-			&VaultConfig{Enabled: Bool(false)},
-			&VaultConfig{Enabled: Bool(false)},
+			&OpenBaoConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{Enabled: Bool(false)},
+			&OpenBaoConfig{Enabled: Bool(false)},
 		},
 		{
 			"enabled_empty_one",
-			&VaultConfig{Enabled: Bool(true)},
-			&VaultConfig{},
-			&VaultConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Enabled: Bool(true)},
 		},
 		{
 			"enabled_empty_two",
-			&VaultConfig{},
-			&VaultConfig{Enabled: Bool(true)},
-			&VaultConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{Enabled: Bool(true)},
 		},
 		{
 			"enabled_same",
-			&VaultConfig{Enabled: Bool(true)},
-			&VaultConfig{Enabled: Bool(true)},
-			&VaultConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{Enabled: Bool(true)},
+			&OpenBaoConfig{Enabled: Bool(true)},
 		},
 		{
 			"address_overrides",
-			&VaultConfig{Address: String("address")},
-			&VaultConfig{Address: String("")},
-			&VaultConfig{Address: String("")},
+			&OpenBaoConfig{Address: String("address")},
+			&OpenBaoConfig{Address: String("")},
+			&OpenBaoConfig{Address: String("")},
 		},
 		{
 			"address_empty_one",
-			&VaultConfig{Address: String("address")},
-			&VaultConfig{},
-			&VaultConfig{Address: String("address")},
+			&OpenBaoConfig{Address: String("address")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Address: String("address")},
 		},
 		{
 			"address_empty_two",
-			&VaultConfig{},
-			&VaultConfig{Address: String("address")},
-			&VaultConfig{Address: String("address")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Address: String("address")},
+			&OpenBaoConfig{Address: String("address")},
 		},
 		{
 			"address_same",
-			&VaultConfig{Address: String("address")},
-			&VaultConfig{Address: String("address")},
-			&VaultConfig{Address: String("address")},
+			&OpenBaoConfig{Address: String("address")},
+			&OpenBaoConfig{Address: String("address")},
+			&OpenBaoConfig{Address: String("address")},
 		},
 		{
 			"namespace_overrides",
-			&VaultConfig{Namespace: String("foo")},
-			&VaultConfig{Namespace: String("bar")},
-			&VaultConfig{Namespace: String("bar")},
+			&OpenBaoConfig{Namespace: String("foo")},
+			&OpenBaoConfig{Namespace: String("bar")},
+			&OpenBaoConfig{Namespace: String("bar")},
 		},
 		{
 			"namespace_empty_one",
-			&VaultConfig{Namespace: String("foo")},
-			&VaultConfig{},
-			&VaultConfig{Namespace: String("foo")},
+			&OpenBaoConfig{Namespace: String("foo")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Namespace: String("foo")},
 		},
 		{
 			"namespace_empty_two",
-			&VaultConfig{},
-			&VaultConfig{Namespace: String("bar")},
-			&VaultConfig{Namespace: String("bar")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Namespace: String("bar")},
+			&OpenBaoConfig{Namespace: String("bar")},
 		},
 		{
 			"namespace_same",
-			&VaultConfig{Namespace: String("foo")},
-			&VaultConfig{Namespace: String("foo")},
-			&VaultConfig{Namespace: String("foo")},
+			&OpenBaoConfig{Namespace: String("foo")},
+			&OpenBaoConfig{Namespace: String("foo")},
+			&OpenBaoConfig{Namespace: String("foo")},
 		},
 		{
 			"token_overrides",
-			&VaultConfig{Token: String("token")},
-			&VaultConfig{Token: String("")},
-			&VaultConfig{Token: String("")},
+			&OpenBaoConfig{Token: String("token")},
+			&OpenBaoConfig{Token: String("")},
+			&OpenBaoConfig{Token: String("")},
 		},
 		{
 			"token_empty_one",
-			&VaultConfig{Token: String("token")},
-			&VaultConfig{},
-			&VaultConfig{Token: String("token")},
+			&OpenBaoConfig{Token: String("token")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Token: String("token")},
 		},
 		{
 			"token_empty_two",
-			&VaultConfig{},
-			&VaultConfig{Token: String("token")},
-			&VaultConfig{Token: String("token")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Token: String("token")},
+			&OpenBaoConfig{Token: String("token")},
 		},
 		{
 			"token_same",
-			&VaultConfig{Token: String("token")},
-			&VaultConfig{Token: String("token")},
-			&VaultConfig{Token: String("token")},
+			&OpenBaoConfig{Token: String("token")},
+			&OpenBaoConfig{Token: String("token")},
+			&OpenBaoConfig{Token: String("token")},
 		},
 		{
 			"unwrap_token_overrides",
-			&VaultConfig{UnwrapToken: Bool(true)},
-			&VaultConfig{UnwrapToken: Bool(false)},
-			&VaultConfig{UnwrapToken: Bool(false)},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{UnwrapToken: Bool(false)},
+			&OpenBaoConfig{UnwrapToken: Bool(false)},
 		},
 		{
 			"unwrap_token_empty_one",
-			&VaultConfig{UnwrapToken: Bool(true)},
-			&VaultConfig{},
-			&VaultConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
 		},
 		{
 			"unwrap_token_empty_two",
-			&VaultConfig{},
-			&VaultConfig{UnwrapToken: Bool(true)},
-			&VaultConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
 		},
 		{
 			"unwrap_token_same",
-			&VaultConfig{UnwrapToken: Bool(true)},
-			&VaultConfig{UnwrapToken: Bool(true)},
-			&VaultConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
+			&OpenBaoConfig{UnwrapToken: Bool(true)},
 		},
 		{
 			"renew_token_overrides",
-			&VaultConfig{RenewToken: Bool(true)},
-			&VaultConfig{RenewToken: Bool(false)},
-			&VaultConfig{RenewToken: Bool(false)},
+			&OpenBaoConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{RenewToken: Bool(false)},
+			&OpenBaoConfig{RenewToken: Bool(false)},
 		},
 		{
 			"renew_token_empty_one",
-			&VaultConfig{RenewToken: Bool(true)},
-			&VaultConfig{},
-			&VaultConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{RenewToken: Bool(true)},
 		},
 		{
 			"renew_token_empty_two",
-			&VaultConfig{},
-			&VaultConfig{RenewToken: Bool(true)},
-			&VaultConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{RenewToken: Bool(true)},
 		},
 		{
 			"renew_token_same",
-			&VaultConfig{RenewToken: Bool(true)},
-			&VaultConfig{RenewToken: Bool(true)},
-			&VaultConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{RenewToken: Bool(true)},
+			&OpenBaoConfig{RenewToken: Bool(true)},
 		},
 		{
 			"retry_overrides",
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(false)}},
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(false)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(false)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(false)}},
 		},
 		{
 			"retry_empty_one",
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
-			&VaultConfig{},
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
 		},
 		{
 			"retry_empty_two",
-			&VaultConfig{},
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
 		},
 		{
 			"retry_same",
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
-			&VaultConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{Retry: &RetryConfig{Enabled: Bool(true)}},
 		},
 		{
 			"ssl_overrides",
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(false)}},
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(false)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(false)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(false)}},
 		},
 		{
 			"ssl_empty_one",
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
-			&VaultConfig{},
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
 		},
 		{
 			"ssl_empty_two",
-			&VaultConfig{},
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
 		},
 		{
 			"ssl_same",
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
-			&VaultConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
+			&OpenBaoConfig{SSL: &SSLConfig{Enabled: Bool(true)}},
 		},
 		{
 			"transport_overrides",
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(20 * time.Second)}},
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(20 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(20 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(20 * time.Second)}},
 		},
 		{
 			"transport_empty_one",
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
-			&VaultConfig{},
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
 		},
 		{
 			"transport_empty_two",
-			&VaultConfig{},
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
 		},
 		{
 			"transport_same",
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
-			&VaultConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
+			&OpenBaoConfig{Transport: &TransportConfig{DialKeepAlive: TimeDuration(10 * time.Second)}},
 		},
 		{
 			"default_lease_duration_overrides",
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(2 * time.Minute)},
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(2 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(2 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(2 * time.Minute)},
 		},
 		{
 			"default_lease_duration_empty_one",
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
-			&VaultConfig{},
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
 		},
 		{
 			"default_lease_duration_empty_two",
-			&VaultConfig{},
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
 		},
 		{
 			"default_lease_duration_same",
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
-			&VaultConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
+			&OpenBaoConfig{DefaultLeaseDuration: TimeDuration(5 * time.Minute)},
 		},
 		{
 			"lease_renewal_threshold_overrides",
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.8)},
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.8)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
 		},
 		{
 			"lease_renewal_threshold_empty_one",
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
-			&VaultConfig{},
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
 		},
 		{
 			"lease_renewal_threshold_empty_two",
-			&VaultConfig{},
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
 		},
 		{
 			"lease_renewal_threshold_same",
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
-			&VaultConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
+			&OpenBaoConfig{LeaseRenewalThreshold: Float64(0.7)},
 		},
 		{
 			"k8s_auth_role_name_overrides",
-			&VaultConfig{K8SAuthRoleName: String("first")},
-			&VaultConfig{K8SAuthRoleName: String("second")},
-			&VaultConfig{K8SAuthRoleName: String("second")},
+			&OpenBaoConfig{K8SAuthRoleName: String("first")},
+			&OpenBaoConfig{K8SAuthRoleName: String("second")},
+			&OpenBaoConfig{K8SAuthRoleName: String("second")},
 		},
 		{
 			"k8s_auth_role_name_empty_one",
-			&VaultConfig{K8SAuthRoleName: String("first")},
-			&VaultConfig{},
-			&VaultConfig{K8SAuthRoleName: String("first")},
+			&OpenBaoConfig{K8SAuthRoleName: String("first")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SAuthRoleName: String("first")},
 		},
 		{
 			"k8s_auth_role_name_empty_two",
-			&VaultConfig{},
-			&VaultConfig{K8SAuthRoleName: String("second")},
-			&VaultConfig{K8SAuthRoleName: String("second")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SAuthRoleName: String("second")},
+			&OpenBaoConfig{K8SAuthRoleName: String("second")},
 		},
 		{
 			"k8s_auth_role_name_same",
-			&VaultConfig{K8SAuthRoleName: String("same")},
-			&VaultConfig{K8SAuthRoleName: String("same")},
-			&VaultConfig{K8SAuthRoleName: String("same")},
+			&OpenBaoConfig{K8SAuthRoleName: String("same")},
+			&OpenBaoConfig{K8SAuthRoleName: String("same")},
+			&OpenBaoConfig{K8SAuthRoleName: String("same")},
 		},
 		{
 			"k8s_service_account_token_overrides",
-			&VaultConfig{K8SServiceAccountToken: String("first")},
-			&VaultConfig{K8SServiceAccountToken: String("second")},
-			&VaultConfig{K8SServiceAccountToken: String("second")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("first")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("second")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("second")},
 		},
 		{
 			"k8s_service_account_token_empty_one",
-			&VaultConfig{K8SServiceAccountToken: String("first")},
-			&VaultConfig{},
-			&VaultConfig{K8SServiceAccountToken: String("first")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("first")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SServiceAccountToken: String("first")},
 		},
 		{
 			"k8s_service_account_token_empty_two",
-			&VaultConfig{},
-			&VaultConfig{K8SServiceAccountToken: String("second")},
-			&VaultConfig{K8SServiceAccountToken: String("second")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SServiceAccountToken: String("second")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("second")},
 		},
 		{
 			"k8s_service_account_token_same",
-			&VaultConfig{K8SServiceAccountToken: String("same")},
-			&VaultConfig{K8SServiceAccountToken: String("same")},
-			&VaultConfig{K8SServiceAccountToken: String("same")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("same")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("same")},
+			&OpenBaoConfig{K8SServiceAccountToken: String("same")},
 		},
 		{
 			"k8s_service_account_token_path_overrides",
-			&VaultConfig{K8SServiceAccountTokenPath: String("first")},
-			&VaultConfig{K8SServiceAccountTokenPath: String("second")},
-			&VaultConfig{K8SServiceAccountTokenPath: String("second")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("first")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("second")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("second")},
 		},
 		{
 			"k8s_service_account_token_path_empty_one",
-			&VaultConfig{K8SServiceAccountTokenPath: String("first")},
-			&VaultConfig{},
-			&VaultConfig{K8SServiceAccountTokenPath: String("first")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("first")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("first")},
 		},
 		{
 			"k8s_service_account_token_path_empty_two",
-			&VaultConfig{},
-			&VaultConfig{K8SServiceAccountTokenPath: String("second")},
-			&VaultConfig{K8SServiceAccountTokenPath: String("second")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("second")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("second")},
 		},
 		{
 			"k8s_service_account_token_path_same",
-			&VaultConfig{K8SServiceAccountTokenPath: String("same")},
-			&VaultConfig{K8SServiceAccountTokenPath: String("same")},
-			&VaultConfig{K8SServiceAccountTokenPath: String("same")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("same")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("same")},
+			&OpenBaoConfig{K8SServiceAccountTokenPath: String("same")},
 		},
 		{
 			"k8s_service_mount_path_overrides",
-			&VaultConfig{K8SServiceMountPath: String("first")},
-			&VaultConfig{K8SServiceMountPath: String("second")},
-			&VaultConfig{K8SServiceMountPath: String("second")},
+			&OpenBaoConfig{K8SServiceMountPath: String("first")},
+			&OpenBaoConfig{K8SServiceMountPath: String("second")},
+			&OpenBaoConfig{K8SServiceMountPath: String("second")},
 		},
 		{
 			"k8s_service_mount_path_empty_one",
-			&VaultConfig{K8SServiceMountPath: String("first")},
-			&VaultConfig{},
-			&VaultConfig{K8SServiceMountPath: String("first")},
+			&OpenBaoConfig{K8SServiceMountPath: String("first")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SServiceMountPath: String("first")},
 		},
 		{
 			"k8s_service_mount_path_empty_two",
-			&VaultConfig{},
-			&VaultConfig{K8SServiceMountPath: String("second")},
-			&VaultConfig{K8SServiceMountPath: String("second")},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{K8SServiceMountPath: String("second")},
+			&OpenBaoConfig{K8SServiceMountPath: String("second")},
 		},
 		{
 			"k8s_service_mount_path_same",
-			&VaultConfig{K8SServiceMountPath: String("same")},
-			&VaultConfig{K8SServiceMountPath: String("same")},
-			&VaultConfig{K8SServiceMountPath: String("same")},
+			&OpenBaoConfig{K8SServiceMountPath: String("same")},
+			&OpenBaoConfig{K8SServiceMountPath: String("same")},
+			&OpenBaoConfig{K8SServiceMountPath: String("same")},
 		},
 	}
 
@@ -474,18 +475,18 @@ func TestVaultConfig_Merge(t *testing.T) {
 	}
 }
 
-func TestVaultConfig_Finalize(t *testing.T) {
+func TestOpenBaoConfig_Finalize(t *testing.T) {
 	cases := []struct {
 		name string
 		env  map[string]string
-		i    *VaultConfig
-		r    *VaultConfig
+		i    *OpenBaoConfig
+		r    *OpenBaoConfig
 	}{
 		{
 			"empty",
 			nil,
-			&VaultConfig{},
-			&VaultConfig{
+			&OpenBaoConfig{},
+			&OpenBaoConfig{
 				Address:    String(""),
 				Enabled:    Bool(false),
 				Namespace:  String(""),
@@ -517,8 +518,8 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(DefaultMaxConnsPerHost),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
-				DefaultLeaseDuration:       TimeDuration(DefaultVaultLeaseDuration),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
+				DefaultLeaseDuration:       TimeDuration(DefaultOpenBaoLeaseDuration),
 				LeaseRenewalThreshold:      Float64(DefaultLeaseRenewalThreshold),
 				K8SAuthRoleName:            String(""),
 				K8SServiceAccountTokenPath: String(DefaultK8SServiceAccountTokenPath),
@@ -529,10 +530,10 @@ func TestVaultConfig_Finalize(t *testing.T) {
 		{
 			"with_address",
 			nil,
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address: String("address"),
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String("address"),
 				Enabled:    Bool(true),
 				Namespace:  String(""),
@@ -564,8 +565,8 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(DefaultMaxConnsPerHost),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
-				DefaultLeaseDuration:       TimeDuration(DefaultVaultLeaseDuration),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
+				DefaultLeaseDuration:       TimeDuration(DefaultOpenBaoLeaseDuration),
 				LeaseRenewalThreshold:      Float64(DefaultLeaseRenewalThreshold),
 				K8SAuthRoleName:            String(""),
 				K8SServiceAccountTokenPath: String(DefaultK8SServiceAccountTokenPath),
@@ -576,7 +577,7 @@ func TestVaultConfig_Finalize(t *testing.T) {
 		{
 			"with_max_conns",
 			nil,
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address: String("address"),
 				Transport: &TransportConfig{
 					MaxIdleConns:        Int(20),
@@ -584,7 +585,7 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(100),
 				},
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String("address"),
 				Enabled:    Bool(true),
 				Namespace:  String(""),
@@ -616,8 +617,8 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(100),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
-				DefaultLeaseDuration:       TimeDuration(DefaultVaultLeaseDuration),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
+				DefaultLeaseDuration:       TimeDuration(DefaultOpenBaoLeaseDuration),
 				LeaseRenewalThreshold:      Float64(DefaultLeaseRenewalThreshold),
 				K8SAuthRoleName:            String(""),
 				K8SServiceAccountTokenPath: String(DefaultK8SServiceAccountTokenPath),
@@ -628,7 +629,7 @@ func TestVaultConfig_Finalize(t *testing.T) {
 		{
 			"with_ssl_config",
 			nil,
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address: String("address"),
 				SSL: &SSLConfig{
 					CaCert:      String("ca_cert"),
@@ -641,7 +642,7 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					Verify:      Bool(false),
 				},
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String("address"),
 				Enabled:    Bool(true),
 				Namespace:  String(""),
@@ -673,8 +674,8 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(DefaultMaxConnsPerHost),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
-				DefaultLeaseDuration:       TimeDuration(DefaultVaultLeaseDuration),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
+				DefaultLeaseDuration:       TimeDuration(DefaultOpenBaoLeaseDuration),
 				LeaseRenewalThreshold:      Float64(DefaultLeaseRenewalThreshold),
 				K8SAuthRoleName:            String(""),
 				K8SServiceAccountTokenPath: String(DefaultK8SServiceAccountTokenPath),
@@ -693,10 +694,10 @@ func TestVaultConfig_Finalize(t *testing.T) {
 				api.EnvVaultTLSServerName: "server_name",
 				api.EnvVaultSkipVerify:    "true",
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address: String("address"),
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String("address"),
 				Enabled:    Bool(true),
 				Namespace:  String(""),
@@ -728,8 +729,8 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(DefaultMaxConnsPerHost),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
-				DefaultLeaseDuration:       TimeDuration(DefaultVaultLeaseDuration),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
+				DefaultLeaseDuration:       TimeDuration(DefaultOpenBaoLeaseDuration),
 				LeaseRenewalThreshold:      Float64(DefaultLeaseRenewalThreshold),
 				K8SAuthRoleName:            String(""),
 				K8SServiceAccountTokenPath: String(DefaultK8SServiceAccountTokenPath),
@@ -740,11 +741,11 @@ func TestVaultConfig_Finalize(t *testing.T) {
 		{
 			"with_default_lease_duration",
 			nil,
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:              String("address"),
 				DefaultLeaseDuration: TimeDuration(1 * time.Minute),
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String("address"),
 				Enabled:    Bool(true),
 				Namespace:  String(""),
@@ -776,7 +777,7 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(DefaultMaxConnsPerHost),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
 				DefaultLeaseDuration:       TimeDuration(1 * time.Minute),
 				LeaseRenewalThreshold:      Float64(DefaultLeaseRenewalThreshold),
 				K8SAuthRoleName:            String(""),
@@ -788,11 +789,11 @@ func TestVaultConfig_Finalize(t *testing.T) {
 		{
 			"with_lease_renewal_threshold",
 			nil,
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:               String("address"),
 				LeaseRenewalThreshold: Float64(0.70),
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String("address"),
 				Enabled:    Bool(true),
 				Namespace:  String(""),
@@ -824,8 +825,8 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(DefaultMaxConnsPerHost),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
-				DefaultLeaseDuration:       TimeDuration(DefaultVaultLeaseDuration),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
+				DefaultLeaseDuration:       TimeDuration(DefaultOpenBaoLeaseDuration),
 				LeaseRenewalThreshold:      Float64(0.70),
 				K8SAuthRoleName:            String(""),
 				K8SServiceAccountTokenPath: String(DefaultK8SServiceAccountTokenPath),
@@ -836,13 +837,13 @@ func TestVaultConfig_Finalize(t *testing.T) {
 		{
 			"with_k8s_settings",
 			nil,
-			&VaultConfig{
+			&OpenBaoConfig{
 				K8SAuthRoleName:            String("K8SAuthRoleName"),
 				K8SServiceAccountTokenPath: String("K8SServiceAccountTokenPath"),
 				K8SServiceAccountToken:     String("K8SServiceAccountToken"),
 				K8SServiceMountPath:        String("K8SServiceMountPath"),
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				Address:    String(""),
 				Enabled:    Bool(false),
 				Namespace:  String(""),
@@ -874,8 +875,8 @@ func TestVaultConfig_Finalize(t *testing.T) {
 					MaxConnsPerHost:     Int(DefaultMaxConnsPerHost),
 					TLSHandshakeTimeout: TimeDuration(DefaultTLSHandshakeTimeout),
 				},
-				UnwrapToken:                Bool(DefaultVaultUnwrapToken),
-				DefaultLeaseDuration:       TimeDuration(DefaultVaultLeaseDuration),
+				UnwrapToken:                Bool(DefaultOpenBaoUnwrapToken),
+				DefaultLeaseDuration:       TimeDuration(DefaultOpenBaoLeaseDuration),
 				LeaseRenewalThreshold:      Float64(0.90),
 				K8SAuthRoleName:            String("K8SAuthRoleName"),
 				K8SServiceAccountTokenPath: String("K8SServiceAccountTokenPath"),
@@ -900,51 +901,51 @@ func TestVaultConfig_Finalize(t *testing.T) {
 	}
 }
 
-func TestVaultConfig_TokenRenew(t *testing.T) {
+func TestOpenBaoConfig_TokenRenew(t *testing.T) {
 	cases := []struct {
 		name   string
-		act    *VaultConfig
-		exp    *VaultConfig
+		act    *OpenBaoConfig
+		exp    *OpenBaoConfig
 		fields []string
 	}{
 		{
 			"base_renew",
-			&VaultConfig{},
-			&VaultConfig{
+			&OpenBaoConfig{},
+			&OpenBaoConfig{
 				RenewToken: Bool(false),
 			},
 			[]string{"RenewToken"},
 		},
 		{
 			"base_renew_w_token",
-			&VaultConfig{
+			&OpenBaoConfig{
 				Token: String("a-token"),
 			},
-			&VaultConfig{
+			&OpenBaoConfig{
 				RenewToken: Bool(true),
 			},
 			[]string{"RenewToken"},
 		},
 		{
 			"token_file_w_no_renew",
-			&VaultConfig{
-				VaultAgentTokenFile: String("foo"),
+			&OpenBaoConfig{
+				OpenBaoAgentTokenFile: String("foo"),
 			},
-			&VaultConfig{
-				VaultAgentTokenFile: String("foo"),
-				RenewToken:          Bool(false),
+			&OpenBaoConfig{
+				OpenBaoAgentTokenFile: String("foo"),
+				RenewToken:            Bool(false),
 			},
 			[]string{"RenewToken"},
 		},
 		{
 			"token_file_w_renew",
-			&VaultConfig{
-				VaultAgentTokenFile: String("foo"),
-				RenewToken:          Bool(true),
+			&OpenBaoConfig{
+				OpenBaoAgentTokenFile: String("foo"),
+				RenewToken:            Bool(true),
 			},
-			&VaultConfig{
-				VaultAgentTokenFile: String("foo"),
-				RenewToken:          Bool(true),
+			&OpenBaoConfig{
+				OpenBaoAgentTokenFile: String("foo"),
+				RenewToken:            Bool(true),
 			},
 			[]string{"RenewToken"},
 		},
@@ -966,7 +967,7 @@ func TestVaultConfig_TokenRenew(t *testing.T) {
 	}
 }
 
-func TestVaultConfig_Merge_TLSConfig(t *testing.T) {
+func TestOpenBaoConfig_Merge_TLSConfig(t *testing.T) {
 	t.Parallel()
 
 	tlsConfig1 := &tls.Config{InsecureSkipVerify: true}
@@ -974,21 +975,21 @@ func TestVaultConfig_Merge_TLSConfig(t *testing.T) {
 
 	cases := []struct {
 		name string
-		a    *VaultConfig
-		b    *VaultConfig
-		r    *VaultConfig
+		a    *OpenBaoConfig
+		b    *OpenBaoConfig
+		r    *OpenBaoConfig
 	}{
 		{
 			"nil_a",
 			nil,
-			&VaultConfig{TLSConfig: tlsConfig1},
-			&VaultConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
 		},
 		{
 			"nil_b",
-			&VaultConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
 			nil,
-			&VaultConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
 		},
 		{
 			"nil_both",
@@ -998,27 +999,27 @@ func TestVaultConfig_Merge_TLSConfig(t *testing.T) {
 		},
 		{
 			"empty",
-			&VaultConfig{},
-			&VaultConfig{},
-			&VaultConfig{},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{},
 		},
 		{
 			"tlsconfig_overrides",
-			&VaultConfig{TLSConfig: tlsConfig1},
-			&VaultConfig{TLSConfig: tlsConfig2},
-			&VaultConfig{TLSConfig: tlsConfig2},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{TLSConfig: tlsConfig2},
+			&OpenBaoConfig{TLSConfig: tlsConfig2},
 		},
 		{
 			"tlsconfig_empty",
-			&VaultConfig{TLSConfig: tlsConfig1},
-			&VaultConfig{},
-			&VaultConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
 		},
 		{
 			"tlsconfig_empty_one",
-			&VaultConfig{},
-			&VaultConfig{TLSConfig: tlsConfig1},
-			&VaultConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
+			&OpenBaoConfig{TLSConfig: tlsConfig1},
 		},
 	}
 

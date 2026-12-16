@@ -27,7 +27,7 @@ The project owner accepted this plan on 2026-12-16. All work is local. Ask the p
 ## Steps of phase 3
 
 1. Done: remove the Nomad functions, the `nomad` block and the Nomad client.
-2. Next: use OpenBao. The program ignores the `VAULT_*` variables.
-3. Use OpenMiso.
+2. Done: use OpenBao. The program ignores the `VAULT_*` variables.
+3. Next: use OpenMiso.
 4. Change the module path, the command and the version number.
 5. Write the documents in STE.

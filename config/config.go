@@ -89,8 +89,8 @@ type Config struct {
 	// process to exit, or just log and continue.
 	TemplateErrFatal *bool `mapstructure:"template_error_fatal"`
 
-	// Vault is the configuration for connecting to a vault server.
-	Vault *VaultConfig `mapstructure:"vault"`
+	// OpenBao is the configuration of the connection to an OpenBao server.
+	OpenBao *OpenBaoConfig `mapstructure:"openbao"`
 
 	// Wait is the quiescence timers.
 	Wait *WaitConfig `mapstructure:"wait"`
@@ -179,8 +179,8 @@ func (c *Config) Copy() *Config {
 		o.TemplateErrFatal = c.TemplateErrFatal
 	}
 
-	if c.Vault != nil {
-		o.Vault = c.Vault.Copy()
+	if c.OpenBao != nil {
+		o.OpenBao = c.OpenBao.Copy()
 	}
 
 	if c.Wait != nil {
@@ -266,8 +266,8 @@ func (c *Config) Merge(o *Config) *Config {
 		r.TemplateErrFatal = o.TemplateErrFatal
 	}
 
-	if o.Vault != nil {
-		r.Vault = r.Vault.Merge(o.Vault)
+	if o.OpenBao != nil {
+		r.OpenBao = r.OpenBao.Merge(o.OpenBao)
 	}
 
 	if o.Wait != nil {
@@ -322,10 +322,10 @@ func Parse(s string) (*Config, error) {
 		"log_file",
 		"ssl",
 		"syslog",
-		"vault",
-		"vault.retry",
-		"vault.ssl",
-		"vault.transport",
+		"openbao",
+		"openbao.retry",
+		"openbao.ssl",
+		"openbao.transport",
 		"wait",
 	})
 
@@ -482,7 +482,7 @@ func (c *Config) GoString() string {
 		"Syslog:%#v, "+
 		"Templates:%#v, "+
 		"TemplateErrFatal:%#v"+
-		"Vault:%#v, "+
+		"OpenBao:%#v, "+
 		"Wait:%#v, "+
 		"Once:%#v, "+
 		"BlockQueryWaitTime:%#v, "+
@@ -501,7 +501,7 @@ func (c *Config) GoString() string {
 		c.Syslog,
 		c.Templates,
 		c.TemplateErrFatal,
-		c.Vault,
+		c.OpenBao,
 		c.Wait,
 		c.Once,
 		TimeDurationGoString(c.BlockQueryWaitTime),
@@ -547,7 +547,7 @@ func DefaultConfig() *Config {
 		FileLog:       DefaultLogFileConfig(),
 		Syslog:        DefaultSyslogConfig(),
 		Templates:     DefaultTemplateConfigs(),
-		Vault:         DefaultVaultConfig(),
+		OpenBao:       DefaultOpenBaoConfig(),
 		Wait:          DefaultWaitConfig(),
 	}
 }
@@ -624,10 +624,10 @@ func (c *Config) Finalize() {
 	}
 	c.Templates.Finalize()
 
-	if c.Vault == nil {
-		c.Vault = DefaultVaultConfig()
+	if c.OpenBao == nil {
+		c.OpenBao = DefaultOpenBaoConfig()
 	}
-	c.Vault.Finalize()
+	c.OpenBao.Finalize()
 
 	if c.Wait == nil {
 		c.Wait = DefaultWaitConfig()

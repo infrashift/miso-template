@@ -15,24 +15,34 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 )
 
-func init() {
-	VaultDefaultLeaseDuration = 0
-	VaultLeaseRenewalThreshold = .90
+// testLease is the lease configuration of the tests.
+func testLease() OpenBaoLease {
+	return OpenBaoLease{RenewalThreshold: DefaultOpenBaoLeaseRenewalThreshold}
 }
 
-func TestVaultRenewDuration(t *testing.T) {
+// mustWait returns the time to wait for a secret with the test settings.
+func mustWait(t *testing.T, s *Secret) time.Duration {
+	t.Helper()
+	wait, err := testLease().wait(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wait
+}
+
+func TestOpenBaoRenewDuration(t *testing.T) {
 	renewable := Secret{LeaseDuration: 100, Renewable: true}
-	renewableDur, _ := leaseCheckWait(&renewable)
+	renewableDur := mustWait(t, &renewable)
 	renewableDurSec := renewableDur.Seconds()
 	if renewableDurSec < 16 || renewableDurSec >= 34 {
 		t.Fatalf("renewable duration is not within 1/6 to 1/3 of lease duration: %f", renewableDurSec)
 	}
 
 	nonRenewable := Secret{LeaseDuration: 100}
-	nonRenewableDur, _ := leaseCheckWait(&nonRenewable)
+	nonRenewableDur := mustWait(t, &nonRenewable)
 	nonRenewableDurSec := nonRenewableDur.Seconds()
 
 	if nonRenewableDurSec < 80 || nonRenewableDurSec > 95 {
@@ -45,7 +55,7 @@ func TestVaultRenewDuration(t *testing.T) {
 	}
 
 	nonRenewableRotated := Secret{LeaseDuration: 100, Data: data}
-	nonRenewableRotatedDur, _ := leaseCheckWait(&nonRenewableRotated)
+	nonRenewableRotatedDur := mustWait(t, &nonRenewableRotated)
 	nonRenewableRotatedDurSec := nonRenewableRotatedDur.Seconds()
 	// We expect a 1 second cushion
 	if nonRenewableRotatedDurSec != 31 {
@@ -58,7 +68,7 @@ func TestVaultRenewDuration(t *testing.T) {
 	}
 
 	nonRenewableRotated = Secret{LeaseDuration: 100, Data: data}
-	nonRenewableRotatedDur, _ = leaseCheckWait(&nonRenewableRotated)
+	nonRenewableRotatedDur = mustWait(t, &nonRenewableRotated)
 	nonRenewableRotatedDurSeconds := nonRenewableRotatedDur.Seconds()
 	// We expect a 1 second cushion
 	if nonRenewableRotatedDurSeconds != 6 {
@@ -70,11 +80,11 @@ func TestVaultRenewDuration(t *testing.T) {
 		"ttl":             json.Number("0"),
 	}
 	nonRenewableRotatedZero := Secret{LeaseDuration: 100, Data: data}
-	_, err := leaseCheckWait(&nonRenewableRotatedZero)
+	_, err := testLease().wait(&nonRenewableRotatedZero)
 	if err == nil {
 		t.Fatalf("expected error for ttl=0, got nil")
 	}
-	if err.Error() != "vault rotating secret returned ttl=0, will retry" {
+	if err.Error() != "openbao rotating secret returned ttl=0, will retry" {
 		t.Fatalf("expected ttl=0 error message, got: %v", err)
 	}
 
@@ -87,7 +97,7 @@ func TestVaultRenewDuration(t *testing.T) {
 	}
 
 	nonRenewableCert := Secret{LeaseDuration: 100, Data: data}
-	nonRenewableCertDur, _ := leaseCheckWait(&nonRenewableCert)
+	nonRenewableCertDur := mustWait(t, &nonRenewableCert)
 	nonRenewableCertDurSec := nonRenewableCertDur.Seconds()
 
 	if nonRenewableCertDurSec < 80 || nonRenewableCertDurSec > 95 {
@@ -103,7 +113,7 @@ func TestVaultRenewDuration(t *testing.T) {
 			}
 
 			nonRenewableSecretID := Secret{LeaseDuration: 100, Data: data}
-			nonRenewableSecretIDDur, _ := leaseCheckWait(&nonRenewableSecretID)
+			nonRenewableSecretIDDur := mustWait(t, &nonRenewableSecretID)
 			nonRenewableSecretIDDurSec := nonRenewableSecretIDDur.Seconds()
 
 			if nonRenewableSecretIDDurSec < 0.80*(60+1) || nonRenewableSecretIDDurSec > 0.95*(60+1) {
@@ -120,7 +130,7 @@ func TestVaultRenewDuration(t *testing.T) {
 			}
 
 			nonRenewableSecretID := Secret{LeaseDuration: leaseDuration, Data: data}
-			nonRenewableSecretIDDur, _ := leaseCheckWait(&nonRenewableSecretID)
+			nonRenewableSecretIDDur := mustWait(t, &nonRenewableSecretID)
 			nonRenewableSecretIDDurSec := nonRenewableSecretIDDur.Seconds()
 
 			if nonRenewableSecretIDDurSec < 0.80*(leaseDuration+1) || nonRenewableSecretIDDurSec > 0.95*(leaseDuration+1) {
@@ -136,7 +146,7 @@ func TestVaultRenewDuration(t *testing.T) {
 			}
 
 			nonRenewableSecretID := Secret{LeaseDuration: leaseDuration, Data: data}
-			nonRenewableSecretIDDur, _ := leaseCheckWait(&nonRenewableSecretID)
+			nonRenewableSecretIDDur := mustWait(t, &nonRenewableSecretID)
 			nonRenewableSecretIDDurSec := nonRenewableSecretIDDur.Seconds()
 
 			if nonRenewableSecretIDDurSec < 0.80*(leaseDuration+1) || nonRenewableSecretIDDurSec > 0.95*(leaseDuration+1) {
@@ -146,8 +156,8 @@ func TestVaultRenewDuration(t *testing.T) {
 	})
 }
 
-func setupVaultPKI(clients *ClientSet) {
-	err := clients.Vault().Sys().Mount("pki", &api.MountInput{
+func setupOpenBaoPKI(clients *ClientSet) {
+	err := clients.OpenBao().Sys().Mount("pki", &api.MountInput{
 		Type: "pki",
 	})
 	switch {
@@ -159,7 +169,7 @@ func setupVaultPKI(clients *ClientSet) {
 		panic(err)
 	}
 
-	vc := clients.Vault()
+	vc := clients.OpenBao()
 
 	_, err = vc.Logical().Write("pki/root/generate/internal",
 		map[string]interface{}{
@@ -215,29 +225,29 @@ func TestRenewSecretBoundedOnRenewalFailure(t *testing.T) {
 	cfg.Address = srv.URL
 	client, err := api.NewClient(cfg)
 	if err != nil {
-		t.Fatalf("failed to create vault client: %v", err)
+		t.Fatalf("failed to create openbao client: %v", err)
 	}
 	client.SetToken("test-token")
 
 	clients := &ClientSet{
-		vault: &vaultClient{
+		openbao: &openbaoClient{
 			client:     client,
 			httpClient: cfg.HttpClient,
 		},
 	}
 
 	// 60s TTL — typical database credential lease.
-	vaultSecret := &api.Secret{
+	openbaoSecret := &api.Secret{
 		LeaseID:       "database/creds/my-role/abc123",
 		LeaseDuration: 60,
 		Renewable:     true,
 	}
-	secret := transformSecret(vaultSecret)
+	secret := transformSecret(openbaoSecret)
 	stopCh := make(chan struct{})
 	d := &renewalTestDep{
-		secret:      secret,
-		vaultSecret: vaultSecret,
-		stopCh:      stopCh,
+		secret:        secret,
+		openbaoSecret: openbaoSecret,
+		stopCh:        stopCh,
 	}
 
 	// Run renewSecret once. It must not return before stopCh is closed because
@@ -274,17 +284,17 @@ func TestRenewSecretBoundedOnRenewalFailure(t *testing.T) {
 // renewalTestDep is a minimal implementation of the renewer interface for
 // use in TestRenewSecretBoundedOnRenewalFailure.
 type renewalTestDep struct {
-	secret      *Secret
-	vaultSecret *api.Secret
-	stopCh      chan struct{}
+	secret        *Secret
+	openbaoSecret *api.Secret
+	stopCh        chan struct{}
 }
 
-func (d *renewalTestDep) stopChan() chan struct{}         { return d.stopCh }
-func (d *renewalTestDep) secrets() (*Secret, *api.Secret) { return d.secret, d.vaultSecret }
-func (d *renewalTestDep) CanShare() bool                  { return false }
+func (d *renewalTestDep) stopChan() chan struct{}                  { return d.stopCh }
+func (d *renewalTestDep) secrets() (ours *Secret, raw *api.Secret) { return d.secret, d.openbaoSecret }
+func (d *renewalTestDep) CanShare() bool                           { return false }
 func (d *renewalTestDep) Fetch(*ClientSet, *QueryOptions) (interface{}, *ResponseMetadata, error) {
 	return nil, nil, nil
 }
 func (d *renewalTestDep) Stop()          {}
 func (d *renewalTestDep) String() string { return "test.renewal" }
-func (d *renewalTestDep) Type() Type     { return TypeVault }
+func (d *renewalTestDep) Type() Type     { return TypeOpenBao }

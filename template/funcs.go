@@ -461,7 +461,7 @@ func peeringsFunc(b *Brain, used, missing *dep.Set) func(...string) ([]*dep.Peer
 	}
 }
 
-// pkiCertFunc returns a PKI cert from Vault
+// pkiCertFunc returns a PKI cert from OpenBao
 func pkiCertFunc(b *Brain, used, missing *dep.Set, destPath string) func(...string) (interface{}, error) {
 	return func(s ...string) (interface{}, error) {
 		if len(s) == 0 {
@@ -483,7 +483,7 @@ func pkiCertFunc(b *Brain, used, missing *dep.Set, destPath string) func(...stri
 			data[k] = v
 		}
 
-		d, err := dep.NewVaultPKIQuery(path, destPath, data)
+		d, err := dep.NewOpenBaoPKIQuery(path, destPath, data)
 		if err != nil {
 			return nil, err
 		}
@@ -498,7 +498,7 @@ func pkiCertFunc(b *Brain, used, missing *dep.Set, destPath string) func(...stri
 	}
 }
 
-// secretFunc returns or accumulates secret dependencies from Vault.
+// secretFunc returns or accumulates secret dependencies from OpenBao.
 func secretFunc(b *Brain, used, missing *dep.Set) func(...string) (interface{}, error) {
 	return func(s ...string) (interface{}, error) {
 		if len(s) == 0 {
@@ -525,9 +525,9 @@ func secretFunc(b *Brain, used, missing *dep.Set) func(...string) (interface{}, 
 
 		isReadQuery := len(rest) == 0
 		if isReadQuery {
-			d, err = dep.NewVaultReadQuery(path)
+			d, err = dep.NewOpenBaoReadQuery(path)
 		} else {
-			d, err = dep.NewVaultWriteQuery(path, data)
+			d, err = dep.NewOpenBaoWriteQuery(path, data)
 		}
 
 		if err != nil {
@@ -546,7 +546,7 @@ func secretFunc(b *Brain, used, missing *dep.Set) func(...string) (interface{}, 
 	}
 }
 
-// secretsFunc returns or accumulates a list of secret dependencies from Vault.
+// secretsFunc returns or accumulates a list of secret dependencies from OpenBao.
 func secretsFunc(b *Brain, used, missing *dep.Set) func(string) ([]string, error) {
 	return func(s string) ([]string, error) {
 		var result []string
@@ -555,7 +555,7 @@ func secretsFunc(b *Brain, used, missing *dep.Set) func(string) ([]string, error
 			return result, nil
 		}
 
-		d, err := dep.NewVaultListQuery(s)
+		d, err := dep.NewOpenBaoListQuery(s)
 		if err != nil {
 			return nil, err
 		}
@@ -1929,8 +1929,8 @@ func writeToFile(path, username, groupName, permissions string, args ...string) 
 	shouldAppend := strings.Contains(flags, "append")
 	shouldPreserveOnEmpty := strings.Contains(flags, "preserve_on_empty")
 
-	// When preserve_on_empty is set and content is empty, open the file
-	// without O_TRUNC to preserve existing content (VAULT-38287).
+	// With preserve_on_empty and empty content, open the file without O_TRUNC
+	// to keep its content (VAULT-38287).
 	// The newline flag is intentionally not applied when content is empty and
 	// preserve_on_empty is set — a "\n"-only write should not bypass the guard.
 	// In all cases we open via O_NOFOLLOW so the fd-based chown/chmod below

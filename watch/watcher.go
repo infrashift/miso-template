@@ -57,7 +57,7 @@ type Watcher struct {
 	// retryFuncs specifies the different ways to retry based on the upstream.
 	retryFuncConsul  RetryFunc
 	retryFuncDefault RetryFunc
-	retryFuncVault   RetryFunc
+	retryFuncOpenBao RetryFunc
 }
 
 type NewWatcherInput struct {
@@ -77,19 +77,19 @@ type NewWatcherInput struct {
 	// return data after the first pass.
 	FailLookupErrors bool
 
-	// RenewVault indicates if this watcher should renew Vault tokens.
-	RenewVault bool
+	// RenewOpenBao tells this watcher to renew OpenBao tokens.
+	RenewOpenBao bool
 
-	// VaultToken is the vault token to renew.
-	VaultToken string
+	// OpenBaoToken is the OpenBao token to renew.
+	OpenBaoToken string
 
-	// VaultAgentTokenFile is the path to Vault Agent token file
-	VaultAgentTokenFile string
+	// OpenBaoAgentTokenFile is the path to OpenBao Agent token file
+	OpenBaoAgentTokenFile string
 
 	// RetryFuncs specify the different ways to retry based on the upstream.
 	RetryFuncConsul  RetryFunc
 	RetryFuncDefault RetryFunc
-	RetryFuncVault   RetryFunc
+	RetryFuncOpenBao RetryFunc
 }
 
 // NewWatcher creates a new watcher using the given API client.
@@ -106,7 +106,7 @@ func NewWatcher(i *NewWatcherInput) *Watcher {
 		failLookupErrors:   i.FailLookupErrors,
 		retryFuncConsul:    i.RetryFuncConsul,
 		retryFuncDefault:   i.RetryFuncDefault,
-		retryFuncVault:     i.RetryFuncVault,
+		retryFuncOpenBao:   i.RetryFuncOpenBao,
 	}
 	return w
 }
@@ -163,8 +163,8 @@ func (w *Watcher) Add(d dep.Dependency) (bool, error) {
 	switch d.Type() {
 	case dep.TypeConsul:
 		retryFunc = w.retryFuncConsul
-	case dep.TypeVault:
-		retryFunc = w.retryFuncVault
+	case dep.TypeOpenBao:
+		retryFunc = w.retryFuncOpenBao
 	default:
 		retryFunc = w.retryFuncDefault
 	}

@@ -13,15 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 	"github.com/pkg/errors"
 )
 
-// Ensure implements
-var _ Dependency = (*VaultWriteQuery)(nil)
-
-// VaultWriteQuery is the dependency to Vault for a secret
-type VaultWriteQuery struct {
+// OpenBaoWriteQuery is the dependency to OpenBao for a secret
+type OpenBaoWriteQuery struct {
 	stopCh  chan struct{}
 	sleepCh chan time.Duration
 
@@ -30,19 +27,19 @@ type VaultWriteQuery struct {
 	dataHash string
 	secret   *Secret
 
-	// vaultSecret is the actual Vault secret which we are renewing
-	vaultSecret *api.Secret
+	// openbaoSecret is the secret of the API that this query renews.
+	openbaoSecret *api.Secret
 }
 
-// NewVaultWriteQuery creates a new datacenter dependency.
-func NewVaultWriteQuery(s string, d map[string]interface{}) (*VaultWriteQuery, error) {
+// NewOpenBaoWriteQuery creates a new datacenter dependency.
+func NewOpenBaoWriteQuery(s string, d map[string]interface{}) (*OpenBaoWriteQuery, error) {
 	s = strings.TrimSpace(s)
 	s = strings.Trim(s, "/")
 	if s == "" {
-		return nil, fmt.Errorf("vault.write: invalid format: %q", s)
+		return nil, fmt.Errorf("openbao.write: invalid format: %q", s)
 	}
 
-	return &VaultWriteQuery{
+	return &OpenBaoWriteQuery{
 		stopCh:   make(chan struct{}, 1),
 		sleepCh:  make(chan time.Duration, 1),
 		path:     s,
@@ -51,8 +48,8 @@ func NewVaultWriteQuery(s string, d map[string]interface{}) (*VaultWriteQuery, e
 	}, nil
 }
 
-// Fetch queries the Vault API
-func (d *VaultWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
+// Fetch queries the OpenBao API
+func (d *OpenBaoWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
 ) (interface{}, *ResponseMetadata, error) {
 	select {
 	case <-d.stopCh:
@@ -67,7 +64,7 @@ func (d *VaultWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
 
 	firstRun := d.secret == nil
 
-	if !firstRun && vaultSecretRenewable(d.secret) {
+	if !firstRun && openbaoSecretRenewable(d.secret) {
 		err := renewSecret(clients, d)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, d.String())
@@ -75,23 +72,23 @@ func (d *VaultWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
 	}
 
 	opts = opts.Merge(&QueryOptions{})
-	vaultSecret, err := d.writeSecret(clients, opts)
+	openbaoSecret, err := d.writeSecret(clients, opts)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, d.String())
 	}
 
-	// vaultSecret == nil when writing to KVv1 engines
-	if vaultSecret == nil {
+	// A write to a KVv1 engine returns no secret.
+	if openbaoSecret == nil {
 		return respWithMetadata(d.secret)
 	}
 
-	printVaultWarnings(d, vaultSecret.Warnings)
-	d.vaultSecret = vaultSecret
+	printOpenBaoWarnings(d, openbaoSecret.Warnings)
+	d.openbaoSecret = openbaoSecret
 	// cloned secret which will be exposed to the template
-	d.secret = transformSecret(vaultSecret)
+	d.secret = transformSecret(openbaoSecret)
 
-	if !vaultSecretRenewable(d.secret) {
-		dur, err := leaseCheckWait(d.secret)
+	if !openbaoSecretRenewable(d.secret) {
+		dur, err := clients.OpenBaoLease().wait(d.secret)
 		if err != nil {
 			// TTL=0 case - return error to trigger retry mechanism
 			return nil, nil, err
@@ -104,32 +101,32 @@ func (d *VaultWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
 }
 
 // meet renewer interface
-func (d *VaultWriteQuery) stopChan() chan struct{} {
+func (d *OpenBaoWriteQuery) stopChan() chan struct{} {
 	return d.stopCh
 }
 
-func (d *VaultWriteQuery) secrets() (*Secret, *api.Secret) {
-	return d.secret, d.vaultSecret
+func (d *OpenBaoWriteQuery) secrets() (secret *Secret, raw *api.Secret) {
+	return d.secret, d.openbaoSecret
 }
 
 // CanShare returns if this dependency is shareable.
-func (d *VaultWriteQuery) CanShare() bool {
+func (d *OpenBaoWriteQuery) CanShare() bool {
 	return false
 }
 
 // Stop halts the given dependency's fetch.
-func (d *VaultWriteQuery) Stop() {
+func (d *OpenBaoWriteQuery) Stop() {
 	close(d.stopCh)
 }
 
 // String returns the human-friendly version of this dependency.
-func (d *VaultWriteQuery) String() string {
-	return fmt.Sprintf("vault.write(%s -> %s)", d.path, d.dataHash)
+func (d *OpenBaoWriteQuery) String() string {
+	return fmt.Sprintf("openbao.write(%s -> %s)", d.path, d.dataHash)
 }
 
 // Type returns the type of this dependency.
-func (d *VaultWriteQuery) Type() Type {
-	return TypeVault
+func (d *OpenBaoWriteQuery) Type() Type {
+	return TypeOpenBao
 }
 
 // sha1Map returns the sha1 hash of the data in the map. The reason this data is
@@ -150,7 +147,7 @@ func sha1Map(m map[string]interface{}) string {
 	return fmt.Sprintf("%.4x", h.Sum(nil))
 }
 
-func (d *VaultWriteQuery) writeSecret(clients *ClientSet, opts *QueryOptions) (*api.Secret, error) {
+func (d *OpenBaoWriteQuery) writeSecret(clients *ClientSet, opts *QueryOptions) (*api.Secret, error) {
 	log.Printf("[TRACE] %s: PUT %s", d, &url.URL{
 		Path:     "/v1/" + d.path,
 		RawQuery: opts.String(),
@@ -158,20 +155,20 @@ func (d *VaultWriteQuery) writeSecret(clients *ClientSet, opts *QueryOptions) (*
 
 	path := d.path
 	data := d.data
-	mountPath, isv2, _ := isKVv2(clients.Vault(), path)
+	mountPath, isv2 := kvMount(d, clients.OpenBao(), path)
 	if isv2 {
-		path = shimKVv2Path(path, mountPath, clients.Vault().Namespace())
+		path = shimKVv2Path(path, mountPath, clients.OpenBao().Namespace())
 		data = map[string]interface{}{"data": d.data}
 	}
 
-	vaultSecret, err := clients.Vault().Logical().Write(path, data)
+	openbaoSecret, err := clients.OpenBao().Logical().Write(path, data)
 	if err != nil {
 		return nil, errors.Wrap(err, d.String())
 	}
-	// vaultSecret is always nil when KVv1 engine (isv2==false)
-	if isv2 && vaultSecret == nil {
+	// openbaoSecret is always nil when KVv1 engine (isv2==false)
+	if isv2 && openbaoSecret == nil {
 		return nil, fmt.Errorf("no secret exists at %s", d.path)
 	}
 
-	return vaultSecret, nil
+	return openbaoSecret, nil
 }

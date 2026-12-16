@@ -40,12 +40,12 @@ GOVULNCHECK_VERSION=v1.10.0
 # It installs with "go install", the same as govulncheck.
 GOTESTSUM_VERSION=v1.13.0
 
-# Test servers. The tests start a Consul and a Vault server from .tools/bin.
-# Each version has the MPL-2.0 license. Consul 1.16.3 is the last MPL-2.0
-# release (see OpenMiso ADR-0001). Vault 1.14.0 is from before the license
-# change of August 2023. The SHA-256 is from the SHA256SUMS file of the
-# release. Phase 3 replaces them with OpenMiso and OpenBao.
+# Test servers. The tests start a Consul and an OpenBao server from .tools/bin.
+# Consul 1.16.3 is the last Consul release with the MPL-2.0 license (see
+# OpenMiso ADR-0001). Its SHA-256 is from the SHA256SUMS file of the release.
+# Phase 3 replaces it with OpenMiso. OpenBao has the MPL-2.0 license. Its
+# SHA-256 is from checksums.txt of the release.
 CONSUL_VERSION=1.16.3
 CONSUL_SHA256=9d0d7ad123844d43543d285cc0b3e15393d75ffa384bf84e5d64226a7f3d3132
-VAULT_VERSION=1.14.0
-VAULT_SHA256=3d5c27e35d8ed43d861e892fc7d8f888f2fda4319a36f344f8c09603fb184b50
+BAO_VERSION=2.7.3
+BAO_SHA256=131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd

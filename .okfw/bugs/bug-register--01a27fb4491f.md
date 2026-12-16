@@ -25,3 +25,8 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | The PID file has the mode 0666 before the umask applies. | `manager/runner.go` | 5 | open, phase 4 |
 | GO-2026-7051 in `golang.org/x/net` v0.60.0 is reachable. Version v0.64.0 corrects it. | `go.mod` | 2 | closed in phase 2: v0.65.0 |
 | When two packages run their tests at the same time, the test servers can fail to start, because the packages use the same ports. | `scripts/test.sh` | 5 | closed: one package at a time |
+| After a reload, the program ignores the new `default_lease_duration` and `lease_renewal_threshold`. | `dependency/openbao_common.go` | 3 | closed in phase 3: each client set has its settings |
+| The renewal time of a certificate has no random part, because an integer division gives 0. All clients renew at the same time. | `dependency/openbao_pki.go` | 4 | closed in phase 3 |
+| The debug log contains the Kubernetes service account token. | `config/openbao.go` | 2 | closed in phase 3 |
+| A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |
+| A test run passes when a package fails before its tests start and no test of it runs again. This is a fault of the fork. | `scripts/test.sh` | 2 | closed in phase 3: the script runs the package again in full |

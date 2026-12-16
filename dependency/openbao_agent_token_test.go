@@ -12,11 +12,11 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestVaultAgentTokenQuery_Fetch(t *testing.T) {
+func TestOpenBaoAgentTokenQuery_Fetch(t *testing.T) {
 	// Don't use t.Parallel() here as the SetToken() calls are global and break
 	// other tests if run in parallel
 
-	// Set up the Vault token file.
+	// Set up the OpenBao token file.
 	tokenFile, err := os.CreateTemp("", "token1")
 	if err != nil {
 		t.Fatal(err)
@@ -24,7 +24,7 @@ func TestVaultAgentTokenQuery_Fetch(t *testing.T) {
 	defer os.Remove(tokenFile.Name())
 	renderer.AtomicWrite(tokenFile.Name(), false, []byte("token"), 0o644, false)
 
-	d, err := NewVaultAgentTokenQuery(tokenFile.Name())
+	d, err := NewOpenBaoAgentTokenQuery(tokenFile.Name())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,22 +48,22 @@ func TestVaultAgentTokenQuery_Fetch(t *testing.T) {
 	assert.Equal(t, "another_token", token)
 }
 
-func TestVaultAgentTokenQuery_Fetch_missingFile(t *testing.T) {
+func TestOpenBaoAgentTokenQuery_Fetch_missingFile(t *testing.T) {
 	// Use a non-existant token file path.
-	d, err := NewVaultAgentTokenQuery("/tmp/invalid-file")
+	d, err := NewOpenBaoAgentTokenQuery("/tmp/invalid-file")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	clientSet := NewClientSet()
-	clientSet.CreateVaultClient(&CreateVaultClientInput{
+	assert.NoError(t, clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 		Token: "foo",
-	})
+	}))
 	_, _, err = d.Fetch(clientSet, nil)
 	if err == nil || !strings.Contains(err.Error(), "no such file") {
 		t.Fatal(err)
 	}
 
 	// Token should be unaffected.
-	assert.Equal(t, "foo", clientSet.Vault().Token())
+	assert.Equal(t, "foo", clientSet.OpenBao().Token())
 }

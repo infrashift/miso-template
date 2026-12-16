@@ -4,25 +4,14 @@
 package dependency
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
-	"math/rand"
-	"sync"
 	"time"
 
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 )
 
-var (
-	// VaultDefaultLeaseDuration is the default lease duration in seconds.
-	VaultDefaultLeaseDuration      time.Duration
-	onceVaultDefaultLeaseDuration  sync.Once
-	VaultLeaseRenewalThreshold     float64
-	onceVaultLeaseRenewalThreshold sync.Once
-)
-
-// Secret is the structure returned for every secret within Vault.
+// Secret is the structure returned for every secret within OpenBao.
 type Secret struct {
 	// The request ID that generated this response
 	RequestID string
@@ -80,9 +69,9 @@ type renewer interface {
 func renewSecret(clients *ClientSet, d renewer) error {
 	log.Printf("[TRACE] %s: starting renewer", d)
 
-	secret, vaultSecret := d.secrets()
-	renewer, err := clients.Vault().NewLifetimeWatcher(&api.LifetimeWatcherInput{
-		Secret: vaultSecret,
+	secret, openbaoSecret := d.secrets()
+	renewer, err := clients.OpenBao().NewLifetimeWatcher(&api.LifetimeWatcherInput{
+		Secret: openbaoSecret,
 		// RenewBehaviorIgnoreErrors retries transient renewal failures with
 		// exponential backoff (10s→5m) until the original lease expires,
 		// rather than exiting the watcher immediately on the first error.
@@ -94,126 +83,43 @@ func renewSecret(clients *ClientSet, d renewer) error {
 	go renewer.Renew()
 	defer renewer.Stop()
 
-	for {
+	for renewing := true; renewing; {
 		select {
 		case err := <-renewer.DoneCh():
 			if err != nil {
 				log.Printf("[WARN] %s: failed to renew: %s", d, err)
 			}
 			log.Printf("[WARN] %s: renewer done (maybe the lease expired)", d)
-			return nil
+			renewing = false
 		case renewal := <-renewer.RenewCh():
 			log.Printf("[TRACE] %s: successfully renewed", d)
-			printVaultWarnings(d, renewal.Secret.Warnings)
+			printOpenBaoWarnings(d, renewal.Secret.Warnings)
 			updateSecret(secret, renewal.Secret)
 		case <-d.stopChan():
 			return ErrStopped
 		}
 	}
+	return nil
 }
 
-// leaseCheckWait accepts a secret and returns the recommended amount of
-// time to sleep. Returns an error if TTL=0 to trigger retry mechanism.
-func leaseCheckWait(s *Secret) (time.Duration, error) {
-	// Handle whether this is an auth or a regular secret.
-	base := s.LeaseDuration
-	if s.Auth != nil && s.Auth.LeaseDuration > 0 {
-		base = s.Auth.LeaseDuration
-	}
-
-	// Handle if this is a certificate with no lease
-	if _, ok := s.Data["certificate"]; ok && s.LeaseID == "" {
-		if expInterface, ok := s.Data["expiration"]; ok {
-			if expData, err := expInterface.(json.Number).Int64(); err == nil {
-				base = int(expData - time.Now().Unix())
-				log.Printf("[DEBUG] Found certificate and set lease duration to %d seconds", base)
-			}
-		}
-	}
-
-	// Handle if this is an AppRole secret_id with no lease
-	if _, ok := s.Data["secret_id"]; ok && s.LeaseID == "" {
-		if expInterface, ok := s.Data["secret_id_ttl"]; ok {
-			if ttlData, err := expInterface.(json.Number).Int64(); err == nil && ttlData > 0 {
-				base = int(ttlData) + 1
-				log.Printf("[DEBUG] Found approle secret_id and non-zero secret_id_ttl, setting lease duration to %d seconds", base)
-			}
-		}
-	}
-
-	// Handle if this is a secret with a rotation period.  If this is a rotating secret,
-	// the rotating secret's TTL will be the duration to sleep before rendering the new secret.
-	var rotatingSecret bool
-	if _, ok := s.Data["rotation_period"]; ok && s.LeaseID == "" {
-		if ttlInterface, ok := s.Data["ttl"]; ok {
-			if ttlData, err := ttlInterface.(json.Number).Int64(); err == nil && ttlData > 0 {
-				log.Printf("[DEBUG] Found rotation_period and set lease duration to %d seconds", ttlData)
-				// Add a second for cushion
-				base = int(ttlData) + 1
-				rotatingSecret = true
-			} else if err == nil && ttlData == 0 {
-				// TTL is 0, return error to trigger retry mechanism
-				log.Printf("[DEBUG] Found rotation_period with ttl=0, returning error to trigger retry")
-				return 0, fmt.Errorf("vault rotating secret returned ttl=0, will retry")
-			}
-		}
-	}
-
-	// Ensure we have a lease duration, since sometimes this can be zero.
-	if base <= 0 {
-		base = int(VaultDefaultLeaseDuration.Seconds())
-	}
-
-	// Convert to float seconds.
-	sleep := float64(time.Duration(base) * time.Second)
-
-	if vaultSecretRenewable(s) {
-		// Renew at 1/3 the remaining lease. This will give us an opportunity to retry
-		// at least one more time should the first renewal fail.
-		sleep = sleep / 3.0
-
-		// Use some randomness so many clients do not hit Vault simultaneously.
-		sleep = sleep * (rand.Float64() + 1) / 2.0
-	} else if !rotatingSecret {
-		// If the secret doesn't have a rotation period, this is a non-renewable leased
-		// secret.
-		// For non-renewable leases set the renew duration to use much of the secret
-		// lease as possible. Use a stagger over the configured threshold
-		// fraction of the lease duration so that many clients do not hit
-		// Vault simultaneously.
-		finalFraction := VaultLeaseRenewalThreshold + (rand.Float64()-0.5)*0.1
-		if finalFraction >= 1.0 || finalFraction <= 0.0 {
-			// If the fraction randomly winds up outside of (0.0-1.0), clamp
-			// back down to the VaultLeaseRenewalThreshold provided by the user,
-			// since a) the user picked that value, so they should be
-			// comfortable with it, and b) it should not skew the staggering too
-			// much
-			finalFraction = VaultLeaseRenewalThreshold
-		}
-		sleep = sleep * finalFraction
-	}
-
-	return time.Duration(sleep), nil
-}
-
-// printVaultWarnings prints warnings for a given dependency.
-func printVaultWarnings(d Dependency, warnings []string) {
+// printOpenBaoWarnings prints warnings for a given dependency.
+func printOpenBaoWarnings(d Dependency, warnings []string) {
 	for _, w := range warnings {
 		log.Printf("[WARN] %s: %s", d, w)
 	}
 }
 
-// vaultSecretRenewable determines if the given secret is renewable.
-func vaultSecretRenewable(s *Secret) bool {
+// openbaoSecretRenewable determines if the given secret is renewable.
+func openbaoSecretRenewable(s *Secret) bool {
 	if s.Auth != nil {
 		return s.Auth.Renewable
 	}
 	return s.Renewable
 }
 
-// transformSecret transforms an api secret into our secret. This does not deep
-// copy underlying deep data structures, so it's not safe to modify the vault
-// secret as that may modify the data in the transformed secret.
+// transformSecret copies a secret of the API into a secret of this package. The
+// two secrets share their maps and slices. Do not change the secret of the API
+// after this call.
 func transformSecret(theirs *api.Secret) *Secret {
 	var ours Secret
 	updateSecret(&ours, theirs)
@@ -316,14 +222,12 @@ func isKVv2(client *api.Client, path string) (string, bool, error) {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		// If we get a 404 we are using an older version of vault, default to
-		// version 1
+		// A server without this endpoint returns 404. Use version 1.
 		if resp != nil && resp.StatusCode == 404 {
 			return "", false, nil
 		}
 
-		// anonymous requests may fail to access /sys/internal/ui path
-		// Vault v1.1.3 returns 500 status code but may return 4XX in future
+		// The server can refuse this path for a request without a token.
 		if client.Token() == "" {
 			return "", false, nil
 		}
@@ -365,18 +269,14 @@ func isKVv2(client *api.Client, path string) (string, bool, error) {
 	return mountPath, false, nil
 }
 
-// Make sure to only set VaultDefaultLeaseDuration once
-func SetVaultDefaultLeaseDuration(t time.Duration) {
-	set := func() {
-		VaultDefaultLeaseDuration = t
+// kvMount returns the mount path of a secret path, and true if the mount is a
+// KV version 2 engine. If the query fails, it writes a warning and returns
+// false.
+func kvMount(d Dependency, client *api.Client, path string) (mountPath string, isV2 bool) {
+	mountPath, isV2, err := isKVv2(client, path)
+	if err != nil {
+		log.Printf("[WARN] %s: failed to check if %s is KVv2, assume not: %s", d, path, err)
+		return "", false
 	}
-	onceVaultDefaultLeaseDuration.Do(set)
-}
-
-// Make sure to only set VaultLeaseRenewalThreshold once
-func SetVaultLeaseRenewalThreshold(f float64) {
-	set := func() {
-		VaultLeaseRenewalThreshold = f
-	}
-	onceVaultLeaseRenewalThreshold.Do(set)
+	return mountPath, isV2
 }

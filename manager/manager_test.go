@@ -39,8 +39,8 @@ func TestMain(m *testing.M) {
 	consulConfig := config.DefaultConsulConfig()
 	consulConfig.Address = &testConsul.HTTPAddr
 	clients, err := NewClientSet(&config.Config{
-		Consul: consulConfig,
-		Vault:  config.DefaultVaultConfig(),
+		Consul:  consulConfig,
+		OpenBao: config.DefaultOpenBaoConfig(),
 	})
 	if err != nil {
 		testConsul.Stop()

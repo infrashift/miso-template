@@ -527,124 +527,124 @@ func (cli *CLI) ParseFlags(args []string) (
 	}), "template-error-fatal", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.Address = config.String(s)
+		c.OpenBao.Address = config.String(s)
 		return nil
-	}), "vault-addr", "")
+	}), "openbao-addr", "")
 
 	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Vault.RenewToken = config.Bool(b)
+		c.OpenBao.RenewToken = config.Bool(b)
 		return nil
-	}), "vault-renew-token", "")
+	}), "openbao-renew-token", "")
 
 	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Vault.Retry.Enabled = config.Bool(b)
+		c.OpenBao.Retry.Enabled = config.Bool(b)
 		return nil
-	}), "vault-retry", "")
+	}), "openbao-retry", "")
 
 	flags.Var((funcIntVar)(func(i int) error {
-		c.Vault.Retry.Attempts = config.Int(i)
+		c.OpenBao.Retry.Attempts = config.Int(i)
 		return nil
-	}), "vault-retry-attempts", "")
+	}), "openbao-retry-attempts", "")
 
 	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Vault.Retry.Backoff = config.TimeDuration(d)
+		c.OpenBao.Retry.Backoff = config.TimeDuration(d)
 		return nil
-	}), "vault-retry-backoff", "")
+	}), "openbao-retry-backoff", "")
 
 	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Vault.Retry.MaxBackoff = config.TimeDuration(d)
+		c.OpenBao.Retry.MaxBackoff = config.TimeDuration(d)
 		return nil
-	}), "vault-retry-max-backoff", "")
+	}), "openbao-retry-max-backoff", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.ClientUserAgent = config.String(s)
+		c.OpenBao.ClientUserAgent = config.String(s)
 		return nil
-	}), "vault-client-user-agent", "")
+	}), "openbao-client-user-agent", "")
 
 	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Vault.SSL.Enabled = config.Bool(b)
+		c.OpenBao.SSL.Enabled = config.Bool(b)
 		return nil
-	}), "vault-ssl", "")
+	}), "openbao-ssl", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.SSL.CaCert = config.String(s)
+		c.OpenBao.SSL.CaCert = config.String(s)
 		return nil
-	}), "vault-ssl-ca-cert", "")
+	}), "openbao-ssl-ca-cert", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.SSL.CaPath = config.String(s)
+		c.OpenBao.SSL.CaPath = config.String(s)
 		return nil
-	}), "vault-ssl-ca-path", "")
+	}), "openbao-ssl-ca-path", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.SSL.Cert = config.String(s)
+		c.OpenBao.SSL.Cert = config.String(s)
 		return nil
-	}), "vault-ssl-cert", "")
+	}), "openbao-ssl-cert", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.SSL.Key = config.String(s)
+		c.OpenBao.SSL.Key = config.String(s)
 		return nil
-	}), "vault-ssl-key", "")
+	}), "openbao-ssl-key", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.SSL.ServerName = config.String(s)
+		c.OpenBao.SSL.ServerName = config.String(s)
 		return nil
-	}), "vault-ssl-server-name", "")
+	}), "openbao-ssl-server-name", "")
 
 	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Vault.SSL.Verify = config.Bool(b)
+		c.OpenBao.SSL.Verify = config.Bool(b)
 		return nil
-	}), "vault-ssl-verify", "")
+	}), "openbao-ssl-verify", "")
 
 	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Vault.Transport.DialKeepAlive = config.TimeDuration(d)
+		c.OpenBao.Transport.DialKeepAlive = config.TimeDuration(d)
 		return nil
-	}), "vault-transport-dial-keep-alive", "")
+	}), "openbao-transport-dial-keep-alive", "")
 
 	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Vault.Transport.DialTimeout = config.TimeDuration(d)
+		c.OpenBao.Transport.DialTimeout = config.TimeDuration(d)
 		return nil
-	}), "vault-transport-dial-timeout", "")
+	}), "openbao-transport-dial-timeout", "")
 
 	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Vault.Transport.DisableKeepAlives = config.Bool(b)
+		c.OpenBao.Transport.DisableKeepAlives = config.Bool(b)
 		return nil
-	}), "vault-transport-disable-keep-alives", "")
+	}), "openbao-transport-disable-keep-alives", "")
 
 	flags.Var((funcIntVar)(func(i int) error {
-		c.Vault.Transport.MaxIdleConnsPerHost = config.Int(i)
+		c.OpenBao.Transport.MaxIdleConnsPerHost = config.Int(i)
 		return nil
-	}), "vault-transport-max-idle-conns-per-host", "")
+	}), "openbao-transport-max-idle-conns-per-host", "")
 
 	flags.Var((funcIntVar)(func(i int) error {
-		c.Vault.Transport.MaxConnsPerHost = config.Int(i)
+		c.OpenBao.Transport.MaxConnsPerHost = config.Int(i)
 		return nil
-	}), "vault-transport-max-conns-per-host", "")
+	}), "openbao-transport-max-conns-per-host", "")
 
 	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Vault.Transport.TLSHandshakeTimeout = config.TimeDuration(d)
+		c.OpenBao.Transport.TLSHandshakeTimeout = config.TimeDuration(d)
 		return nil
-	}), "vault-transport-tls-handshake-timeout", "")
+	}), "openbao-transport-tls-handshake-timeout", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.Token = config.String(s)
+		c.OpenBao.Token = config.String(s)
 		return nil
-	}), "vault-token", "")
+	}), "openbao-token", "")
 
 	flags.Var((funcVar)(func(s string) error {
-		c.Vault.VaultAgentTokenFile = config.String(s)
+		c.OpenBao.OpenBaoAgentTokenFile = config.String(s)
 		return nil
-	}), "vault-agent-token-file", "")
+	}), "openbao-agent-token-file", "")
 
 	flags.Var((funcBoolVar)(func(b bool) error {
-		c.Vault.UnwrapToken = config.Bool(b)
+		c.OpenBao.UnwrapToken = config.Bool(b)
 		return nil
-	}), "vault-unwrap-token", "")
+	}), "openbao-unwrap-token", "")
 
 	flags.Var((funcDurationVar)(func(d time.Duration) error {
-		c.Vault.DefaultLeaseDuration = config.TimeDuration(d)
+		c.OpenBao.DefaultLeaseDuration = config.TimeDuration(d)
 		return nil
-	}), "vault-default-lease-duration", "")
+	}), "openbao-default-lease-duration", "")
 
 	flags.Var((funcVar)(func(s string) error {
 		w, err := config.ParseWaitConfig(s)
@@ -896,79 +896,79 @@ Options:
       Control whether template errors cause consul-template to immediately exit.
       This overrides the per-template setting.
 
-  -vault-addr=<address>
-      Sets the address of the Vault server
+  -openbao-addr=<address>
+      Sets the address of the OpenBao server
 
-  -vault-renew-token
-      Periodically renew the provided Vault API token - this defaults to "true"
+  -openbao-renew-token
+      Periodically renew the provided OpenBao API token - this defaults to "true"
       and will renew the token at half of the lease duration
 
-  -vault-retry
-      Use retry logic when communication with Vault fails
+  -openbao-retry
+      Use retry logic when communication with OpenBao fails
 
-  -vault-retry-attempts=<int>
+  -openbao-retry-attempts=<int>
       The number of attempts to use when retrying failed communications
 
-  -vault-retry-backoff=<duration>
+  -openbao-retry-backoff=<duration>
       The base amount to use for the backoff duration. This number will be
       increased exponentially for each retry attempt.
 
-  -vault-retry-max-backoff=<duration>
+  -openbao-retry-max-backoff=<duration>
       The maximum limit of the retry backoff duration. Default is one minute.
       0 means infinite. The backoff will increase exponentially until given value.
 
-  -vault-ssl
-      Specifies whether communications with Vault should be done via SSL
+  -openbao-ssl
+      Specifies whether communications with OpenBao should be done via SSL
 
-  -vault-ssl-ca-cert=<string>
+  -openbao-ssl-ca-cert=<string>
       Sets the path to the CA certificate to use for TLS verification
 
-  -vault-ssl-ca-path=<string>
+  -openbao-ssl-ca-path=<string>
       Sets the path to the CA to use for TLS verification
 
-  -vault-ssl-cert=<string>
+  -openbao-ssl-cert=<string>
       Sets the path to the certificate to use for TLS verification
 
-  -vault-ssl-key=<string>
+  -openbao-ssl-key=<string>
       Sets the path to the key to use for TLS verification
 
-  -vault-ssl-server-name=<string>
+  -openbao-ssl-server-name=<string>
       Sets the name of the server to use when validating TLS.
 
-  -vault-ssl-verify
-      Enable SSL verification for communications with Vault.
+  -openbao-ssl-verify
+      Enable SSL verification for communications with OpenBao.
 
-  -vault-token=<token>
-      Sets the Vault API token
+  -openbao-token=<token>
+      Sets the OpenBao API token
 
-  -vault-agent-token-file=<token-file>
-      File to read Vault API token from.
+  -openbao-agent-token-file=<token-file>
+      File to read OpenBao API token from.
 
-  -vault-transport-dial-keep-alive=<duration>
+  -openbao-transport-dial-keep-alive=<duration>
       Sets the amount of time to use for keep-alives
 
-  -vault-transport-dial-timeout=<duration>
+  -openbao-transport-dial-timeout=<duration>
       Sets the amount of time to wait to establish a connection
 
-  -vault-transport-disable-keep-alives
+  -openbao-transport-disable-keep-alives
       Disables keep-alives (this will impact performance)
 
-  -vault-transport-max-idle-conns-per-host=<int>
+  -openbao-transport-max-idle-conns-per-host=<int>
       Sets the maximum number of idle connections to permit per host
 
-  -vault-transport-max-conns-per-host=<int>
+  -openbao-transport-max-conns-per-host=<int>
       Sets the maximum number of total connections to permit per host
 
-  -vault-transport-tls-handshake-timeout=<duration>
+  -openbao-transport-tls-handshake-timeout=<duration>
       Sets the handshake timeout
 
-  -vault-unwrap-token
-      Unwrap the provided Vault API token (see Vault documentation for more
+  -openbao-unwrap-token
+      Unwrap the provided OpenBao API token (see OpenBao documentation for more
       information on this feature)
 
-  -vault-default-lease-duration=<duration>
+  -openbao-default-lease-duration=<duration>
 	  configures the default lease duration when not explicitly
-	  set by vault
+	  set by openbao
 
   -wait=<duration>
       Sets the 'min(:max)' amount of time to wait before writing a template (and

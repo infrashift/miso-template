@@ -5,6 +5,7 @@ package watch
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -16,16 +17,17 @@ import (
 	"time"
 
 	dep "github.com/hashicorp/consul-template/dependency"
-	"github.com/hashicorp/vault/api"
+	"github.com/hashicorp/consul-template/test"
+	"github.com/openbao/openbao/api/v2"
+	"github.com/stretchr/testify/require"
 )
 
 const (
-	vaultAddr  = "http://127.0.0.1:8200"
-	vaultToken = "a_token"
+	openbaoAddr  = "http://127.0.0.1:8200"
+	openbaoToken = "a_token"
 )
 
 var (
-	testVault   *vaultServer
 	testClients *dep.ClientSet
 	tokenRoleId string
 )
@@ -37,70 +39,36 @@ func TestMain(m *testing.M) {
 // sub-main so I can use defer
 func main(m *testing.M) int {
 	log.SetOutput(io.Discard)
-	testVault = newTestVault()
-	defer func() { testVault.Stop() }()
+	server, err := test.StartOpenBao(openbaoAddr, openbaoToken, &http.Client{Timeout: time.Second})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() {
+		if err := server.Stop(); err != nil {
+			fmt.Fprintln(os.Stderr, "stop openbao:", err)
+		}
+	}()
 
 	clients := dep.NewClientSet()
-	if err := clients.CreateVaultClient(&dep.CreateVaultClientInput{
-		Address: vaultAddr,
-		Token:   vaultToken,
+	if err := clients.CreateOpenBaoClient(&dep.CreateOpenBaoClientInput{
+		Address: openbaoAddr,
+		Token:   openbaoToken,
 	}); err != nil {
 		panic(err)
 	}
 
 	testClients = clients
-	tokenRoleId = vaultTokenSetup(clients)
+	tokenRoleId = openbaoTokenSetup(clients)
 
 	return m.Run()
 }
 
-type vaultServer struct {
-	cmd *exec.Cmd
-}
-
-func (v vaultServer) Stop() error {
-	if v.cmd != nil && v.cmd.Process != nil {
-		return v.cmd.Process.Signal(os.Interrupt)
-	}
-	return nil
-}
-
-func newTestVault() *vaultServer {
-	path, err := exec.LookPath("vault")
-	if err != nil || path == "" {
-		panic("vault not found on $PATH")
-	}
-	args := []string{
-		"server", "-dev", "-dev-root-token-id", vaultToken,
-		"-dev-no-store-token",
-	}
-	cmd := exec.Command("vault", args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-
-	if err := cmd.Start(); err != nil {
-		panic("vault failed to start: " + err.Error())
-	}
-
-	// Wait for Vault to be ready before returning.
-	client := &http.Client{Timeout: 500 * time.Millisecond}
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := client.Get(vaultAddr + "/v1/sys/health")
-		if err == nil {
-			resp.Body.Close()
-			return &vaultServer{cmd: cmd}
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	panic("vault did not become ready within 15s")
-}
-
 // Sets up approle auto-auth for token generation/testing
-func vaultTokenSetup(clients *dep.ClientSet) string {
-	vc := clients.Vault()
+func openbaoTokenSetup(clients *dep.ClientSet) string {
+	vc := clients.OpenBao()
 
-	// vault auth enable approle
+	// OpenBao auth enable approle
 	err := vc.Sys().EnableAuthWithOptions("approle",
 		&api.MountInput{
 			Type: "approle",
@@ -109,14 +77,14 @@ func vaultTokenSetup(clients *dep.ClientSet) string {
 		panic(err)
 	}
 
-	// vault policy write foo 'path ...'
+	// OpenBao policy write foo 'path ...'
 	err = vc.Sys().PutPolicy("foo",
 		`path "secret/data/foo" { capabilities = ["read"] }`)
 	if err != nil {
 		panic(err)
 	}
 
-	// vault write auth/approle/role/foo ...
+	// OpenBao write auth/approle/role/foo ...
 	_, err = vc.Logical().Write("auth/approle/role/foo",
 		map[string]interface{}{
 			"token_policies":     "foo",
@@ -131,7 +99,7 @@ func vaultTokenSetup(clients *dep.ClientSet) string {
 	}
 
 	var sec *api.Secret
-	// vault read -field=role_id auth/approle/role/foo/role-id
+	// OpenBao read -field=role_id auth/approle/role/foo/role-id
 	sec, err = vc.Logical().Read("auth/approle/role/foo/role-id")
 	if err != nil {
 		panic(err)
@@ -140,48 +108,35 @@ func vaultTokenSetup(clients *dep.ClientSet) string {
 	return role_id.(string)
 }
 
-// returns path to token file (which is created by the agent run)
-// token file isn't cleaned, so use returned path to remove it when done
-func runVaultAgent(clients *dep.ClientSet, role_id string) string {
-	dir, err := os.MkdirTemp("", "consul-template-test")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(dir)
+// runOpenBaoAgent starts an OpenBao agent that gets one token. It returns the
+// path of the file with the token.
+func runOpenBaoAgent(t *testing.T, clients *dep.ClientSet, roleID string) string {
+	t.Helper()
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "token.txt")
+	roleIDPath := filepath.Join(dir, "roleid")
+	secretIDPath := filepath.Join(dir, "secretid")
+	configPath := filepath.Join(dir, "openbao-agent-config.json")
 
-	tokenFile := filepath.Join("", "vatoken.txt")
-
-	role_idPath := filepath.Join(dir, "roleid")
-	secret_idPath := filepath.Join(dir, "secretid")
-	vaconf := filepath.Join(dir, "vault-agent-config.json")
-
-	// Generate secret_id, need new one for each agent run
-	// vault write -f -field secret_id auth/approle/role/foo/secret-id
-	vc := clients.Vault()
-	sec, err := vc.Logical().Write("auth/approle/role/foo/secret-id", nil)
-	if err != nil {
-		panic(err)
-	}
-	secret_id := sec.Data["secret_id"].(string)
-	err = os.WriteFile(secret_idPath, []byte(secret_id), 0o444)
-	if err != nil {
-		panic(err)
-	}
-	err = os.WriteFile(role_idPath, []byte(role_id), 0o444)
-	if err != nil {
-		panic(err)
-	}
+	// Each run of the agent needs a new secret_id.
+	sec, err := clients.OpenBao().Logical().Write("auth/approle/role/foo/secret-id", nil)
+	require.NoError(t, err)
+	secretID, ok := sec.Data["secret_id"].(string)
+	require.True(t, ok, "the response must contain a secret_id")
+	require.NoError(t, os.WriteFile(secretIDPath, []byte(secretID), 0o600))
+	require.NoError(t, os.WriteFile(roleIDPath, []byte(roleID), 0o600))
 
 	type obj map[string]interface{}
 	type list []obj
-	va := obj{
-		"vault": obj{"address": vaultAddr},
+	txt, err := json.Marshal(obj{
+		// The OpenBao agent keeps the name "vault" for this block.
+		"vault": obj{"address": openbaoAddr},
 		"auto_auth": obj{
 			"method": obj{
 				"type": "approle",
 				"config": obj{
-					"role_id_file_path":   role_idPath,
-					"secret_id_file_path": secret_idPath,
+					"role_id_file_path":   roleIDPath,
+					"secret_id_file_path": secretIDPath,
 				},
 				"wrap_ttl": "5m",
 			},
@@ -189,25 +144,12 @@ func runVaultAgent(clients *dep.ClientSet, role_id string) string {
 				{"sink": obj{"type": "file", "config": obj{"path": tokenFile}}},
 			},
 		},
-	}
-	txt, err := json.Marshal(va)
-	if err != nil {
-		panic(err)
-	}
-	err = os.WriteFile(vaconf, txt, 0o644)
-	if err != nil {
-		panic(err)
-	}
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(configPath, txt, 0o600))
 
-	args := []string{
-		"agent", "-exit-after-auth", "-config=" + vaconf,
-	}
-	cmd := exec.Command("vault", args...)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-
-	if err := cmd.Run(); err != nil {
-		panic("vault agent failed to run: " + err.Error())
-	}
+	cmd := exec.CommandContext(t.Context(), "bao", "agent", "-exit-after-auth", "-config="+configPath) //nolint:gosec // G204: the test makes the path.
+	output, err := cmd.CombinedOutput()
+	require.NoError(t, err, "openbao agent: %s", output)
 	return tokenFile
 }

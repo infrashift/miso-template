@@ -46,9 +46,9 @@ const (
 // TransportConfig is the configuration to tune low-level APIs for the
 // interactions on the wire.
 type TransportConfig struct {
-	// CustomDialer overrides the default net.Dial with a custom dialer. This is
-	// useful for instance with Vault Agent Templating to direct Consul Template
-	// requests through an internal cache.
+	// CustomDialer overrides the default net.Dial with a custom dialer. A
+	// program that contains this package can use it to send the requests
+	// through an internal cache.
 	CustomDialer dependency.TransportDialer `mapstructure:"-"`
 
 	// DialKeepAlive is the amount of time for keep-alives.

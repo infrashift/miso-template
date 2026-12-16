@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"reflect"
 	"strconv"
@@ -13,14 +14,16 @@ import (
 	"time"
 
 	"github.com/hashicorp/consul-template/signals"
-	"github.com/hashicorp/vault/api"
+	"github.com/openbao/openbao/api/v2"
 )
 
 func TestMain(m *testing.M) {
 	// clear out any potential local config for tests
-	os.Unsetenv("VAULT_ADDR")
-	os.Unsetenv("VAULT_TOKEN")
-	os.Unsetenv("VAULT_DEV_ROOT_TOKEN_ID")
+	for _, name := range []string{"BAO_ADDR", "BAO_TOKEN", "BAO_DEV_ROOT_TOKEN_ID"} {
+		if err := os.Unsetenv(name); err != nil {
+			log.Fatalf("unset %s: %v", name, err)
+		}
+	}
 	homePath, _ = os.MkdirTemp("", "")
 
 	os.Exit(m.Run())
@@ -1312,82 +1315,82 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault",
-			`vault {}`,
+			"openbao",
+			`openbao {}`,
 			&Config{
-				Vault: &VaultConfig{},
+				OpenBao: &OpenBaoConfig{},
 			},
 			false,
 		},
 		{
-			"vault_enabled",
-			`vault {
+			"openbao_enabled",
+			`openbao {
 				enabled = true
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Enabled: Bool(true),
 				},
 			},
 			false,
 		},
 		{
-			"vault_address",
-			`vault {
+			"openbao_address",
+			`openbao {
 				address = "address"
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Address: String("address"),
 				},
 			},
 			false,
 		},
 		{
-			"vault_user_agent",
-			`vault {
+			"openbao_user_agent",
+			`openbao {
 				client_user_agent = "my-user-agent"
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					ClientUserAgent: String("my-user-agent"),
 				},
 			},
 			false,
 		},
 		{
-			"vault_token",
-			`vault {
+			"openbao_token",
+			`openbao {
 				token = "token"
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Token: String("token"),
 				},
 			},
 			false,
 		},
 		{
-			"vault_agent_token_file",
-			`vault {
-				vault_agent_token_file = "` + testFilePath + `"
+			"openbao_agent_token_file",
+			`openbao {
+				openbao_agent_token_file = "` + testFilePath + `"
 			}`,
 			&Config{
-				Vault: &VaultConfig{
-					VaultAgentTokenFile: String(testFilePath),
+				OpenBao: &OpenBaoConfig{
+					OpenBaoAgentTokenFile: String(testFilePath),
 				},
 			},
 			false,
 		},
 		{
-			"vault_transport_dial_keep_alive",
-			`vault {
+			"openbao_transport_dial_keep_alive",
+			`openbao {
 				transport {
 					dial_keep_alive = "10s"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
 						DialKeepAlive: TimeDuration(10 * time.Second),
 					},
@@ -1396,14 +1399,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_transport_dial_timeout",
-			`vault {
+			"openbao_transport_dial_timeout",
+			`openbao {
 				transport {
 					dial_timeout = "10s"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
 						DialTimeout: TimeDuration(10 * time.Second),
 					},
@@ -1412,14 +1415,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_transport_disable_keep_alives",
-			`vault {
+			"openbao_transport_disable_keep_alives",
+			`openbao {
 				transport {
 					disable_keep_alives = true
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
 						DisableKeepAlives: Bool(true),
 					},
@@ -1428,14 +1431,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_transport_max_idle_conns_per_host",
-			`vault {
+			"openbao_transport_max_idle_conns_per_host",
+			`openbao {
 				transport {
 					max_idle_conns_per_host = 100
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
 						MaxIdleConnsPerHost: Int(100),
 					},
@@ -1444,14 +1447,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_transport_max_conns_per_host",
-			`vault {
+			"openbao_transport_max_conns_per_host",
+			`openbao {
 				transport {
 					max_conns_per_host = 25
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
 						MaxConnsPerHost: Int(25),
 					},
@@ -1460,14 +1463,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_transport_tls_handshake_timeout",
-			`vault {
+			"openbao_transport_tls_handshake_timeout",
+			`openbao {
 				transport {
 					tls_handshake_timeout = "30s"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Transport: &TransportConfig{
 						TLSHandshakeTimeout: TimeDuration(30 * time.Second),
 					},
@@ -1476,38 +1479,38 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_unwrap_token",
-			`vault {
+			"openbao_unwrap_token",
+			`openbao {
 				unwrap_token = true
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					UnwrapToken: Bool(true),
 				},
 			},
 			false,
 		},
 		{
-			"vault_renew_token",
-			`vault {
+			"openbao_renew_token",
+			`openbao {
 				renew_token = true
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					RenewToken: Bool(true),
 				},
 			},
 			false,
 		},
 		{
-			"vault_retry_backoff",
-			`vault {
+			"openbao_retry_backoff",
+			`openbao {
 				retry {
 					backoff = "5s"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
 						Backoff: TimeDuration(5 * time.Second),
 					},
@@ -1516,14 +1519,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_retry_enabled",
-			`vault {
+			"openbao_retry_enabled",
+			`openbao {
 				retry {
 					enabled = true
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
 						Enabled: Bool(true),
 					},
@@ -1532,14 +1535,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_retry_disabled",
-			`vault {
+			"openbao_retry_disabled",
+			`openbao {
 				retry {
 					enabled = false
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
 						Enabled: Bool(false),
 					},
@@ -1548,14 +1551,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_retry_max_attempts",
-			`vault {
+			"openbao_retry_max_attempts",
+			`openbao {
 				retry {
 					attempts = 10
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Retry: &RetryConfig{
 						Attempts: Int(10),
 					},
@@ -1564,26 +1567,26 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_ssl",
-			`vault {
+			"openbao_ssl",
+			`openbao {
 				ssl {}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{},
 				},
 			},
 			false,
 		},
 		{
-			"vault_ssl_enabled",
-			`vault {
+			"openbao_ssl_enabled",
+			`openbao {
 				ssl {
 					enabled = true
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						Enabled: Bool(true),
 					},
@@ -1592,14 +1595,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_ssl_verify",
-			`vault {
+			"openbao_ssl_verify",
+			`openbao {
 				ssl {
 					verify = true
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						Verify: Bool(true),
 					},
@@ -1608,14 +1611,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_ssl_cert",
-			`vault {
+			"openbao_ssl_cert",
+			`openbao {
 				ssl {
 					cert = "cert"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						Cert: String("cert"),
 					},
@@ -1624,14 +1627,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_ssl_key",
-			`vault {
+			"openbao_ssl_key",
+			`openbao {
 				ssl {
 					key = "key"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						Key: String("key"),
 					},
@@ -1640,14 +1643,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_ssl_ca_cert",
-			`vault {
+			"openbao_ssl_ca_cert",
+			`openbao {
 				ssl {
 					ca_cert = "ca_cert"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						CaCert: String("ca_cert"),
 					},
@@ -1656,14 +1659,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_ssl_ca_path",
-			`vault {
+			"openbao_ssl_ca_path",
+			`openbao {
 				ssl {
 					ca_path = "ca_path"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						CaPath: String("ca_path"),
 					},
@@ -1672,14 +1675,14 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_ssl_server_name",
-			`vault {
+			"openbao_ssl_server_name",
+			`openbao {
 				ssl {
 					server_name = "server_name"
 				}
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						ServerName: String("server_name"),
 					},
@@ -1688,12 +1691,12 @@ func TestParse(t *testing.T) {
 			false,
 		},
 		{
-			"vault_default_lease_duration",
-			`vault {
+			"openbao_default_lease_duration",
+			`openbao {
 				default_lease_duration = "60s"
 			}`,
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					DefaultLeaseDuration: TimeDuration(60 * time.Second),
 				},
 			},
@@ -1790,6 +1793,14 @@ func TestParse(t *testing.T) {
 			true,
 		},
 		{
+			"vault_removed",
+			`vault {
+              address = "http://10.10.10.2:8200"
+            }`,
+			nil,
+			true,
+		},
+		{
 			"nomad_removed",
 			`nomad {
               address = "http://10.10.10.2:4646"
@@ -1875,16 +1886,16 @@ func TestFinalize(t *testing.T) {
 			},
 		},
 		{
-			"vault_agent_token_file",
+			"openbao_agent_token_file",
 			func(act, exp *Config) (bool, error) {
-				actToken := *act.Vault.Token
-				expToken := *exp.Vault.Token
+				actToken := *act.OpenBao.Token
+				expToken := *exp.OpenBao.Token
 				if actToken != expToken {
 					return false, fmt.Errorf("tokens don't match: %v != %v",
 						actToken, expToken)
 				}
-				actTokenFile := *act.Vault.VaultAgentTokenFile
-				expTokenFile := *exp.Vault.VaultAgentTokenFile
+				actTokenFile := *act.OpenBao.OpenBaoAgentTokenFile
+				expTokenFile := *exp.OpenBao.OpenBaoAgentTokenFile
 				if actTokenFile != expTokenFile {
 					return false, fmt.Errorf("tokenfiles don't match: %v != %v",
 						actTokenFile, expTokenFile)
@@ -1892,16 +1903,16 @@ func TestFinalize(t *testing.T) {
 				return true, nil
 			},
 			&Config{
-				Vault: &VaultConfig{
-					VaultAgentTokenFile: String(testFilePath),
+				OpenBao: &OpenBaoConfig{
+					OpenBaoAgentTokenFile: String(testFilePath),
 				},
 			},
 			&Config{
-				Vault: &VaultConfig{
-					Address:             String(""),
-					Namespace:           String(""),
-					VaultAgentTokenFile: String(testFilePath),
-					Token:               String(testFileContents),
+				OpenBao: &OpenBaoConfig{
+					Address:               String(""),
+					Namespace:             String(""),
+					OpenBaoAgentTokenFile: String(testFilePath),
+					Token:                 String(testFileContents),
 				},
 			},
 		},
@@ -2238,19 +2249,19 @@ func TestConfig_Merge(t *testing.T) {
 			},
 		},
 		{
-			"vault",
+			"openbao",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Enabled: Bool(true),
 				},
 			},
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Enabled: Bool(false),
 				},
 			},
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Enabled: Bool(false),
 				},
 			},
@@ -2430,40 +2441,40 @@ func TestDefaultConfig(t *testing.T) {
 			false,
 		},
 		{
-			"VAULT_ADDR",
+			"BAO_ADDR",
 			"http://1.2.3.4:8200",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Address: String("http://1.2.3.4:8200"),
 				},
 			},
 			false,
 		},
 		{
-			"VAULT_TOKEN",
+			"BAO_TOKEN",
 			"abcd1234",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					Token: String("abcd1234"),
 				},
 			},
 			false,
 		},
 		{
-			"VAULT_UNWRAP_TOKEN",
+			"BAO_UNWRAP_TOKEN",
 			"true",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					UnwrapToken: Bool(true),
 				},
 			},
 			false,
 		},
 		{
-			"VAULT_UNWRAP_TOKEN",
+			"BAO_UNWRAP_TOKEN",
 			"false",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					UnwrapToken: Bool(false),
 				},
 			},
@@ -2473,7 +2484,7 @@ func TestDefaultConfig(t *testing.T) {
 			api.EnvVaultCAPath,
 			"ca_path",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						CaPath: String("ca_path"),
 					},
@@ -2485,7 +2496,7 @@ func TestDefaultConfig(t *testing.T) {
 			api.EnvVaultCACert,
 			"ca_cert",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						CaCert: String("ca_cert"),
 					},
@@ -2497,7 +2508,7 @@ func TestDefaultConfig(t *testing.T) {
 			api.EnvVaultTLSServerName,
 			"server_name",
 			&Config{
-				Vault: &VaultConfig{
+				OpenBao: &OpenBaoConfig{
 					SSL: &SSLConfig{
 						ServerName: String("server_name"),
 					},
@@ -2506,41 +2517,41 @@ func TestDefaultConfig(t *testing.T) {
 			false,
 		},
 		{
-			"VAULT_K8S_AUTH_ROLE_NAME",
-			"VAULT_K8S_AUTH_ROLE_NAME",
+			"BAO_K8S_AUTH_ROLE_NAME",
+			"BAO_K8S_AUTH_ROLE_NAME",
 			&Config{
-				Vault: &VaultConfig{
-					K8SAuthRoleName: String("VAULT_K8S_AUTH_ROLE_NAME"),
+				OpenBao: &OpenBaoConfig{
+					K8SAuthRoleName: String("BAO_K8S_AUTH_ROLE_NAME"),
 				},
 			},
 			false,
 		},
 		{
-			"VAULT_K8S_SERVICE_ACCOUNT_TOKEN",
-			"VAULT_K8S_SERVICE_ACCOUNT_TOKEN",
+			"BAO_K8S_SERVICE_ACCOUNT_TOKEN",
+			"BAO_K8S_SERVICE_ACCOUNT_TOKEN",
 			&Config{
-				Vault: &VaultConfig{
-					K8SServiceAccountToken: String("VAULT_K8S_SERVICE_ACCOUNT_TOKEN"),
+				OpenBao: &OpenBaoConfig{
+					K8SServiceAccountToken: String("BAO_K8S_SERVICE_ACCOUNT_TOKEN"),
 				},
 			},
 			false,
 		},
 		{
-			"VAULT_K8S_SERVICE_ACCOUNT_TOKEN_PATH",
-			"VAULT_K8S_SERVICE_ACCOUNT_TOKEN_PATH",
+			"BAO_K8S_SERVICE_ACCOUNT_TOKEN_PATH",
+			"BAO_K8S_SERVICE_ACCOUNT_TOKEN_PATH",
 			&Config{
-				Vault: &VaultConfig{
-					K8SServiceAccountTokenPath: String("VAULT_K8S_SERVICE_ACCOUNT_TOKEN_PATH"),
+				OpenBao: &OpenBaoConfig{
+					K8SServiceAccountTokenPath: String("BAO_K8S_SERVICE_ACCOUNT_TOKEN_PATH"),
 				},
 			},
 			false,
 		},
 		{
-			"VAULT_K8S_SERVICE_MOUNT_PATH",
-			"VAULT_K8S_SERVICE_MOUNT_PATH",
+			"BAO_K8S_SERVICE_MOUNT_PATH",
+			"BAO_K8S_SERVICE_MOUNT_PATH",
 			&Config{
-				Vault: &VaultConfig{
-					K8SServiceMountPath: String("VAULT_K8S_SERVICE_MOUNT_PATH"),
+				OpenBao: &OpenBaoConfig{
+					K8SServiceMountPath: String("BAO_K8S_SERVICE_MOUNT_PATH"),
 				},
 			},
 			false,

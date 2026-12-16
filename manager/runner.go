@@ -82,7 +82,7 @@ type Runner struct {
 	dependenciesLock sync.Mutex
 
 	// token watcher
-	vaultTokenWatcher *watch.Watcher
+	openbaoTokenWatcher *watch.Watcher
 	// watcher is the watcher this runner is using.
 	watcher *watch.Watcher
 
@@ -242,8 +242,8 @@ func NewRunner(config *config.Config, dry bool) (*Runner, error) {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
 	// needs to be run early to do initial token handling
-	runner.vaultTokenWatcher, err = watch.VaultTokenWatcher(
-		clients, config.Vault, runner.DoneCh)
+	runner.openbaoTokenWatcher, err = watch.OpenBaoTokenWatcher(
+		clients, config.OpenBao, runner.DoneCh)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +308,7 @@ func (r *Runner) Start() {
 		return
 	}
 
-	for {
+	for r.active() {
 		// Warn the user if they are watching too many dependencies.
 		if r.watcher.Size() > viewLimit {
 			log.Printf("[WARN] (runner) watching %d dependencies - watching this "+
@@ -468,7 +468,7 @@ func (r *Runner) Start() {
 			}
 			r.ServerErrCh <- err
 			goto OUTER
-		case err := <-r.vaultTokenWatcher.ErrCh():
+		case err := <-r.openbaoTokenWatcher.ErrCh():
 			// Push the error back up the stack
 			log.Printf("[ERR] (runner): %s", err)
 			r.ErrCh <- err
@@ -497,6 +497,16 @@ func (r *Runner) Start() {
 			r.ErrCh <- err
 			return
 		}
+	}
+}
+
+// active returns false after a call of Stop.
+func (r *Runner) active() bool {
+	select {
+	case <-r.DoneCh:
+		return false
+	default:
+		return true
 	}
 }
 
@@ -571,9 +581,9 @@ func (r *Runner) stopWatchers() {
 		log.Printf("[DEBUG] (runner) stopping watcher")
 		r.watcher.Stop()
 	}
-	if r.vaultTokenWatcher != nil {
-		log.Printf("[DEBUG] (runner) stopping vault token watcher")
-		r.vaultTokenWatcher.Stop()
+	if r.openbaoTokenWatcher != nil {
+		log.Printf("[DEBUG] (runner) stopping openbao token watcher")
+		r.openbaoTokenWatcher.Stop()
 	}
 }
 
@@ -1010,8 +1020,10 @@ func (r *Runner) init(clients *dep.ClientSet) error {
 	}
 	log.Printf("[DEBUG] (runner) final config: %s", result)
 
-	dep.SetVaultDefaultLeaseDuration(config.TimeDurationVal(r.config.Vault.DefaultLeaseDuration))
-	dep.SetVaultLeaseRenewalThreshold(*r.config.Vault.LeaseRenewalThreshold)
+	clients.SetOpenBaoLease(dep.OpenBaoLease{
+		DefaultDuration:  config.TimeDurationVal(r.config.OpenBao.DefaultLeaseDuration),
+		RenewalThreshold: *r.config.OpenBao.LeaseRenewalThreshold,
+	})
 
 	// Create the watcher
 	r.watcher = newWatcher(r.config, clients)
@@ -1175,36 +1187,36 @@ func (r *Runner) childEnv() []string {
 	m["CONSUL_HTTP_SSL"] = strconv.FormatBool(config.BoolVal(r.config.Consul.SSL.Enabled))
 	m["CONSUL_HTTP_SSL_VERIFY"] = strconv.FormatBool(config.BoolVal(r.config.Consul.SSL.Verify))
 
-	if config.StringPresent(r.config.Vault.Address) {
-		m["VAULT_ADDR"] = config.StringVal(r.config.Vault.Address)
+	if config.StringPresent(r.config.OpenBao.Address) {
+		m["BAO_ADDR"] = config.StringVal(r.config.OpenBao.Address)
 	}
 
-	if !config.BoolVal(r.config.Vault.SSL.Verify) {
-		m["VAULT_SKIP_VERIFY"] = "true"
+	if !config.BoolVal(r.config.OpenBao.SSL.Verify) {
+		m["BAO_SKIP_VERIFY"] = "true"
 	}
 
-	if config.StringPresent(r.config.Vault.SSL.Cert) {
-		m["VAULT_CLIENT_CERT"] = config.StringVal(r.config.Vault.SSL.Cert)
+	if config.StringPresent(r.config.OpenBao.SSL.Cert) {
+		m["BAO_CLIENT_CERT"] = config.StringVal(r.config.OpenBao.SSL.Cert)
 	}
 
-	if config.StringPresent(r.config.Vault.SSL.Key) {
-		m["VAULT_CLIENT_KEY"] = config.StringVal(r.config.Vault.SSL.Key)
+	if config.StringPresent(r.config.OpenBao.SSL.Key) {
+		m["BAO_CLIENT_KEY"] = config.StringVal(r.config.OpenBao.SSL.Key)
 	}
 
-	if config.StringPresent(r.config.Vault.SSL.CaPath) {
-		m["VAULT_CAPATH"] = config.StringVal(r.config.Vault.SSL.CaPath)
+	if config.StringPresent(r.config.OpenBao.SSL.CaPath) {
+		m["BAO_CAPATH"] = config.StringVal(r.config.OpenBao.SSL.CaPath)
 	}
 
-	if config.StringPresent(r.config.Vault.SSL.CaCert) {
-		m["VAULT_CACERT"] = config.StringVal(r.config.Vault.SSL.CaCert)
+	if config.StringPresent(r.config.OpenBao.SSL.CaCert) {
+		m["BAO_CACERT"] = config.StringVal(r.config.OpenBao.SSL.CaCert)
 	}
 
-	if config.StringPresent(r.config.Vault.SSL.CaCertBytes) {
-		m["VAULT_CACERT_BYTES"] = config.StringVal(r.config.Vault.SSL.CaCertBytes)
+	if config.StringPresent(r.config.OpenBao.SSL.CaCertBytes) {
+		m["BAO_CACERT_BYTES"] = config.StringVal(r.config.OpenBao.SSL.CaCertBytes)
 	}
 
-	if config.StringPresent(r.config.Vault.SSL.ServerName) {
-		m["VAULT_TLS_SERVER_NAME"] = config.StringVal(r.config.Vault.SSL.ServerName)
+	if config.StringPresent(r.config.OpenBao.SSL.ServerName) {
+		m["BAO_TLS_SERVER_NAME"] = config.StringVal(r.config.OpenBao.SSL.ServerName)
 	}
 
 	// Append runner-supplied env (this is supplied programmatically).
@@ -1414,34 +1426,34 @@ func NewClientSet(c *config.Config) (*dep.ClientSet, error) {
 		return nil, fmt.Errorf("runner: %s", err)
 	}
 
-	if err := clients.CreateVaultClient(&dep.CreateVaultClientInput{
-		Address:                      config.StringVal(c.Vault.Address),
-		Namespace:                    config.StringVal(c.Vault.Namespace),
-		Token:                        config.StringVal(c.Vault.Token),
-		UnwrapToken:                  config.BoolVal(c.Vault.UnwrapToken),
-		SSLEnabled:                   config.BoolVal(c.Vault.SSL.Enabled),
-		SSLVerify:                    config.BoolVal(c.Vault.SSL.Verify),
-		SSLCert:                      config.StringVal(c.Vault.SSL.Cert),
-		SSLKey:                       config.StringVal(c.Vault.SSL.Key),
-		SSLCACert:                    config.StringVal(c.Vault.SSL.CaCert),
-		SSLCACertBytes:               config.StringVal(c.Vault.SSL.CaCertBytes),
-		SSLCAPath:                    config.StringVal(c.Vault.SSL.CaPath),
-		ServerName:                   config.StringVal(c.Vault.SSL.ServerName),
-		ClientUserAgent:              config.StringVal(c.Vault.ClientUserAgent),
-		TLSConfig:                    c.Vault.TLSConfig,
-		TransportCustomDialer:        c.Vault.Transport.CustomDialer,
-		TransportDialKeepAlive:       config.TimeDurationVal(c.Vault.Transport.DialKeepAlive),
-		TransportDialTimeout:         config.TimeDurationVal(c.Vault.Transport.DialTimeout),
-		TransportDisableKeepAlives:   config.BoolVal(c.Vault.Transport.DisableKeepAlives),
-		TransportIdleConnTimeout:     config.TimeDurationVal(c.Vault.Transport.IdleConnTimeout),
-		TransportMaxIdleConns:        config.IntVal(c.Vault.Transport.MaxIdleConns),
-		TransportMaxIdleConnsPerHost: config.IntVal(c.Vault.Transport.MaxIdleConnsPerHost),
-		TransportMaxConnsPerHost:     config.IntVal(c.Vault.Transport.MaxConnsPerHost),
-		TransportTLSHandshakeTimeout: config.TimeDurationVal(c.Vault.Transport.TLSHandshakeTimeout),
-		K8SAuthRoleName:              config.StringVal(c.Vault.K8SAuthRoleName),
-		K8SServiceAccountTokenPath:   config.StringVal(c.Vault.K8SServiceAccountTokenPath),
-		K8SServiceAccountToken:       config.StringVal(c.Vault.K8SServiceAccountToken),
-		K8SServiceMountPath:          config.StringVal(c.Vault.K8SServiceMountPath),
+	if err := clients.CreateOpenBaoClient(&dep.CreateOpenBaoClientInput{
+		Address:                      config.StringVal(c.OpenBao.Address),
+		Namespace:                    config.StringVal(c.OpenBao.Namespace),
+		Token:                        config.StringVal(c.OpenBao.Token),
+		UnwrapToken:                  config.BoolVal(c.OpenBao.UnwrapToken),
+		SSLEnabled:                   config.BoolVal(c.OpenBao.SSL.Enabled),
+		SSLVerify:                    config.BoolVal(c.OpenBao.SSL.Verify),
+		SSLCert:                      config.StringVal(c.OpenBao.SSL.Cert),
+		SSLKey:                       config.StringVal(c.OpenBao.SSL.Key),
+		SSLCACert:                    config.StringVal(c.OpenBao.SSL.CaCert),
+		SSLCACertBytes:               config.StringVal(c.OpenBao.SSL.CaCertBytes),
+		SSLCAPath:                    config.StringVal(c.OpenBao.SSL.CaPath),
+		ServerName:                   config.StringVal(c.OpenBao.SSL.ServerName),
+		ClientUserAgent:              config.StringVal(c.OpenBao.ClientUserAgent),
+		TLSConfig:                    c.OpenBao.TLSConfig,
+		TransportCustomDialer:        c.OpenBao.Transport.CustomDialer,
+		TransportDialKeepAlive:       config.TimeDurationVal(c.OpenBao.Transport.DialKeepAlive),
+		TransportDialTimeout:         config.TimeDurationVal(c.OpenBao.Transport.DialTimeout),
+		TransportDisableKeepAlives:   config.BoolVal(c.OpenBao.Transport.DisableKeepAlives),
+		TransportIdleConnTimeout:     config.TimeDurationVal(c.OpenBao.Transport.IdleConnTimeout),
+		TransportMaxIdleConns:        config.IntVal(c.OpenBao.Transport.MaxIdleConns),
+		TransportMaxIdleConnsPerHost: config.IntVal(c.OpenBao.Transport.MaxIdleConnsPerHost),
+		TransportMaxConnsPerHost:     config.IntVal(c.OpenBao.Transport.MaxConnsPerHost),
+		TransportTLSHandshakeTimeout: config.TimeDurationVal(c.OpenBao.Transport.TLSHandshakeTimeout),
+		K8SAuthRoleName:              config.StringVal(c.OpenBao.K8SAuthRoleName),
+		K8SServiceAccountTokenPath:   config.StringVal(c.OpenBao.K8SServiceAccountTokenPath),
+		K8SServiceAccountToken:       config.StringVal(c.OpenBao.K8SServiceAccountToken),
+		K8SServiceMountPath:          config.StringVal(c.OpenBao.K8SServiceMountPath),
 	}); err != nil {
 		return nil, fmt.Errorf("runner: %s", err)
 	}
@@ -1454,18 +1466,18 @@ func newWatcher(c *config.Config, clients *dep.ClientSet) *watch.Watcher {
 	log.Printf("[INFO] (runner) creating watcher")
 
 	return watch.NewWatcher(&watch.NewWatcherInput{
-		Clients:             clients,
-		MaxStale:            config.TimeDurationVal(c.MaxStale),
-		Once:                c.Once,
-		BlockQueryWaitTime:  config.TimeDurationVal(c.BlockQueryWaitTime),
-		RenewVault:          clients.Vault().Token() != "" && config.BoolVal(c.Vault.RenewToken),
-		VaultAgentTokenFile: config.StringVal(c.Vault.VaultAgentTokenFile),
-		RetryFuncConsul:     watch.RetryFunc(c.Consul.Retry.RetryFunc()),
-		FailLookupErrors:    c.ErrOnFailedLookup,
+		Clients:               clients,
+		MaxStale:              config.TimeDurationVal(c.MaxStale),
+		Once:                  c.Once,
+		BlockQueryWaitTime:    config.TimeDurationVal(c.BlockQueryWaitTime),
+		RenewOpenBao:          clients.OpenBao().Token() != "" && config.BoolVal(c.OpenBao.RenewToken),
+		OpenBaoAgentTokenFile: config.StringVal(c.OpenBao.OpenBaoAgentTokenFile),
+		RetryFuncConsul:       watch.RetryFunc(c.Consul.Retry.RetryFunc()),
+		FailLookupErrors:      c.ErrOnFailedLookup,
 		// TODO: Add a reasonable default retry - right now this only affects
 		// "local" dependencies like reading a file from disk.
 		RetryFuncDefault: nil,
-		RetryFuncVault:   watch.RetryFunc(c.Vault.Retry.RetryFunc()),
-		VaultToken:       clients.Vault().Token(),
+		RetryFuncOpenBao: watch.RetryFunc(c.OpenBao.Retry.RetryFunc()),
+		OpenBaoToken:     clients.OpenBao().Token(),
 	})
 }

@@ -516,7 +516,7 @@ func TestTemplate_Execute(t *testing.T) {
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewVaultReadQuery("secret/foo")
+					d, err := dep.NewOpenBaoReadQuery("secret/foo")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -551,14 +551,14 @@ func TestTemplate_Execute(t *testing.T) {
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewVaultReadQuery("secret/foo")
+					d, err := dep.NewOpenBaoReadQuery("secret/foo")
 					if err != nil {
 						t.Fatal(err)
 					}
 					b.Remember(d, &dep.Secret{
 						Data: map[string]interface{}{"zip": "zap"},
 					})
-					d1, err := dep.NewVaultReadQuery("secret/foo?version=1")
+					d1, err := dep.NewOpenBaoReadQuery("secret/foo?version=1")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -605,7 +605,7 @@ func TestTemplate_Execute(t *testing.T) {
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewVaultWriteQuery("transit/encrypt/foo", map[string]interface{}{
+					d, err := dep.NewOpenBaoWriteQuery("transit/encrypt/foo", map[string]interface{}{
 						"plaintext": "a",
 					})
 					if err != nil {
@@ -631,7 +631,7 @@ func TestTemplate_Execute(t *testing.T) {
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewVaultWriteQuery("transit/encrypt/foo", nil)
+					d, err := dep.NewOpenBaoWriteQuery("transit/encrypt/foo", nil)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -691,7 +691,7 @@ func TestTemplate_Execute(t *testing.T) {
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewVaultListQuery("secret/")
+					d, err := dep.NewOpenBaoListQuery("secret/")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -2077,7 +2077,7 @@ func TestTemplate_Execute(t *testing.T) {
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewVaultPKIQuery("pki/issue/egs-dot-com", "/dev/null", nil)
+					d, err := dep.NewOpenBaoPKIQuery("pki/issue/egs-dot-com", "/dev/null", nil)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -2097,7 +2097,7 @@ func TestTemplate_Execute(t *testing.T) {
 			&ExecuteInput{
 				Brain: func() *Brain {
 					b := NewBrain()
-					d, err := dep.NewVaultPKIQuery("pki/issue/egs-dot-com", "/dev/null", nil)
+					d, err := dep.NewOpenBaoPKIQuery("pki/issue/egs-dot-com", "/dev/null", nil)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -2187,7 +2187,7 @@ func TestTemplate_error_secret_leak(t *testing.T) {
 		Brain: func() *Brain {
 			b := NewBrain()
 			b.RWMutex = sync.RWMutex{}
-			d, err := dep.NewVaultReadQuery("secret/foo")
+			d, err := dep.NewOpenBaoReadQuery("secret/foo")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2213,7 +2213,7 @@ func TestTemplate_error_secret_leak(t *testing.T) {
 	}
 	_, err = tpl.Execute(execinput)
 	if strings.Contains(err.Error(), "zoo") {
-		t.Error("error contains vault secret... (zoo)\n", err.Error())
+		t.Error("error contains openbao secret... (zoo)\n", err.Error())
 	}
 }
 
@@ -2222,7 +2222,7 @@ func TestTemplate_error_secret_leak(t *testing.T) {
 func TestTemplate_error_secret_leak_KVv2(t *testing.T) {
 	b := NewBrain()
 	b.RWMutex = sync.RWMutex{}
-	d, err := dep.NewVaultReadQuery("secret/db")
+	d, err := dep.NewOpenBaoReadQuery("secret/db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2252,7 +2252,7 @@ func TestTemplate_error_secret_leak_KVv2(t *testing.T) {
 func TestTemplate_error_secret_leak_ShortValue(t *testing.T) {
 	b := NewBrain()
 	b.RWMutex = sync.RWMutex{}
-	d, err := dep.NewVaultReadQuery("secret/db")
+	d, err := dep.NewOpenBaoReadQuery("secret/db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2276,12 +2276,12 @@ func TestTemplate_error_secret_leak_AuthAndWrap(t *testing.T) {
 	// Auth.ClientToken + Auth.Accessor
 	b := NewBrain()
 	b.RWMutex = sync.RWMutex{}
-	d, err := dep.NewVaultWriteQuery("auth/token/create", map[string]interface{}{"policies": "pol"})
+	d, err := dep.NewOpenBaoWriteQuery("auth/token/create", map[string]interface{}{"policies": "pol"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.Remember(d, &dep.Secret{
-		Auth:     &dep.SecretAuth{ClientToken: "hvs.CAESIHXfaLongVaultToken", Accessor: "accessor-value-xyz"},
+		Auth:     &dep.SecretAuth{ClientToken: "hvs.CAESIHXfaLongOpenBaoToken", Accessor: "accessor-value-xyz"},
 		WrapInfo: &dep.SecretWrapInfo{Token: "hvs.WRAPINFOTokenLong"},
 	})
 	tpl, _ := NewTemplate(&NewTemplateInput{
@@ -2289,7 +2289,7 @@ func TestTemplate_error_secret_leak_AuthAndWrap(t *testing.T) {
 	})
 	_, err = tpl.Execute(&ExecuteInput{Brain: b})
 	require.Error(t, err)
-	require.NotContains(t, err.Error(), "hvs.CAESIHXfaLongVaultToken")
+	require.NotContains(t, err.Error(), "hvs.CAESIHXfaLongOpenBaoToken")
 	require.NotContains(t, err.Error(), "accessor-value-xyz")
 	require.NotContains(t, err.Error(), "hvs.WRAPINFOTokenLong")
 	require.Contains(t, err.Error(), "[redacted]")
@@ -2300,7 +2300,7 @@ func TestTemplate_error_secret_leak_AuthAndWrap(t *testing.T) {
 func TestTemplate_error_explodeMap_noOracle(t *testing.T) {
 	b := NewBrain()
 	b.RWMutex = sync.RWMutex{}
-	d, err := dep.NewVaultReadQuery("secret/app")
+	d, err := dep.NewOpenBaoReadQuery("secret/app")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2534,10 +2534,9 @@ func Test_writeToFile(t *testing.T) {
 	}
 }
 
-// Test_writeToFile_preserve_on_empty verifies the preserve_on_empty flag
-// (VAULT-38287): when the flag is set and content is empty, an existing
-// non-empty file must not be truncated, but ownership and permissions are
-// still applied. Default behaviour (no flag) must be unchanged.
+// Test_writeToFile_preserve_on_empty tests the flag preserve_on_empty
+// (VAULT-38287). With this flag, empty content does not change the content of
+// the file. The function still sets the owner and the mode of the file.
 func Test_writeToFile_preserve_on_empty(t *testing.T) {
 	const originalContent = "-----BEGIN RSA PRIVATE KEY-----\nbefore\n-----END RSA PRIVATE KEY-----\n"
 
@@ -2947,8 +2946,8 @@ func TestIdenticalTemplateContentsDifferentHash(t *testing.T) {
 func TestTemplate_error_secret_leak_AuthMetadata(t *testing.T) {
 	b := NewBrain()
 	b.RWMutex = sync.RWMutex{}
-	// secret "path" with no extra args creates a NewVaultReadQuery — match that here.
-	d, err := dep.NewVaultReadQuery("auth/ldap/login/user")
+	// secret "path" with no extra args creates a NewOpenBaoReadQuery — match that here.
+	d, err := dep.NewOpenBaoReadQuery("auth/ldap/login/user")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2973,7 +2972,7 @@ func TestTemplate_error_secret_leak_AuthMetadata(t *testing.T) {
 func TestTemplate_error_secret_leak_WrappedAccessor(t *testing.T) {
 	b := NewBrain()
 	b.RWMutex = sync.RWMutex{}
-	d, err := dep.NewVaultReadQuery("secret/wrapped")
+	d, err := dep.NewOpenBaoReadQuery("secret/wrapped")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2993,12 +2992,12 @@ func TestTemplate_error_secret_leak_WrappedAccessor(t *testing.T) {
 }
 
 // TestTemplate_error_secret_leak_PKI verifies that PemEncoded fields from
-// VaultPKIQuery (Key, Cert, CA, CAChain) are redacted from error messages.
+// OpenBaoPKIQuery (Key, Cert, CA, CAChain) do not appear in error messages.
 func TestTemplate_error_secret_leak_PKI(t *testing.T) {
 	b := NewBrain()
 	b.RWMutex = sync.RWMutex{}
 	// pkiCertFunc uses i.destination as destPath; in tests destination is "".
-	d, err := dep.NewVaultPKIQuery("pki/issue/role", "", nil)
+	d, err := dep.NewOpenBaoPKIQuery("pki/issue/role", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
