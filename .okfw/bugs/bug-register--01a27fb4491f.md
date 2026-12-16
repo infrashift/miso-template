@@ -50,6 +50,11 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | Gob did not know the type of `partitions`, so the deduplication mode could not write the data. | `dependency/miso_partitions.go` | 3 | closed in phase 5 |
 | The trace log contained the values of the OpenMiso keys. | `dependency/kv_get.go` | 3 | closed in phase 5 |
 | The tests of `pkiCert` did not run, because the file had the build tag `ignore`. | `dependency/openbao_pki_test.go` | 3 | closed in phase 5 |
+| `once: true` in a configuration file had no effect. The empty command line set it to false. | `config/config.go` | 3 | closed in phase 5 |
+| The option `-template` removed characters from a command that contains two adjacent colons, for example `[::1]`. | `config/template.go` | 3 | closed in phase 5 |
+| The option `-template` read `a:b` as one path with a Windows drive. | `config/template.go` | 4 | closed in phase 5 |
+| `Finalize` of a template list without a value caused a panic. | `config/template.go` | 4 | closed in phase 5 |
+| A merge of two template lists changed the source list later. | `config/template.go` | 4 | closed in phase 5 |
 | The debug log contains the Consul token. | `config/consul.go` | 2 | closed in phase 3 |
 | With deduplication, the program accepts data that is older than `max_stale`. It does not ask the leader of the servers again. | `manager/dedup.go` | 3 | closed in phase 3 |
 | A number with an incorrect type in a response of the server stops the program. | `dependency/openbao_common.go` | 4 | closed in phase 3 |

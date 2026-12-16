@@ -956,11 +956,8 @@ func TestOpenBaoConfig_TokenRenew(t *testing.T) {
 			for _, f := range tc.fields {
 				av := reflect.Indirect(reflect.ValueOf(*tc.act).FieldByName(f))
 				ev := reflect.Indirect(reflect.ValueOf(*tc.exp).FieldByName(f))
-				switch av.Kind() {
-				case reflect.Bool:
-					if ev.Bool() != av.Bool() {
-						t.Errorf("\nfield:%s\nexp: %#v\nact: %#v", f, ev, av)
-					}
+				if av.Kind() == reflect.Bool && ev.Bool() != av.Bool() {
+					t.Errorf("\nfield:%s\nexp: %#v\nact: %#v", f, ev, av)
 				}
 			}
 		})
@@ -970,7 +967,7 @@ func TestOpenBaoConfig_TokenRenew(t *testing.T) {
 func TestOpenBaoConfig_Merge_TLSConfig(t *testing.T) {
 	t.Parallel()
 
-	tlsConfig1 := &tls.Config{InsecureSkipVerify: true}
+	tlsConfig1 := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // G402: no connection uses it.
 	tlsConfig2 := &tls.Config{InsecureSkipVerify: false}
 
 	cases := []struct {
@@ -1037,13 +1034,4 @@ func TestOpenBaoConfig_Merge_TLSConfig(t *testing.T) {
 			}
 		})
 	}
-}
-
-func findSubstring(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }

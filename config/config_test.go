@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/user"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"syscall"
@@ -24,9 +26,19 @@ func TestMain(m *testing.M) {
 			log.Fatalf("unset %s: %v", name, err)
 		}
 	}
-	homePath, _ = os.MkdirTemp("", "")
-
-	os.Exit(m.Run())
+	// The tests must not read the token file of the user.
+	home, err := os.MkdirTemp("", "")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.Setenv("HOME", home); err != nil {
+		log.Fatal(err)
+	}
+	code := m.Run()
+	if err := os.RemoveAll(home); err != nil {
+		log.Print(err)
+	}
+	os.Exit(code)
 }
 
 func testFile(t *testing.T, contents string) (path string, remove func()) {
@@ -34,12 +46,17 @@ func testFile(t *testing.T, contents string) (path string, remove func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(contents) > 0 {
-		if _, err := testFile.Write([]byte(contents)); err != nil {
-			t.Fatal(err)
+	if _, err := testFile.WriteString(contents); err != nil {
+		t.Fatal(err)
+	}
+	if err := testFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return testFile.Name(), func() {
+		if err := os.Remove(testFile.Name()); err != nil {
+			t.Error(err)
 		}
 	}
-	return testFile.Name(), func() { os.Remove(testFile.Name()) }
 }
 
 func TestParse(t *testing.T) {
@@ -1742,10 +1759,6 @@ func TestFinalize(t *testing.T) {
 	testFilePath, remove := testFile(t, testFileContents)
 	defer remove()
 
-	type finalizer interface {
-		Finalize()
-	}
-
 	// Testing Once disabling Wait
 	cases := []struct {
 		name    string
@@ -1844,8 +1857,8 @@ func TestFinalize(t *testing.T) {
 			&Config{
 				Wait: &WaitConfig{
 					Enabled: Bool(false),
-					Min:     nil,
-					Max:     nil,
+					Min:     TimeDuration(0),
+					Max:     TimeDuration(0),
 				},
 			},
 		},
@@ -1857,8 +1870,7 @@ func TestFinalize(t *testing.T) {
 						if i != j {
 							continue
 						}
-						userInt, _ := strconv.Atoi(*tE.User)
-						if userInt != *tA.Uid {
+						if *tE.User != strconv.Itoa(*tA.Uid) {
 							return false, fmt.Errorf("\nexp: %#v\nact: %#v", *tE.User, *tA.User)
 						}
 					}
@@ -1888,8 +1900,7 @@ func TestFinalize(t *testing.T) {
 						if i != j {
 							continue
 						}
-						groupInt, _ := strconv.Atoi(*tE.Group)
-						if groupInt != *tA.Gid {
+						if *tE.Group != strconv.Itoa(*tA.Gid) {
 							return false, fmt.Errorf("\nexp: %#v\nact: %#v", *tE.Group, *tA.Group)
 						}
 					}
@@ -2226,43 +2237,17 @@ func TestConfig_Merge(t *testing.T) {
 }
 
 func TestFromPath(t *testing.T) {
-	f, err := os.CreateTemp("", "*.cue")
-	if err != nil {
-		t.Fatal(err)
+	write := func(name, contents string) string {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return name
 	}
-	defer os.Remove(f.Name())
-
-	emptyDir, err := os.MkdirTemp(os.TempDir(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(emptyDir)
-
-	configDir, err := os.MkdirTemp(os.TempDir(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(configDir)
-	cf1, err := os.CreateTemp(configDir, "1-*.cue")
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := []byte(`
-		miso: address: "1.2.3.4"
-	`)
-	if err = os.WriteFile(cf1.Name(), d, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cf2, err := os.CreateTemp(configDir, "2-*.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	d = []byte(`
-		{"miso": {"token": "token"}}
-	`)
-	if err := os.WriteFile(cf2.Name(), d, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	empty := write(filepath.Join(t.TempDir(), "empty.cue"), "")
+	emptyDir, configDir := t.TempDir(), t.TempDir()
+	write(filepath.Join(configDir, "1.cue"), `miso: address: "1.2.3.4"`)
+	write(filepath.Join(configDir, "2.json"), `{"miso": {"token": "token"}}`)
 
 	cases := []struct {
 		name string
@@ -2278,7 +2263,7 @@ func TestFromPath(t *testing.T) {
 		},
 		{
 			"file",
-			f.Name(),
+			empty,
 			&Config{},
 			false,
 		},
@@ -2487,5 +2472,30 @@ func TestDefaultConfig(t *testing.T) {
 				t.Errorf("Config diff: %s", r.Diff(c))
 			}
 		})
+	}
+}
+
+// TestMergeKeepsFlags checks that an empty command line does not remove an option
+// of the configuration file.
+func TestMergeKeepsFlags(t *testing.T) {
+	merged := Must(`once: true`).Merge(&Config{ParseOnly: true}).Merge(&Config{})
+	if !merged.Once || !merged.ParseOnly {
+		t.Fatalf("once: %v, parse only: %v", merged.Once, merged.ParseOnly)
+	}
+}
+
+// TestHomeDir checks the home directory of a service that has no variable HOME.
+func TestHomeDir(t *testing.T) {
+	t.Setenv("HOME", "/home/example")
+	if home := homeDir(); home != "/home/example" {
+		t.Fatalf("home: %q", home)
+	}
+	current, err := user.Current()
+	if err != nil {
+		t.Skipf("no user: %s", err)
+	}
+	t.Setenv("HOME", "")
+	if home := homeDir(); home != current.HomeDir {
+		t.Fatalf("home: %q", home)
 	}
 }

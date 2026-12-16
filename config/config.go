@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/user"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/infrashift/miso-template/renderer"
-	homedir "github.com/mitchellh/go-homedir"
 )
 
 const (
@@ -35,9 +35,6 @@ const (
 	// DefaultBlockQueryWaitTime is amount of time in seconds to do a blocking query for
 	DefaultBlockQueryWaitTime = 60 * time.Second
 )
-
-// homePath is the location to the user's home directory.
-var homePath, _ = homedir.Dir()
 
 // Config is the configuration of Miso Template.
 type Config struct {
@@ -117,7 +114,7 @@ type Config struct {
 // Reader reads a file, as os.ReadFile does. A program that contains Miso
 // Template can give a different function in Config.ReaderFunc, for example to
 // read a virtual file.
-type Reader func(src string) ([]byte, error)
+type Reader func(src string) ([]byte, error) // semscope: allow(NASA-P10-09) OpenRonin sets its own function
 
 // Copy returns a deep copy of the current configuration. This is useful because
 // the nested data structures may be shared.
@@ -125,68 +122,16 @@ func (c *Config) Copy() *Config {
 	if c == nil {
 		return nil
 	}
-	var o Config
-
-	o.Miso = c.Miso
-
-	if c.Miso != nil {
-		o.Miso = c.Miso.Copy()
-	}
-
-	if c.Dedup != nil {
-		o.Dedup = c.Dedup.Copy()
-	}
-
-	if c.DefaultDelims != nil {
-		o.DefaultDelims = c.DefaultDelims.Copy()
-	}
-
-	if c.Exec != nil {
-		o.Exec = c.Exec.Copy()
-	}
-
-	o.KillSignal = c.KillSignal
-
-	o.LogLevel = c.LogLevel
-
-	o.MaxStale = c.MaxStale
-
-	o.PidFile = c.PidFile
-
-	o.ReloadSignal = c.ReloadSignal
-
-	if c.FileLog != nil {
-		o.FileLog = c.FileLog.Copy()
-	}
-
-	if c.Syslog != nil {
-		o.Syslog = c.Syslog.Copy()
-	}
-
-	if c.Templates != nil {
-		o.Templates = c.Templates.Copy()
-	}
-
-	if c.TemplateErrFatal != nil {
-		o.TemplateErrFatal = c.TemplateErrFatal
-	}
-
-	if c.OpenBao != nil {
-		o.OpenBao = c.OpenBao.Copy()
-	}
-
-	if c.Wait != nil {
-		o.Wait = c.Wait.Copy()
-	}
-
-	o.Once = c.Once
-	o.ParseOnly = c.ParseOnly
-	o.ErrOnFailedLookup = c.ErrOnFailedLookup
-	o.BlockQueryWaitTime = c.BlockQueryWaitTime
-
-	o.RendererFunc = c.RendererFunc
-	o.ReaderFunc = c.ReaderFunc
-
+	o := *c
+	o.Miso = c.Miso.Copy()
+	o.Dedup = c.Dedup.Copy()
+	o.DefaultDelims = c.DefaultDelims.Copy()
+	o.Exec = c.Exec.Copy()
+	o.FileLog = c.FileLog.Copy()
+	o.Syslog = c.Syslog.Copy()
+	o.Templates = c.Templates.Copy()
+	o.OpenBao = c.OpenBao.Copy()
+	o.Wait = c.Wait.Copy()
 	return &o
 }
 
@@ -205,76 +150,27 @@ func (c *Config) Merge(o *Config) *Config {
 	}
 
 	r := c.Copy()
+	r.Miso = r.Miso.Merge(o.Miso)
+	r.Dedup = r.Dedup.Merge(o.Dedup)
+	r.DefaultDelims = r.DefaultDelims.Merge(o.DefaultDelims)
+	r.Exec = r.Exec.Merge(o.Exec)
+	r.KillSignal = override(r.KillSignal, o.KillSignal)
+	r.LogLevel = override(r.LogLevel, o.LogLevel)
+	r.MaxStale = override(r.MaxStale, o.MaxStale)
+	r.PidFile = override(r.PidFile, o.PidFile)
+	r.ReloadSignal = override(r.ReloadSignal, o.ReloadSignal)
+	r.FileLog = r.FileLog.Merge(o.FileLog)
+	r.Syslog = r.Syslog.Merge(o.Syslog)
+	r.Templates = r.Templates.Merge(o.Templates)
+	r.TemplateErrFatal = override(r.TemplateErrFatal, o.TemplateErrFatal)
+	r.OpenBao = r.OpenBao.Merge(o.OpenBao)
+	r.Wait = r.Wait.Merge(o.Wait)
+	r.BlockQueryWaitTime = override(r.BlockQueryWaitTime, o.BlockQueryWaitTime)
 
-	if o.Miso != nil {
-		r.Miso = r.Miso.Merge(o.Miso)
-	}
-
-	if o.Dedup != nil {
-		r.Dedup = r.Dedup.Merge(o.Dedup)
-	}
-
-	if o.DefaultDelims != nil {
-		r.DefaultDelims = r.DefaultDelims.Merge(o.DefaultDelims)
-	}
-
-	if o.Exec != nil {
-		r.Exec = r.Exec.Merge(o.Exec)
-	}
-
-	if o.KillSignal != nil {
-		r.KillSignal = o.KillSignal
-	}
-
-	if o.LogLevel != nil {
-		r.LogLevel = o.LogLevel
-	}
-
-	if o.MaxStale != nil {
-		r.MaxStale = o.MaxStale
-	}
-
-	if o.PidFile != nil {
-		r.PidFile = o.PidFile
-	}
-
-	if o.ReloadSignal != nil {
-		r.ReloadSignal = o.ReloadSignal
-	}
-
-	if o.FileLog != nil {
-		r.FileLog = r.FileLog.Merge(o.FileLog)
-	}
-
-	if o.Syslog != nil {
-		r.Syslog = r.Syslog.Merge(o.Syslog)
-	}
-
-	if o.Templates != nil {
-		r.Templates = r.Templates.Merge(o.Templates)
-	}
-
-	if o.TemplateErrFatal != nil {
-		r.TemplateErrFatal = o.TemplateErrFatal
-	}
-
-	if o.OpenBao != nil {
-		r.OpenBao = r.OpenBao.Merge(o.OpenBao)
-	}
-
-	if o.Wait != nil {
-		r.Wait = r.Wait.Merge(o.Wait)
-	}
-
-	if o.BlockQueryWaitTime != nil {
-		r.BlockQueryWaitTime = o.BlockQueryWaitTime
-	}
-
-	r.Once = o.Once
-	r.ParseOnly = o.ParseOnly
-	if o.ErrOnFailedLookup {
-		r.ErrOnFailedLookup = o.ErrOnFailedLookup
-	}
+	// These options have no nil value. One of the two configurations can set them.
+	r.Once = r.Once || o.Once
+	r.ParseOnly = r.ParseOnly || o.ParseOnly
+	r.ErrOnFailedLookup = r.ErrOnFailedLookup || o.ErrOnFailedLookup
 
 	if o.RendererFunc != nil {
 		r.RendererFunc = o.RendererFunc
@@ -282,7 +178,6 @@ func (c *Config) Merge(o *Config) *Config {
 	if o.ReaderFunc != nil {
 		r.ReaderFunc = o.ReaderFunc
 	}
-
 	return r
 }
 
@@ -377,7 +272,7 @@ func (c *Config) GoString() string {
 		"FileLog:%#v, "+
 		"Syslog:%#v, "+
 		"Templates:%#v, "+
-		"TemplateErrFatal:%#v"+
+		"TemplateErrFatal:%s, "+
 		"OpenBao:%#v, "+
 		"Wait:%#v, "+
 		"Once:%#v, "+
@@ -396,7 +291,7 @@ func (c *Config) GoString() string {
 		c.FileLog,
 		c.Syslog,
 		c.Templates,
-		c.TemplateErrFatal,
+		BoolGoString(c.TemplateErrFatal),
 		c.OpenBao,
 		c.Wait,
 		c.Once,
@@ -405,30 +300,16 @@ func (c *Config) GoString() string {
 	)
 }
 
-// Show diff between 2 Configs, useful in tests
-func (expected *Config) Diff(actual *Config) string {
+// Diff gives the fields that are different. It is for tests.
+func (c *Config) Diff(actual *Config) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n")
-	ve := reflect.ValueOf(*expected)
-	va := reflect.ValueOf(*actual)
-	ct := ve.Type()
-
-	for i := 0; i < ve.NumField(); i++ {
-		fc := ve.Field(i)
-		fo := va.Field(i)
-		if !reflect.DeepEqual(fc.Interface(), fo.Interface()) {
-			fmt.Fprintf(&b, "%s:\n", ct.Field(i).Name)
-			fi := fc.Interface()
-			if _, ok := fi.(fmt.GoStringer); ok {
-				fmt.Fprintf(&b, "\texp: %#v\n", fc.Interface())
-				fmt.Fprintf(&b, "\tact: %#v\n", fo.Interface())
-			} else {
-				fmt.Fprintf(&b, "\texp: %+v\n", fc.Interface())
-				fmt.Fprintf(&b, "\tact: %+v\n", fo.Interface())
-			}
+	expected, got := reflect.ValueOf(*c), reflect.ValueOf(*actual)
+	for i := range expected.NumField() {
+		exp, act := expected.Field(i).Interface(), got.Field(i).Interface()
+		if !reflect.DeepEqual(exp, act) {
+			fmt.Fprintf(&b, "\n%s:\n\texp: %#v\n\tact: %#v\n", expected.Type().Field(i).Name, exp, act)
 		}
 	}
-
 	return b.String()
 }
 
@@ -457,95 +338,62 @@ func (c *Config) Finalize() {
 	if c == nil {
 		return
 	}
-	if c.Miso == nil {
-		c.Miso = DefaultMisoConfig()
-	}
-	c.Miso.Finalize()
-
-	if c.Dedup == nil {
-		c.Dedup = DefaultDedupConfig()
-	}
-	c.Dedup.Finalize()
-
-	if c.DefaultDelims == nil {
-		c.DefaultDelims = DefaultDefaultDelims()
-	}
-
-	if c.Exec == nil {
-		c.Exec = DefaultExecConfig()
-	}
-	c.Exec.Finalize()
-
-	if c.KillSignal == nil {
-		c.KillSignal = Signal(DefaultKillSignal)
-	}
-
-	if c.LogLevel == nil {
-		c.LogLevel = stringFromEnv([]string{
-			"CT_LOG",
-			"MISO_TEMPLATE_LOG",
-			"MISO_TEMPLATE_LOG_LEVEL",
-		}, DefaultLogLevel)
-	}
-
-	if c.MaxStale == nil {
-		c.MaxStale = TimeDuration(DefaultMaxStale)
-	}
-
-	if c.PidFile == nil {
-		c.PidFile = String("")
-	}
-
-	if c.ReloadSignal == nil {
-		c.ReloadSignal = Signal(DefaultReloadSignal)
-	}
-
-	if c.FileLog == nil {
-		c.FileLog = DefaultLogFileConfig()
-	}
-	c.FileLog.Finalize()
-
-	if c.Syslog == nil {
-		c.Syslog = DefaultSyslogConfig()
-	}
-	c.Syslog.Finalize()
-
-	if c.Templates == nil {
-		c.Templates = DefaultTemplateConfigs()
-	}
-	for _, tmpl := range *c.Templates {
-		if tmpl.ErrFatal == nil {
-			tmpl.ErrFatal = c.TemplateErrFatal
-		}
-	}
-	c.Templates.Finalize()
-
-	if c.OpenBao == nil {
-		c.OpenBao = DefaultOpenBaoConfig()
-	}
-	c.OpenBao.Finalize()
-
-	if c.Wait == nil {
-		c.Wait = DefaultWaitConfig()
-	}
-	c.Wait.Finalize()
-
-	// disable Wait if -once was specified
-	if c.Once {
-		c.Wait = &WaitConfig{Enabled: Bool(false)}
-	}
-
-	// defaults WaitTime to 60 seconds
-	if c.BlockQueryWaitTime == nil {
-		c.BlockQueryWaitTime = TimeDuration(DefaultBlockQueryWaitTime)
-	}
-
+	logLevel := stringFromEnv([]string{"CT_LOG", "MISO_TEMPLATE_LOG", "MISO_TEMPLATE_LOG_LEVEL"}, DefaultLogLevel)
+	c.LogLevel = override(logLevel, c.LogLevel)
+	c.KillSignal = override(Signal(DefaultKillSignal), c.KillSignal)
+	c.ReloadSignal = override(Signal(DefaultReloadSignal), c.ReloadSignal)
+	c.MaxStale = override(TimeDuration(DefaultMaxStale), c.MaxStale)
+	c.PidFile = override(String(""), c.PidFile)
+	c.BlockQueryWaitTime = override(TimeDuration(DefaultBlockQueryWaitTime), c.BlockQueryWaitTime)
 	if c.RendererFunc == nil {
 		c.RendererFunc = renderer.Render
 	}
 	if c.ReaderFunc == nil {
 		c.ReaderFunc = os.ReadFile
 	}
+
+	c.Templates = override(DefaultTemplateConfigs(), c.Templates)
+	for _, tmpl := range *c.Templates {
+		tmpl.ErrFatal = override(c.TemplateErrFatal, tmpl.ErrFatal)
+	}
+	if c.Once {
+		c.Wait = &WaitConfig{Enabled: Bool(false)}
+	}
+	c.finalizeSections()
+}
+
+// finalizeSections gives the default values to the sections.
+func (c *Config) finalizeSections() {
+	c.Miso = override(DefaultMisoConfig(), c.Miso)
+	c.Miso.Finalize()
+	c.Dedup = override(DefaultDedupConfig(), c.Dedup)
+	c.Dedup.Finalize()
+	c.DefaultDelims = override(DefaultDefaultDelims(), c.DefaultDelims)
+	c.Exec = override(DefaultExecConfig(), c.Exec)
+	c.Exec.Finalize()
+	c.FileLog = override(DefaultLogFileConfig(), c.FileLog)
+	c.FileLog.Finalize()
+	c.Syslog = override(DefaultSyslogConfig(), c.Syslog)
+	c.Syslog.Finalize()
+	c.Templates.Finalize()
+	c.OpenBao = override(DefaultOpenBaoConfig(), c.OpenBao)
+	c.OpenBao.Finalize()
+	c.Wait = override(DefaultWaitConfig(), c.Wait)
+	c.Wait.Finalize()
+}
+
+// homeDir gives the home directory of the user. The result is empty if the user
+// has none. A service can have no variable HOME.
+func homeDir() string {
+	if home := os.Getenv("HOME"); home != "" {
+		return home
+	}
+	current, err := user.Current()
+	if err != nil {
+		log.Printf("[DEBUG] (config) the user has no home directory: %s", err)
+		return ""
+	}
+	return current.HomeDir
 }
 
 func stringFromEnv(list []string, def string) *string {
@@ -559,7 +407,7 @@ func stringFromEnv(list []string, def string) *string {
 
 func stringFromFile(list []string, def string) *string {
 	for _, s := range list {
-		c, err := os.ReadFile(s)
+		c, err := os.ReadFile(s) //nolint:gosec // G304: the configuration gives the path.
 		if err == nil {
 			return String(strings.TrimSpace(string(c)))
 		}

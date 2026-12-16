@@ -6,14 +6,13 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
 	"time"
-
-	"golang.org/x/exp/maps"
 )
 
 const (
@@ -22,14 +21,9 @@ const (
 	DefaultTemplateCommandTimeout = 30 * time.Second
 )
 
-var (
-	// ErrTemplateStringEmpty is the error returned with the template contents
-	// are empty.
-	ErrTemplateStringEmpty = errors.New("template: cannot be empty")
-
-	// configTemplateRe is the pattern to split the config template syntax.
-	configTemplateRe = regexp.MustCompile("([a-zA-Z]:)?([^:]+)")
-)
+// ErrTemplateStringEmpty is the error returned with the template contents
+// are empty.
+var ErrTemplateStringEmpty = errors.New("template: cannot be empty") // semscope: allow(NASA-P10-06) a sentinel error
 
 // TemplateConfig is a representation of a template on disk, as well as the
 // associated commands and reload instructions.
@@ -77,19 +71,15 @@ type TemplateConfig struct {
 
 	// User is the username or uid that will be set when creating the file on disk.
 	// Useful when simply setting Perms is not enough.
-	//
-	// Platform dependent: this doesn't work on Windows but it fails gracefully
-	// with a warning
 	User *string `mapstructure:"user"`
 
 	// Uid is equivalent to User when it's a valid int and it's defined for backward compatibility with v0.28.0
+	//
+	//nolint:revive // var-naming: OpenRonin uses this name.
 	Uid *int `mapstructure:"uid"`
 
 	// Group is the group name or gid that will be set when creating the file on disk.
 	// Useful when simply setting Perms is not enough.
-	//
-	// Platform dependent: this doesn't work on Windows but it fails gracefully
-	// with a warning
 	Group *string `mapstructure:"group"`
 
 	// Gid is equivalent to Group when it's a valid int and it's defined for backward compatibility with v0.28.0
@@ -150,57 +140,12 @@ func (c *TemplateConfig) Copy() *TemplateConfig {
 		return nil
 	}
 
-	var o TemplateConfig
-
-	o.Backup = c.Backup
-
-	o.Command = c.Command
-
-	o.CommandTimeout = c.CommandTimeout
-
-	o.Contents = c.Contents
-
-	o.CreateDestDirs = c.CreateDestDirs
-
-	o.Destination = c.Destination
-
-	o.ErrMissingKey = c.ErrMissingKey
-
-	o.ErrFatal = c.ErrFatal
-
-	if c.Exec != nil {
-		o.Exec = c.Exec.Copy()
-	}
-
-	o.Perms = c.Perms
-
-	o.Source = c.Source
-
-	o.User = c.User
-	o.Group = c.Group
-
-	o.Uid = c.Uid
-	o.Gid = c.Gid
-
-	if c.Wait != nil {
-		o.Wait = c.Wait.Copy()
-	}
-
-	o.LeftDelim = c.LeftDelim
-	o.RightDelim = c.RightDelim
-
-	if c.ExtFuncMap != nil {
-		o.ExtFuncMap = make(template.FuncMap, len(c.ExtFuncMap))
-		maps.Copy(o.ExtFuncMap, c.ExtFuncMap)
-	}
-
-	o.FunctionDenylist = append(o.FunctionDenylist, c.FunctionDenylist...)
-	o.FunctionDenylistDeprecated = append(o.FunctionDenylistDeprecated, c.FunctionDenylistDeprecated...)
-
-	o.SandboxPath = c.SandboxPath
-
-	o.MapToEnvironmentVariable = c.MapToEnvironmentVariable
-
+	o := *c
+	o.Exec = c.Exec.Copy()
+	o.Wait = c.Wait.Copy()
+	o.ExtFuncMap = maps.Clone(c.ExtFuncMap)
+	o.FunctionDenylist = slices.Clone(c.FunctionDenylist)
+	o.FunctionDenylistDeprecated = slices.Clone(c.FunctionDenylistDeprecated)
 	return &o
 }
 
@@ -221,204 +166,94 @@ func (c *TemplateConfig) Merge(o *TemplateConfig) *TemplateConfig {
 	}
 
 	r := c.Copy()
-
-	if o.Backup != nil {
-		r.Backup = o.Backup
-	}
-
+	r.Backup = override(r.Backup, o.Backup)
 	if o.Command != nil {
 		r.Command = o.Command
 	}
-
-	if o.CommandTimeout != nil {
-		r.CommandTimeout = o.CommandTimeout
-	}
-
-	if o.Contents != nil {
-		r.Contents = o.Contents
-	}
-
-	if o.CreateDestDirs != nil {
-		r.CreateDestDirs = o.CreateDestDirs
-	}
-
-	if o.Destination != nil {
-		r.Destination = o.Destination
-	}
-
-	if o.ErrMissingKey != nil {
-		r.ErrMissingKey = o.ErrMissingKey
-	}
-
-	if o.ErrFatal != nil {
-		r.ErrFatal = o.ErrFatal
-	}
-
-	if o.Exec != nil {
-		r.Exec = r.Exec.Merge(o.Exec)
-	}
-
-	if o.Perms != nil {
-		r.Perms = o.Perms
-	}
-
-	if o.Source != nil {
-		r.Source = o.Source
-	}
-
-	if o.User != nil {
-		r.User = o.User
-	}
-	if o.Group != nil {
-		r.Group = o.Group
-	}
-
-	if o.Uid != nil {
-		r.Uid = o.Uid
-	}
-
-	if o.Gid != nil {
-		r.Gid = o.Gid
-	}
-
-	if o.Wait != nil {
-		r.Wait = r.Wait.Merge(o.Wait)
-	}
-
-	if o.LeftDelim != nil {
-		r.LeftDelim = o.LeftDelim
-	}
-
-	if o.RightDelim != nil {
-		r.RightDelim = o.RightDelim
-	}
-
-	if o.ExtFuncMap != nil {
-		if r.ExtFuncMap == nil {
-			r.ExtFuncMap = make(template.FuncMap, len(o.ExtFuncMap))
-		}
-		for key, fun := range o.ExtFuncMap {
-			r.ExtFuncMap[key] = fun
-		}
-	}
-
+	r.CommandTimeout = override(r.CommandTimeout, o.CommandTimeout)
+	r.Contents = override(r.Contents, o.Contents)
+	r.CreateDestDirs = override(r.CreateDestDirs, o.CreateDestDirs)
+	r.Destination = override(r.Destination, o.Destination)
+	r.ErrMissingKey = override(r.ErrMissingKey, o.ErrMissingKey)
+	r.ErrFatal = override(r.ErrFatal, o.ErrFatal)
+	r.Exec = r.Exec.Merge(o.Exec)
+	r.Perms = override(r.Perms, o.Perms)
+	r.Source = override(r.Source, o.Source)
+	r.User = override(r.User, o.User)
+	r.Group = override(r.Group, o.Group)
+	r.Uid = override(r.Uid, o.Uid)
+	r.Gid = override(r.Gid, o.Gid)
+	r.Wait = r.Wait.Merge(o.Wait)
+	r.LeftDelim = override(r.LeftDelim, o.LeftDelim)
+	r.RightDelim = override(r.RightDelim, o.RightDelim)
+	r.SandboxPath = override(r.SandboxPath, o.SandboxPath)
+	r.MapToEnvironmentVariable = override(r.MapToEnvironmentVariable, o.MapToEnvironmentVariable)
 	r.FunctionDenylist = append(r.FunctionDenylist, o.FunctionDenylist...)
 	r.FunctionDenylistDeprecated = append(r.FunctionDenylistDeprecated, o.FunctionDenylistDeprecated...)
-
-	if o.SandboxPath != nil {
-		r.SandboxPath = o.SandboxPath
+	if o.ExtFuncMap != nil && r.ExtFuncMap == nil {
+		r.ExtFuncMap = make(template.FuncMap, len(o.ExtFuncMap))
 	}
-
-	if o.MapToEnvironmentVariable != nil {
-		r.MapToEnvironmentVariable = o.MapToEnvironmentVariable
-	}
-
+	maps.Copy(r.ExtFuncMap, o.ExtFuncMap)
 	return r
 }
 
 // Finalize ensures the configuration has no nil pointers and sets default
 // values.
 func (c *TemplateConfig) Finalize() {
-	if c.Backup == nil {
-		c.Backup = Bool(false)
-	}
+	c.Backup = override(Bool(false), c.Backup)
+	c.Contents = override(String(""), c.Contents)
+	c.CreateDestDirs = override(Bool(true), c.CreateDestDirs)
+	c.Destination = override(String(""), c.Destination)
+	c.ErrMissingKey = override(Bool(false), c.ErrMissingKey)
+	c.ErrFatal = override(Bool(true), c.ErrFatal)
+	c.Perms = override(FileMode(0), c.Perms)
+	c.Source = override(String(""), c.Source)
+	c.LeftDelim = override(String(""), c.LeftDelim)
+	c.RightDelim = override(String(""), c.RightDelim)
+	c.SandboxPath = override(String(""), c.SandboxPath)
+	c.MapToEnvironmentVariable = override(String(""), c.MapToEnvironmentVariable)
 
-	if c.Command == nil {
-		c.Command = []string{}
-	}
+	// A number in uid or gid is an old form of user and group.
+	c.User = override(numberText(c.Uid), c.User)
+	c.Group = override(numberText(c.Gid), c.Group)
 
-	if c.CommandTimeout == nil {
-		c.CommandTimeout = TimeDuration(DefaultTemplateCommandTimeout)
-	}
-
-	if c.Contents == nil {
-		c.Contents = String("")
-	}
-
-	if c.CreateDestDirs == nil {
-		c.CreateDestDirs = Bool(true)
-	}
-
-	if c.Destination == nil {
-		c.Destination = String("")
-	}
-
-	if c.ErrMissingKey == nil {
-		c.ErrMissingKey = Bool(false)
-	}
-
-	if c.ErrFatal == nil {
-		c.ErrFatal = Bool(true)
-	}
-
-	// Backwards compatibility for uid
-	if c.User == nil && c.Uid != nil {
-		uStr := strconv.Itoa(*c.Uid)
-		c.User = &uStr
-	}
-
-	// Backwards compatibility for gid
-	if c.Group == nil && c.Gid != nil {
-		gStr := strconv.Itoa(*c.Gid)
-		c.Group = &gStr
-	}
-
-	if c.Exec == nil {
-		c.Exec = DefaultExecConfig()
-	}
-
-	// Backwards compat for specifying command directly
-	if c.Exec.Command == nil && c.Command != nil {
-		c.Exec.Command = c.Command
-	}
-	// backwards compat with command_timeout and default support for exec.timeout
-	switch {
-	case c.Exec.Timeout == nil && c.CommandTimeout != nil:
-		c.Exec.Timeout = c.CommandTimeout
-	case c.Exec.Timeout == nil:
-		c.Exec.Timeout = TimeDuration(DefaultTemplateCommandTimeout)
-	}
-	c.Exec.Finalize()
-
-	if c.Perms == nil {
-		c.Perms = FileMode(0)
-	}
-
-	if c.Source == nil {
-		c.Source = String("")
-	}
-
-	if c.Wait == nil {
-		c.Wait = DefaultWaitConfig()
-	}
+	c.finalizeExec()
+	c.Wait = override(DefaultWaitConfig(), c.Wait)
 	c.Wait.Finalize()
 
-	if c.LeftDelim == nil {
-		c.LeftDelim = String("")
-	}
-
-	if c.RightDelim == nil {
-		c.RightDelim = String("")
-	}
-
-	if c.SandboxPath == nil {
-		c.SandboxPath = String("")
-	}
-
 	if c.ExtFuncMap == nil {
-		c.ExtFuncMap = make(template.FuncMap, 0)
+		c.ExtFuncMap = make(template.FuncMap)
 	}
-
 	if c.FunctionDenylist == nil && c.FunctionDenylistDeprecated == nil {
 		c.FunctionDenylist = []string{}
 		c.FunctionDenylistDeprecated = []string{}
 	} else {
 		c.FunctionDenylist = combineLists(c.FunctionDenylist, c.FunctionDenylistDeprecated)
 	}
+}
 
-	if c.MapToEnvironmentVariable == nil {
-		c.MapToEnvironmentVariable = String("")
+// finalizeExec gives the default values to exec. The fields command and
+// command_timeout are an old form of exec.
+func (c *TemplateConfig) finalizeExec() {
+	if c.Command == nil {
+		c.Command = []string{}
 	}
+	c.CommandTimeout = override(TimeDuration(DefaultTemplateCommandTimeout), c.CommandTimeout)
+
+	c.Exec = override(DefaultExecConfig(), c.Exec)
+	if c.Exec.Command == nil {
+		c.Exec.Command = c.Command
+	}
+	c.Exec.Timeout = override(c.CommandTimeout, c.Exec.Timeout)
+	c.Exec.Finalize()
+}
+
+// numberText gives the number as text. The result is nil if there is no number.
+func numberText(number *int) *string {
+	if number == nil {
+		return nil
+	}
+	return String(strconv.Itoa(*number))
 }
 
 // GoString defines the printable version of this struct.
@@ -461,7 +296,7 @@ func (c *TemplateConfig) GoString() string {
 		c.Wait,
 		StringGoString(c.LeftDelim),
 		StringGoString(c.RightDelim),
-		maps.Keys(c.ExtFuncMap),
+		slices.Sorted(maps.Keys(c.ExtFuncMap)),
 		combineLists(c.FunctionDenylist, c.FunctionDenylistDeprecated),
 		StringGoString(c.SandboxPath),
 		StringGoString(c.MapToEnvironmentVariable),
@@ -503,6 +338,9 @@ func DefaultTemplateConfigs() *TemplateConfigs {
 
 // Copy returns a deep copy of this configuration.
 func (c *TemplateConfigs) Copy() *TemplateConfigs {
+	if c == nil {
+		return nil
+	}
 	o := make(TemplateConfigs, len(*c))
 	for i, t := range *c {
 		o[i] = t.Copy()
@@ -528,7 +366,7 @@ func (c *TemplateConfigs) Merge(o *TemplateConfigs) *TemplateConfigs {
 
 	r := c.Copy()
 
-	*r = append(*r, *o...)
+	*r = append(*r, *o.Copy()...)
 
 	return r
 }
@@ -537,7 +375,7 @@ func (c *TemplateConfigs) Merge(o *TemplateConfigs) *TemplateConfigs {
 // values.
 func (c *TemplateConfigs) Finalize() {
 	if c == nil {
-		*c = *DefaultTemplateConfigs()
+		return
 	}
 
 	for _, t := range *c {
@@ -560,44 +398,19 @@ func (c *TemplateConfigs) GoString() string {
 }
 
 // ParseTemplateConfig parses a string in the form source:destination:command
-// into a TemplateConfig.
+// into a TemplateConfig. The command can contain more colons. The destination and
+// the command are optional.
 func ParseTemplateConfig(s string) (*TemplateConfig, error) {
-	if len(strings.TrimSpace(s)) < 1 {
+	parts := strings.SplitN(strings.TrimSpace(s), ":", 3)
+	if parts[0] == "" {
 		return nil, ErrTemplateStringEmpty
 	}
-
-	var source, destination, command string
-	parts := configTemplateRe.FindAllString(s, -1)
-
-	switch len(parts) {
-	case 0:
-		return nil, ErrTemplateStringEmpty
-	case 1:
-		source = parts[0]
-	case 2:
-		source, destination = parts[0], parts[1]
-	case 3:
-		source, destination, command = parts[0], parts[1], parts[2]
-	default:
-		source, destination = parts[0], parts[1]
-		command = strings.Join(parts[2:], ":")
+	result := &TemplateConfig{Source: &parts[0]}
+	if len(parts) > 1 && parts[1] != "" {
+		result.Destination = &parts[1]
 	}
-
-	var sourcePtr, destinationPtr *string
-	var commandL commandList
-	if source != "" {
-		sourcePtr = String(source)
+	if len(parts) > 2 && parts[2] != "" {
+		result.Command = []string{parts[2]}
 	}
-	if destination != "" {
-		destinationPtr = String(destination)
-	}
-	if command != "" {
-		commandL = []string{command}
-	}
-
-	return &TemplateConfig{
-		Source:      sourcePtr,
-		Destination: destinationPtr,
-		Command:     commandL,
-	}, nil
+	return result, nil
 }

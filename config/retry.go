@@ -22,7 +22,7 @@ const (
 )
 
 // RetryFunc is the signature of a function that supports retries.
-type RetryFunc func(int) (bool, time.Duration)
+type RetryFunc func(int) (bool, time.Duration) // semscope: allow(NASA-P10-09) the package watch calls it after each error
 
 // RetryConfig is a shared configuration for upstreams that support retires on
 // failure.

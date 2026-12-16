@@ -4,6 +4,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -252,7 +253,7 @@ func TestParseWaitConfig(t *testing.T) {
 			w, err := ParseWaitConfig(tc.i)
 			if err != nil {
 				if tc.e != nil {
-					if err != tc.e {
+					if !errors.Is(err, tc.e) {
 						t.Errorf("\nexp: %#v\nact: %#v", tc.e, err)
 					}
 				} else {

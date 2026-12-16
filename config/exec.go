@@ -25,10 +25,6 @@ const (
 	DefaultExecTimeout = 0 * time.Second
 )
 
-// DefaultExecReloadSignal is the default signal to send to the process to
-// tell it to reload its configuration.
-var DefaultExecReloadSignal = (os.Signal)(nil)
-
 // ExecConfig is used to configure the application when it runs in
 // exec/supervise mode.
 type ExecConfig struct {
@@ -183,7 +179,7 @@ func (c *ExecConfig) Finalize() {
 	}
 
 	if c.ReloadSignal == nil {
-		c.ReloadSignal = Signal(DefaultExecReloadSignal)
+		c.ReloadSignal = Signal(nil)
 	}
 
 	if c.Splay == nil {

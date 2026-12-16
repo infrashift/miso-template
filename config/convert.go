@@ -116,20 +116,26 @@ func IntPresent(i *int) bool {
 }
 
 // Signal returns a pointer to the given os.Signal.
+//
+//nolint:gocritic // ptrToRefParam: a field without a value is nil.
 func Signal(s os.Signal) *os.Signal {
 	return &s
 }
 
 // SignalVal returns the value of the os.Signal at the pointer, or 0 if the
 // pointer is nil.
+//
+//nolint:gocritic // ptrToRefParam: a field without a value is nil.
 func SignalVal(s *os.Signal) os.Signal {
 	if s == nil {
-		return (os.Signal)(nil)
+		return nil
 	}
 	return *s
 }
 
 // SignalGoString returns the value of the os.Signal for printing in a string.
+//
+//nolint:gocritic // ptrToRefParam: a field without a value is nil.
 func SignalGoString(s *os.Signal) string {
 	if s == nil {
 		return "(*os.Signal)(nil)"
@@ -141,6 +147,8 @@ func SignalGoString(s *os.Signal) string {
 }
 
 // SignalPresent returns a boolean indicating if the pointer is nil, or if the pointer is pointing to the zero value..
+//
+//nolint:gocritic // ptrToRefParam: a field without a value is nil.
 func SignalPresent(s *os.Signal) bool {
 	if s == nil {
 		return false

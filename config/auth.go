@@ -1,6 +1,8 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
+// Package config reads the configuration of Miso Template and gives each field a
+// value.
 package config
 
 import (
@@ -11,7 +13,7 @@ import (
 
 // ErrAuthStringEmpty is the error returned with authentication is provided,
 // but empty.
-var ErrAuthStringEmpty = errors.New("auth: cannot be empty")
+var ErrAuthStringEmpty = errors.New("auth: cannot be empty") // semscope: allow(NASA-P10-06) a sentinel error
 
 // AuthConfig is the HTTP basic authentication data.
 // Skip passwords in json output that is used for logging.

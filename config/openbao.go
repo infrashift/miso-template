@@ -6,6 +6,7 @@ package config
 import (
 	"crypto/tls"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/infrashift/miso-template/dependency"
@@ -285,8 +286,8 @@ func (c *OpenBaoConfig) finalizeToken() {
 	switch {
 	case c.OpenBaoAgentTokenFile != nil:
 		c.Token = stringFromFile([]string{*c.OpenBaoAgentTokenFile}, "")
-	case StringVal(c.Token) == "" && homePath != "":
-		c.Token = stringFromFile([]string{homePath + "/.vault-token"}, "")
+	case StringVal(c.Token) == "" && homeDir() != "":
+		c.Token = stringFromFile([]string{filepath.Join(homeDir(), ".vault-token")}, "")
 	}
 
 	// An agent renews the token in its file. An empty token needs no renewal.

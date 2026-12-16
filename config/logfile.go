@@ -10,15 +10,16 @@ import (
 	"github.com/infrashift/miso-template/version"
 )
 
-var (
+const (
 	// DefaultLogFileName is the default filename if the user didn't specify one
 	// which means that the user specified a directory to log to
-	DefaultLogFileName = fmt.Sprintf("%s.log", version.Name)
+	DefaultLogFileName = version.Name + ".log"
 
 	// DefaultLogRotateDuration is the default time taken by the agent to rotate logs
 	DefaultLogRotateDuration = 24 * time.Hour
 )
 
+// LogFileConfig is the configuration of the log file.
 type LogFileConfig struct {
 	// LogFilePath is the path to the file the logs get written to
 	LogFilePath *string `mapstructure:"path"`

@@ -126,6 +126,10 @@ CalVer number.
 - With deduplication, the program ignores data that is older than `max_stale`
   and asks the leader of the servers again.
 - An incorrect type in a response of the server does not stop the program.
+- `once: true` in a configuration file has an effect.
+- The option `-template` keeps adjacent colons in the command, for example
+  `curl http://[::1]/`. The form `in.tpl::command` has no destination. A text
+  that starts with a colon is an error.
 
 ### Security
 

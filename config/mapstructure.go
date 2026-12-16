@@ -16,19 +16,15 @@ import (
 // filemode value.
 func StringToFileModeFunc() mapstructure.DecodeHookFunc {
 	return func(
-		f reflect.Type,
+		_ reflect.Type,
 		t reflect.Type,
-		data interface{},
-	) (interface{}, error) {
-		if f.Kind() != reflect.String {
+		data any,
+	) (any, error) {
+		text, ok := data.(string)
+		if !ok || t != reflect.TypeFor[os.FileMode]() {
 			return data, nil
 		}
-		if t != reflect.TypeOf(os.FileMode(0)) {
-			return data, nil
-		}
-
-		// Convert it by parsing
-		v, err := strconv.ParseUint(data.(string), 8, 12)
+		v, err := strconv.ParseUint(text, 8, 12)
 		if err != nil {
 			return data, err
 		}
@@ -41,18 +37,14 @@ func StringToFileModeFunc() mapstructure.DecodeHookFunc {
 // value.
 func StringToWaitDurationHookFunc() mapstructure.DecodeHookFunc {
 	return func(
-		f reflect.Type,
+		_ reflect.Type,
 		t reflect.Type,
-		data interface{},
-	) (interface{}, error) {
-		if f.Kind() != reflect.String {
+		data any,
+	) (any, error) {
+		text, ok := data.(string)
+		if !ok || t != reflect.TypeFor[WaitConfig]() {
 			return data, nil
 		}
-		if t != reflect.TypeOf(WaitConfig{}) {
-			return data, nil
-		}
-
-		// Convert it by parsing
-		return ParseWaitConfig(data.(string))
+		return ParseWaitConfig(text)
 	}
 }

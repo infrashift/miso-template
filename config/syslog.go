@@ -15,7 +15,7 @@ const (
 )
 
 // DefaultSyslogName is the default app name in syslog.
-var DefaultSyslogName = version.Name
+const DefaultSyslogName = version.Name
 
 // SyslogConfig is the configuration for syslog.
 type SyslogConfig struct {

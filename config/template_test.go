@@ -458,7 +458,7 @@ func TestTemplateConfig_Finalize(t *testing.T) {
 					},
 					KillSignal:   Signal(DefaultExecKillSignal),
 					KillTimeout:  TimeDuration(DefaultExecKillTimeout),
-					ReloadSignal: Signal(DefaultExecReloadSignal),
+					ReloadSignal: Signal(nil),
 					Splay:        TimeDuration(0 * time.Second),
 					Timeout:      TimeDuration(DefaultTemplateCommandTimeout),
 				},
@@ -600,32 +600,38 @@ func TestParseTemplateConfig(t *testing.T) {
 			false,
 		},
 		{
-			"single_windows_drive",
-			`z:\foo`,
+			"command_with_colons",
+			"in:out:curl http://[::1]/x",
 			&TemplateConfig{
-				Source: String(`z:\foo`),
+				Source:      String("in"),
+				Destination: String("out"),
+				Command:     []string{"curl http://[::1]/x"},
 			},
 			false,
 		},
 		{
-			"windows_drives",
-			`C:\abc\123:D:\xyz\789:command`,
+			"no_destination",
+			"in::command",
 			&TemplateConfig{
-				Source:      String(`C:\abc\123`),
-				Destination: String(`D:\xyz\789`),
-				Command:     []string{`command`},
+				Source:  String("in"),
+				Command: []string{"command"},
 			},
 			false,
 		},
 		{
-			"windows_drives_with_colon",
-			`C:\abc\123:D:\xyz\789:sub:command`,
+			"one_letter_source",
+			"a:b",
 			&TemplateConfig{
-				Source:      String(`C:\abc\123`),
-				Destination: String(`D:\xyz\789`),
-				Command:     []string{`sub:command`},
+				Source:      String("a"),
+				Destination: String("b"),
 			},
 			false,
+		},
+		{
+			"no_source",
+			":out",
+			nil,
+			true,
 		},
 	}
 
@@ -639,5 +645,25 @@ func TestParseTemplateConfig(t *testing.T) {
 				t.Errorf("\nexp: %#v\nact: %#v", tc.e, c)
 			}
 		})
+	}
+}
+
+// TestTemplateConfigs_Nil checks that a list without a value causes no panic.
+func TestTemplateConfigs_Nil(t *testing.T) {
+	var list *TemplateConfigs
+	list.Finalize()
+	if list.Copy() != nil {
+		t.Fatal("the copy has a value")
+	}
+}
+
+// TestTemplateConfigs_MergeCopies checks that a change of the result does not
+// change the source.
+func TestTemplateConfigs_MergeCopies(t *testing.T) {
+	source := &TemplateConfigs{{Source: String("in")}}
+	merged := DefaultTemplateConfigs().Merge(source)
+	(*merged)[0].ErrFatal = Bool(false)
+	if (*source)[0].ErrFatal != nil {
+		t.Fatal("the source changed")
 	}
 }

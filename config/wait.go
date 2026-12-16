@@ -13,18 +13,18 @@ import (
 var (
 	// ErrWaitStringEmpty is the error returned when wait is specified as an empty
 	// string.
-	ErrWaitStringEmpty = errors.New("wait: cannot be empty")
+	ErrWaitStringEmpty = errors.New("wait: cannot be empty") // semscope: allow(NASA-P10-06) a sentinel error
 
 	// ErrWaitInvalidFormat is the error returned when the wait is specified
 	// incorrectly.
-	ErrWaitInvalidFormat = errors.New("wait: invalid format")
+	ErrWaitInvalidFormat = errors.New("wait: invalid format") // semscope: allow(NASA-P10-06) a sentinel error
 
 	// ErrWaitNegative is the error returned with the wait is negative.
-	ErrWaitNegative = errors.New("wait: cannot be negative")
+	ErrWaitNegative = errors.New("wait: cannot be negative") // semscope: allow(NASA-P10-06) a sentinel error
 
 	// ErrWaitMinLTMax is the error returned with the minimum wait time is not
 	// less than the maximum wait time.
-	ErrWaitMinLTMax = errors.New("wait: min must be less than max")
+	ErrWaitMinLTMax = errors.New("wait: min must be less than max") // semscope: allow(NASA-P10-06) a sentinel error
 )
 
 // WaitConfig is the Min/Max duration used by the Watcher
@@ -125,50 +125,33 @@ func (c *WaitConfig) GoString() string {
 // WaitConfig.
 func ParseWaitConfig(s string) (*WaitConfig, error) {
 	s = strings.TrimSpace(s)
-	if len(s) < 1 {
+	if s == "" {
 		return nil, ErrWaitStringEmpty
 	}
 
-	parts := strings.Split(s, ":")
-
-	var min, max time.Duration
-	var err error
-
-	switch len(parts) {
-	case 1:
-		min, err = time.ParseDuration(strings.TrimSpace(parts[0]))
-		if err != nil {
-			return nil, err
-		}
-
-		max = 4 * min
-	case 2:
-		min, err = time.ParseDuration(strings.TrimSpace(parts[0]))
-		if err != nil {
-			return nil, err
-		}
-
-		max, err = time.ParseDuration(strings.TrimSpace(parts[1]))
-		if err != nil {
-			return nil, err
-		}
-	default:
+	first, second, hasMax := strings.Cut(s, ":")
+	if strings.Contains(second, ":") {
 		return nil, ErrWaitInvalidFormat
 	}
-
-	if min < 0 || max < 0 {
-		return nil, ErrWaitNegative
+	shortest, err := time.ParseDuration(strings.TrimSpace(first))
+	if err != nil {
+		return nil, err
+	}
+	longest := 4 * shortest
+	if hasMax {
+		longest, err = time.ParseDuration(strings.TrimSpace(second))
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	if max < min {
+	switch {
+	case shortest < 0 || longest < 0:
+		return nil, ErrWaitNegative
+	case longest < shortest:
 		return nil, ErrWaitMinLTMax
 	}
-
-	var c WaitConfig
-	c.Min = TimeDuration(min)
-	c.Max = TimeDuration(max)
-
-	return &c, nil
+	return &WaitConfig{Min: &shortest, Max: &longest}, nil
 }
 
 // WaitVar implements the Flag.Value interface and allows the user to specify
