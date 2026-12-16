@@ -32,6 +32,10 @@ func TestMain(m *testing.M) {
 		log.Fatal(fmt.Errorf("failed to start miso server: %w", err))
 	}
 	testMiso = miso
+	if err = test.WaitForMisoLeader(testMiso.HTTPAddr); err != nil {
+		test.StopMiso(testMiso)
+		log.Fatal(err)
+	}
 	log.SetOutput(io.Discard)
 
 	clients := dep.NewClientSet()

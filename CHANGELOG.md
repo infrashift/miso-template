@@ -31,6 +31,16 @@ CalVer number.
 
 ### Changed
 
+- A new rendered file has the mode `0600`, not `0644`. Set `perms` if other users
+  must read the file. A file that exists keeps its mode.
+- `SIGTERM` stops the program, and then the exit code is 0. In the exec mode, the
+  child process gets its `kill_signal`, not `SIGTERM`. To give `SIGTERM` to the
+  child process, set `kill_signal` to a signal other than `SIGINT`.
+- A command does not get the variables `MISO_HTTP_TOKEN` and `MISO_HTTP_AUTH`
+  from the configuration. It gets them only if they are in the environment of
+  the program. The template function `env` also does not show them.
+- The settings `pristine`, `allowlist` and `denylist` also apply to the
+  `MISO_*` and `BAO_*` variables that the program makes from its configuration.
 - The name is Miso Template, and the command is `miso-template`. The version
   numbers start at 0.1.0. The Go module path is
   `github.com/infrashift/miso-template`.
@@ -57,6 +67,11 @@ CalVer number.
 
 ### Fixed
 
+- `writeToFile` writes a file only when the template has all its data. Before, it
+  first wrote an empty file, and `append` added the same text many times. With
+  `-dry` and `-parse-only`, it writes no file.
+- `plugin` does not start a plugin before the data for its arguments is there,
+  and starts no plugin with `-parse-only`.
 - `-h` shows the options `-log-file`, `-log-rotate-*` and
   `-openbao-client-user-agent`.
 - The documents are new. They correct some errors of the old documents, for

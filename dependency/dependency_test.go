@@ -246,6 +246,9 @@ func runTestMiso(tb testutil.TestingTB) {
 		Fatalf("failed to start miso server: %v", err)
 	}
 	testMiso = miso
+	if err := test.WaitForMisoLeader(testMiso.HTTPAddr); err != nil {
+		Fatalf("%v", err)
+	}
 }
 
 // openbaoServer is a secrets engine of the test server.

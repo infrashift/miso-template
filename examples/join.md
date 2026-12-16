@@ -8,12 +8,22 @@ the service `memcached` to one variable:
 export MEMCACHED_SERVERS="{{ range $i, $s := service "memcached" }}{{ if $i }},{{ end }}{{ $s.Address }}:{{ $s.Port }}{{ end }}"
 ```
 
-Write the template to `/etc/miso-template/memcached.ctmpl`. Then start Miso
-Template:
+Write the template to `/etc/miso-template/memcached.ctmpl`. All users must read
+the result, so set its mode in the configuration file
+`/etc/miso-template/memcached.hcl`:
+
+```hcl
+template {
+  source      = "/etc/miso-template/memcached.ctmpl"
+  destination = "/etc/profile.d/memcached.sh"
+  perms       = 0644
+}
+```
+
+Then start Miso Template:
 
 ```shell
-miso-template -template \
-  "/etc/miso-template/memcached.ctmpl:/etc/profile.d/memcached.sh"
+miso-template -config /etc/miso-template/memcached.hcl
 ```
 
 The result:

@@ -99,22 +99,21 @@ The [`examples`](examples) directory has templates for common programs:
 | Signal | Result |
 |---|---|
 | `SIGHUP` | The program reads its configuration and its templates again. |
-| `SIGINT` | The program stops. |
+| `SIGTERM` | The program stops. The exit code is 0. |
+| `SIGINT` | The program stops. The exit code is 12. |
 | Other signals | In the exec mode, the child process gets the signal. Without a child process, the signal has no effect. |
 
 The program reads its configuration and its templates only when it starts and
 after `SIGHUP`. So you can examine each change before the program uses it.
 
-> [!WARNING]
-> `SIGTERM` does not stop the program, but systemd sends this signal by default.
-> In a systemd unit, set `KillSignal=SIGINT`. As an alternative, set
-> `kill_signal = "SIGTERM"` in the configuration.
+The setting `kill_signal` changes the signal that stops the program. With a value
+other than `SIGINT` and `SIGTERM`, only that signal stops it.
 
 ## Security
 
-- A rendered file can contain secrets. The default mode of a new file is
-  `0644`, and then each user of the computer can read it. Set `perms` for each
-  template that contains a secret.
+- A rendered file can contain secrets. So only its owner can read a new file: the
+  default mode is `0600`. If other users must read the file, set `perms`. A file
+  that exists keeps its mode.
 - A template can start programs with `plugin` and can write files with
   `writeToFile`. Use only templates that you trust, or block these functions
   with `function_denylist`.

@@ -21,7 +21,8 @@ template functions cannot do. The function is
   standard error output. Miso Template shows them only when the plugin fails.
 - The exit code must be 0. With a different exit code, the template has an error.
 - The plugin must stop in 30 seconds.
-- Miso Template runs the plugin in each render, also before it has the data.
+- Miso Template runs the plugin in each render of the template. It does not run
+  the plugin before it has the data for the arguments.
 
 > [!WARNING]
 > A plugin has the same permissions as Miso Template, and its arguments can

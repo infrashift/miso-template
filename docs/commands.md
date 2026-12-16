@@ -49,19 +49,23 @@ when the configuration has a value for them:
 | OpenMiso | OpenBao |
 |---|---|
 | `MISO_HTTP_ADDR` | `BAO_ADDR` |
-| `MISO_HTTP_AUTH` | `BAO_CACERT` |
-| `MISO_HTTP_SSL` | `BAO_CACERT_BYTES` |
-| `MISO_HTTP_SSL_VERIFY` | `BAO_CAPATH` |
-| `MISO_HTTP_TOKEN` | `BAO_CLIENT_CERT` |
-| `MISO_HTTP_TOKEN_FILE` | `BAO_CLIENT_KEY` |
+| `MISO_HTTP_SSL` | `BAO_CACERT` |
+| `MISO_HTTP_SSL_VERIFY` | `BAO_CACERT_BYTES` |
+| `MISO_HTTP_TOKEN_FILE` | `BAO_CAPATH` |
+| | `BAO_CLIENT_CERT` |
+| | `BAO_CLIENT_KEY` |
 | | `BAO_SKIP_VERIFY` |
 | | `BAO_TLS_SERVER_NAME` |
 
-So a command can call `miso` or `bao` with the same settings.
+So a command can call `miso` or `bao` with the same settings. The `env` block in
+the `exec` block can remove variables from the environment: see
+[Configuration](configuration.md#the-exec-block).
 
 > [!WARNING]
-> Each command can read the OpenMiso token in `MISO_HTTP_TOKEN`. If `BAO_TOKEN`
-> is in the environment of Miso Template, each command can also read that token.
+> Miso Template does not give a token or a password from its configuration to a
+> command. But if `MISO_HTTP_TOKEN` or `BAO_TOKEN` is in the environment of Miso
+> Template, each command can read it. To prevent this, use a token file or add
+> these variables to `denylist`.
 
 ## Signals and the shell
 

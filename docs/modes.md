@@ -83,7 +83,8 @@ Read these conditions before you use this mode:
 - The child process starts only after the program writes every template one time.
 - There can be only one child process. But each template can also have a command.
 - The child process gets each signal that Miso Template gets. The exceptions are
-  the `reload_signal` and the `kill_signal` of Miso Template.
+  the signals that stop or reload Miso Template: `SIGTERM`, `SIGINT` and `SIGHUP`
+  by default.
 - When Miso Template stops, it sends the `kill_signal` of the `exec` block. The
   default is `SIGINT`. If the child process does not stop in the `kill_timeout`,
   Miso Template sends `SIGKILL`.

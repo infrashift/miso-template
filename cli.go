@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/daemon"
@@ -144,7 +145,7 @@ func (cli *CLI) Run(args []string) int {
 	// Listen for monitored signals
 	signal.Notify(cli.signalCh, signals.MonitoredSignals...)
 
-	for {
+	for !cli.isStopped() {
 		select {
 		case err := <-runner.ErrCh:
 			// Check if the runner's error returned a specific exit status, and
@@ -195,17 +196,45 @@ func (cli *CLI) Run(args []string) int {
 				}
 				runner.SetReadyChannel(readyCh)
 				go runner.Start()
-			case *config.KillSignal:
+			default:
+				stop, code := stopSignal(s, *config.KillSignal)
+				if !stop {
+					// The child process gets each other signal.
+					if err := runner.Signal(s); err != nil {
+						log.Printf("[WARN] (cli) failed to send signal %q to the child process: %v", s, err)
+					}
+					continue
+				}
 				fmt.Fprintf(cli.errStream, "Cleaning up...\n")
 				runner.StopImmediately()
-				return ExitCodeInterrupt
-			default:
-				// Propagate the signal to the child process
-				runner.Signal(s)
+				return code
 			}
 		case <-cli.stopCh:
 			return ExitCodeOK
 		}
+	}
+	return ExitCodeOK
+}
+
+// isStopped reports that a test stopped the program with stop.
+func (cli *CLI) isStopped() bool {
+	cli.Lock()
+	defer cli.Unlock()
+	return cli.stopped
+}
+
+// stopSignal reports that the signal stops the program, and gives the exit code.
+// With the default kill signal SIGINT, SIGTERM also stops the program. systemd
+// stops a service with SIGTERM, and an exit code that is not zero is a failure
+// for it.
+func stopSignal(s, kill os.Signal) (stop bool, code int) {
+	switch {
+	case s == syscall.SIGTERM && (kill == syscall.SIGTERM || kill == syscall.SIGINT):
+		return true, ExitCodeOK
+	case s == kill:
+		return true, ExitCodeInterrupt
+	default:
+		return false, ExitCodeOK
 	}
 }
 
@@ -851,7 +880,8 @@ Options:
       Wildcards are permitted. Can be specified multiple times.
 
   -kill-signal=<signal>
-      Signal to listen to gracefully terminate the process
+      Signal to listen to gracefully terminate the process. Default is SIGINT,
+      and then SIGTERM also stops the process
 
   -log-level=<level>
       Set the logging level - values are "debug", "info", "warn", and "err"

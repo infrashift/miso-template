@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"reflect"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -130,6 +131,10 @@ type Runner struct {
 	// program that contains this package sets it.
 	readerFn config.Reader
 
+	// fileWrites has the sum of the last writes of each template ID: see
+	// writeFiles.
+	fileWrites map[string]string
+
 	// finalConfigCopy provides access to a static copy of the finalized
 	// Runner config. This prevents risk of data races when reading config for
 	// other elements started by the Runner, like template functions.
@@ -223,6 +228,7 @@ func NewRunner(config *config.Config, dry bool) (*Runner, error) {
 		brain:         template.NewBrain(),
 		quiescenceMap: make(map[string]*quiescence),
 		quiescenceCh:  make(chan *template.Template),
+		fileWrites:    make(map[string]string),
 		rendererFn:    config.RendererFunc,
 		readerFn:      config.ReaderFunc,
 	}
@@ -360,14 +366,12 @@ func (r *Runner) Start() {
 				log.Printf("[TRACE] (runner) acquired child lock for command, spawning")
 
 				if r.child == nil {
-					env := r.config.Exec.Env.Copy()
-					env.Custom = append(r.childEnv(), env.Custom...)
 					child, err := spawnChild(&spawnChildInput{
 						Stdin:        r.inStream,
 						Stdout:       r.outStream,
 						Stderr:       r.errStream,
 						Command:      r.config.Exec.Command,
-						Env:          env.Env(),
+						Env:          r.commandEnv(r.config.Exec.Env),
 						ReloadSignal: config.SignalVal(r.config.Exec.ReloadSignal),
 						KillSignal:   config.SignalVal(r.config.Exec.KillSignal),
 						KillTimeout:  config.TimeDurationVal(r.config.Exec.KillTimeout),
@@ -692,14 +696,12 @@ func (r *Runner) Run() error {
 	for _, t := range runCtx.commands {
 		log.Printf("[INFO] (runner) executing command %q from %s",
 			fmt.Sprintf("%q", t.Exec.Command), t.Display())
-		env := t.Exec.Env.Copy()
-		env.Custom = append(r.childEnv(), env.Custom...)
 		if _, err := spawnChild(&spawnChildInput{
 			Stdin:        r.inStream,
 			Stdout:       r.outStream,
 			Stderr:       r.errStream,
 			Command:      t.Exec.Command,
-			Env:          env.Env(),
+			Env:          r.commandEnv(t.Exec.Env),
 			Timeout:      config.TimeDurationVal(t.Exec.Timeout),
 			ReloadSignal: config.SignalVal(t.Exec.ReloadSignal),
 			KillSignal:   config.SignalVal(t.Exec.KillSignal),
@@ -769,57 +771,68 @@ type templateRunCtx struct {
 	depsMap map[string]dep.Dependency
 }
 
-// runTemplate is used to run a particular template. It takes as input the
-// template to run and a shared run context that allows sharing of information
-// between templates. The run returns a potentially nil render event and any
-// error that occurred. The render event is nil in the case that the template has
-// been already rendered and is a once template or if there is an error and
-// fatal errors are enabled.
+// addDeps adds the dependencies to the run. A nil set adds nothing.
+func (c *templateRunCtx) addDeps(deps *dep.Set) {
+	if deps == nil {
+		return
+	}
+	for _, d := range deps.List() {
+		if _, ok := c.depsMap[d.String()]; !ok {
+			c.depsMap[d.String()] = d
+		}
+	}
+}
+
+// addCommand adds the command of a template. When two templates have the same
+// command, it runs one time. The list keeps the order of the templates.
+func (c *templateRunCtx) addCommand(t *config.TemplateConfig) {
+	command := t.Exec.Command
+	if command.Empty() {
+		return
+	}
+	if existing := findCommand(t, c.commands); existing != nil {
+		log.Printf("[DEBUG] (runner) skipping command %q from %s (already appended from %s)",
+			command, t.Display(), existing.Display())
+		return
+	}
+	log.Printf("[DEBUG] (runner) appending command %q from %s", command, t.Display())
+	c.commands = append(c.commands, t)
+}
+
+// runTemplate renders one template. The event is nil when the program stops for
+// the error, and in the once mode after the first render. runCtx
+// contains the data that all the templates of one run share.
 func (r *Runner) runTemplate(tmpl *template.Template, runCtx *templateRunCtx) (*RenderEvent, error) {
 	log.Printf("[DEBUG] (runner) checking template %s", tmpl.ID())
 
-	// Grab the last event
 	r.renderEventsLock.RLock()
 	lastEvent := r.renderEvents[tmpl.ID()]
 	r.renderEventsLock.RUnlock()
 
-	// Create the event
+	templateConfig := r.templateConfigFor(tmpl)
 	event := &RenderEvent{
 		Template:        tmpl,
-		TemplateConfigs: config.TemplateConfigs{r.templateConfigFor(tmpl)},
+		TemplateConfigs: config.TemplateConfigs{templateConfig},
 	}
-
 	if lastEvent != nil {
 		event.LastWouldRender = lastEvent.LastWouldRender
 		event.LastDidRender = lastEvent.LastDidRender
-	}
 
-	// Check if we are currently the leader instance
-	isLeader := true
-	if r.dedup != nil {
-		isLeader = r.dedup.IsLeader(tmpl)
-	}
-
-	// If we are in once mode and this template was already rendered, move
-	// onto the next one. We do not want to re-render the template if we are
-	// in once mode, and we certainly do not want to re-run any commands.
-	if r.config.Once {
-		r.renderEventsLock.RLock()
-		onceEvent, ok := r.renderEvents[tmpl.ID()]
-		r.renderEventsLock.RUnlock()
-		if ok && (onceEvent.WouldRender || onceEvent.DidRender) {
+		// The once mode renders each template one time, and runs each command one
+		// time.
+		if r.config.Once && (lastEvent.WouldRender || lastEvent.DidRender) {
 			log.Printf("[DEBUG] (runner) once mode and already rendered")
 			return nil, nil
 		}
 	}
 
-	// Attempt to render the template, returning any missing dependencies and
-	// the rendered contents. If there are any missing dependencies, the
-	// contents cannot be rendered or trusted!
+	isLeader := r.dedup == nil || r.dedup.IsLeader(tmpl)
+
 	result, err := tmpl.Execute(&template.ExecuteInput{
-		Brain:  r.brain,
-		Env:    r.childEnv(),
-		Config: &r.finalConfigCopy,
+		Brain:     r.brain,
+		Env:       r.templateEnv(),
+		Config:    &r.finalConfigCopy,
+		ParseOnly: r.config.ParseOnly,
 	})
 	if err != nil {
 		if tmpl.ErrFatal() {
@@ -827,181 +840,164 @@ func (r *Runner) runTemplate(tmpl *template.Template, runCtx *templateRunCtx) (*
 		}
 		log.Printf("[ERR] (runner) %s: %v", tmpl.Source(), err)
 		event.Error = err
-
 		if lastEvent != nil {
-			// Keep watching our dependencies so that we retry when they update.
-			for _, d := range lastEvent.UsedDeps.List() {
-				if _, ok := runCtx.depsMap[d.String()]; !ok {
-					runCtx.depsMap[d.String()] = d
-				}
-			}
+			// Continue to watch the dependencies. A change can correct the error.
+			runCtx.addDeps(lastEvent.UsedDeps)
 			event.UsedDeps = lastEvent.UsedDeps
 		}
-
 		return event, nil
 	}
 
-	// Grab the list of used and missing dependencies.
-	missing, used := result.Missing, result.Used
+	if !r.watchMissing(event, result, runCtx, isLeader) {
+		return event, nil
+	}
 
-	if l := missing.Len(); l > 0 {
-		log.Printf("[DEBUG] (runner) missing data for %d dependencies", l)
-		for _, missingDependency := range missing.List() {
-			log.Printf("[DEBUG] (runner) missing dependency: %s", missingDependency)
+	if r.dedup != nil && isLeader {
+		if err := r.dedup.UpdateDeps(tmpl, result.Used.List()); err != nil {
+			log.Printf("[ERR] (runner) failed to update dependency data for de-duplication: %v", err)
 		}
 	}
 
-	// Add the dependency to the list of dependencies for this runner.
+	if r.waitForQuiescence(tmpl) {
+		event.ForQuiescence = true
+		return event, nil
+	}
+	if templateConfig == nil {
+		return event, nil
+	}
+	if err := r.renderTemplate(event, result, templateConfig, runCtx); err != nil {
+		if tmpl.ErrFatal() {
+			return nil, errors.Wrap(err, "error rendering "+templateConfig.Display())
+		}
+		log.Printf("[ERR] (runner) error rendering: %s: %v", templateConfig.Display(), err)
+		event.Error = err
+	}
+	return event, nil
+}
+
+// watchMissing starts to watch each dependency that has no watcher. It reports
+// that the template has all its data.
+func (r *Runner) watchMissing(event *RenderEvent, result *template.ExecuteResult,
+	runCtx *templateRunCtx, isLeader bool,
+) bool {
+	missing, used := result.Missing, result.Used
+	runCtx.addDeps(used)
 	for _, d := range used.List() {
-		// If we've taken over leadership for a template, we may have data
-		// that is cached, but not have the watcher. We must treat this as
-		// missing so that we create the watcher and re-run the template.
+		// A new leader can have the data from the old leader, but no watcher. Then
+		// the template waits for the data again.
 		if isLeader && !r.watcher.Watching(d) {
 			log.Printf("[DEBUG] (runner) add used dependency %s to missing since isLeader but do not have a watcher", d)
 			missing.Add(d)
 		}
-		if _, ok := runCtx.depsMap[d.String()]; !ok {
-			runCtx.depsMap[d.String()] = d
-		}
 	}
 
-	// Diff any missing dependencies the template reported with dependencies
-	// the watcher is watching.
 	unwatched := new(dep.Set)
 	for _, d := range missing.List() {
+		log.Printf("[DEBUG] (runner) missing dependency: %s", d)
 		if !r.watcher.Watching(d) {
 			unwatched.Add(d)
 		}
 	}
 
-	// Update the event with the new dependency information
 	event.MissingDeps = missing
 	event.UnwatchedDeps = unwatched
 	event.UsedDeps = used
 	event.UpdatedAt = time.Now().UTC()
 
-	// If there are unwatched dependencies, start the watcher and exit since we
-	// won't have data.
-	if l := unwatched.Len(); l > 0 {
-		log.Printf("[DEBUG] (runner) was not watching %d dependencies", l)
-		for _, d := range unwatched.List() {
-			// If we are deduplicating, we must still handle non-sharable
-			// dependencies, since those will be ignored.
-			if isLeader || !d.CanShare() {
-				r.watcher.Add(d)
+	for _, d := range unwatched.List() {
+		// With deduplication, the leader gets the data. But it does not share each
+		// type of dependency.
+		if isLeader || !d.CanShare() {
+			if _, err := r.watcher.Add(d); err != nil {
+				log.Printf("[ERR] (runner) failed to watch %s: %v", d, err)
 			}
 		}
-		return event, nil
 	}
+	return missing.Len() == 0
+}
 
-	// If the template is missing data for some dependencies then we are not
-	// ready to render and need to move on to the next one.
-	if l := missing.Len(); l > 0 {
-		log.Printf("[DEBUG] (runner) missing data for %d dependencies", l)
-		return event, nil
-	}
-
-	// Trigger an update of the de-duplication manager
-	if r.dedup != nil && isLeader {
-		if err := r.dedup.UpdateDeps(tmpl, used.List()); err != nil {
-			log.Printf("[ERR] (runner) failed to update dependency data for de-duplication: %v", err)
-		}
-	}
-
+// waitForQuiescence reports that the template must wait for its "wait" timer.
+func (r *Runner) waitForQuiescence(tmpl *template.Template) bool {
+	// The timer of a different template started this run.
 	if r.quiescenceRun != nil && r.quiescenceRun != tmpl {
-		// During a run triggered via quiescence, mark any template not corresponding to
-		// the quiescence timer as ForQuiescence, signaling it was purposefully skipped.
-		event.ForQuiescence = true
-		return event, nil
+		return true
 	}
-
-	// If quiescence is activated, start/update the timers and loop back around.
-	// We do not want to render the templates yet.
-	if q, ok := r.quiescenceMap[tmpl.ID()]; ok {
+	q, ok := r.quiescenceMap[tmpl.ID()]
+	if ok {
 		q.tick()
-		// This event is being returned early for quiescence
-		event.ForQuiescence = true
-		return event, nil
+	}
+	return ok
+}
+
+// renderTemplate writes the files of a template that has all its data. If the
+// destination changes, it adds the command of the template to runCtx.
+func (r *Runner) renderTemplate(event *RenderEvent, result *template.ExecuteResult,
+	c *config.TemplateConfig, runCtx *templateRunCtx,
+) error {
+	log.Printf("[DEBUG] (runner) rendering %s", c.Display())
+
+	if err := r.writeFiles(event.Template.ID(), result.Writes); err != nil {
+		return err
+	}
+	rendered, err := r.rendererFn(&renderer.RenderInput{
+		Backup:         config.BoolVal(c.Backup),
+		Contents:       result.Output,
+		CreateDestDirs: config.BoolVal(c.CreateDestDirs),
+		Dry:            r.dry,
+		DryStream:      r.outStream,
+		Path:           config.StringVal(c.Destination),
+		Perms:          config.FileModeVal(c.Perms),
+		User:           config.StringVal(c.User),
+		Group:          config.StringVal(c.Group),
+	})
+	if err != nil {
+		return err
 	}
 
-	// For each template configuration that is tied to this template, attempt to
-	// render it to disk and accumulate commands for later use.
-	templateConfig := r.templateConfigFor(tmpl)
-	if templateConfig != nil {
-		log.Printf("[DEBUG] (runner) rendering %s", templateConfig.Display())
-
-		// Render the template, taking dry mode into account
-		result, err := r.rendererFn(&renderer.RenderInput{
-			Backup:         config.BoolVal(templateConfig.Backup),
-			Contents:       result.Output,
-			CreateDestDirs: config.BoolVal(templateConfig.CreateDestDirs),
-			Dry:            r.dry,
-			DryStream:      r.outStream,
-			Path:           config.StringVal(templateConfig.Destination),
-			Perms:          config.FileModeVal(templateConfig.Perms),
-			User:           config.StringVal(templateConfig.User),
-			Group:          config.StringVal(templateConfig.Group),
-		})
-		if err != nil {
-			if tmpl.ErrFatal() {
-				return nil, errors.Wrap(err, "error rendering "+templateConfig.Display())
-			}
-			log.Printf("[ERR] (runner) error rendering: %s: %v", templateConfig.Display(), err)
-			event.Error = err
-			return event, nil
-		}
-
-		renderTime := time.Now().UTC()
-
-		// If we would have rendered this template (but we did not because the
-		// contents were the same or something), we should consider this template
-		// rendered even though the contents on disk have not been updated. We
-		// will not fire commands unless the template was _actually_ rendered to
-		// disk though.
-		if result.WouldRender {
-			// This event would have rendered
-			event.WouldRender = true
-			event.LastWouldRender = renderTime
-		}
-
-		// If we _actually_ rendered the template to disk, we want to run the
-		// appropriate commands.
-		if result.DidRender {
-			log.Printf("[INFO] (runner) rendered %s", templateConfig.Display())
-
-			// This event did render
-			event.DidRender = true
-			event.LastDidRender = renderTime
-
-			// Update the contents
-			event.Contents = result.Contents
-
-			if !r.dry {
-				// If the template was rendered (changed) and we are not in dry-run mode,
-				// aggregate commands, ignoring previously known commands
-				//
-				// Future-self Q&A: Why not use a map for the commands instead of an
-				// array with an expensive lookup option? Well I'm glad you asked that
-				// future-self! One of the API promises is that commands are executed
-				// in the order in which they are provided in the TemplateConfig
-				// definitions. If we inserted commands into a map, we would lose that
-				// relative ordering and people would be unhappy.
-				if c := templateConfig.Exec.Command; !c.Empty() {
-					existing := findCommand(templateConfig, runCtx.commands)
-					if existing != nil {
-						log.Printf("[DEBUG] (runner) skipping command %q from %s (already appended from %s)",
-							c, templateConfig.Display(), existing.Display())
-					} else {
-						log.Printf("[DEBUG] (runner) appending command %q from %s",
-							c, templateConfig.Display())
-						runCtx.commands = append(runCtx.commands, templateConfig)
-					}
-				}
-			}
-		}
+	// WouldRender is also true when the file has the same contents and the program
+	// did not write it. Only a write starts the command.
+	renderTime := time.Now().UTC()
+	if rendered.WouldRender {
+		event.WouldRender = true
+		event.LastWouldRender = renderTime
 	}
+	if !rendered.DidRender {
+		return nil
+	}
+	log.Printf("[INFO] (runner) rendered %s", c.Display())
+	event.DidRender = true
+	event.LastDidRender = renderTime
+	event.Contents = rendered.Contents
+	if !r.dry {
+		runCtx.addCommand(c)
+	}
+	return nil
+}
 
-	return event, nil
+// writeFiles writes the files of the template function writeToFile. It does not
+// write them again when the writes are the same as the last time and the files
+// exist. So the flag "append" adds each text one time.
+func (r *Runner) writeFiles(id string, writes []template.FileWrite) error {
+	if len(writes) == 0 {
+		return nil
+	}
+	if r.dry {
+		for _, w := range writes {
+			if _, err := fmt.Fprintf(r.outStream, "> %s\n%s\n", w.Path, w.Contents); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	digest := template.DigestWrites(writes)
+	if r.fileWrites[id] == digest && template.FilesExist(writes) {
+		return nil
+	}
+	if err := template.WriteFiles(writes); err != nil {
+		return err
+	}
+	r.fileWrites[id] = digest
+	return nil
 }
 
 // init() creates the Runner's underlying data structures and returns an error
@@ -1161,72 +1157,63 @@ func (r *Runner) allTemplatesRendered() bool {
 	return true
 }
 
-// childEnv creates a map of environment variables for child processes to have
-// access to configurations in Miso Template's configuration.
-func (r *Runner) childEnv() []string {
-	m := make(map[string]string)
+// templateEnv gives the variables for the template function env. They have
+// priority over the environment of the program.
+func (r *Runner) templateEnv() []string {
+	return append(connectionEnv(r.config), r.customEnv()...)
+}
 
-	if config.StringPresent(r.config.Miso.Address) {
-		m["MISO_HTTP_ADDR"] = config.StringVal(r.config.Miso.Address)
+// commandEnv gives the environment of a command. The lists and pristine in the
+// env block apply to the connection variables, but not to the variables in
+// Runner.Env. A program that contains this package sets Runner.Env.
+func (r *Runner) commandEnv(c *config.EnvConfig) []string {
+	env := c.Copy()
+	env.Custom = append(r.customEnv(), env.Custom...)
+	return env.EnvWith(connectionEnv(r.config))
+}
+
+// customEnv gives the variables in Runner.Env, in the order of their names.
+func (r *Runner) customEnv() []string {
+	env := make([]string, 0, len(r.Env))
+	for name, value := range r.Env {
+		env = append(env, name+"="+value)
 	}
+	sort.Strings(env)
+	return env
+}
 
-	if config.BoolVal(r.config.Miso.Auth.Enabled) {
-		m["MISO_HTTP_AUTH"] = r.config.Miso.Auth.String()
+// connectionEnv gives the variables that configure the miso and bao commands in
+// the same way as this program. The variables contain no credentials. A command
+// can read a token from the environment of the program or from a token file.
+func connectionEnv(c *config.Config) []string {
+	miso, bao := c.Miso, c.OpenBao
+	optional := []struct {
+		name  string
+		value *string
+	}{
+		{"MISO_HTTP_ADDR", miso.Address},
+		{"MISO_HTTP_TOKEN_FILE", miso.TokenFile},
+		{"BAO_ADDR", bao.Address},
+		{"BAO_CLIENT_CERT", bao.SSL.Cert},
+		{"BAO_CLIENT_KEY", bao.SSL.Key},
+		{"BAO_CAPATH", bao.SSL.CaPath},
+		{"BAO_CACERT", bao.SSL.CaCert},
+		{"BAO_CACERT_BYTES", bao.SSL.CaCertBytes},
+		{"BAO_TLS_SERVER_NAME", bao.SSL.ServerName},
 	}
-
-	if config.StringPresent(r.config.Miso.Token) {
-		m["MISO_HTTP_TOKEN"] = config.StringVal(r.config.Miso.Token)
+	env := []string{
+		"MISO_HTTP_SSL=" + strconv.FormatBool(config.BoolVal(miso.SSL.Enabled)),
+		"MISO_HTTP_SSL_VERIFY=" + strconv.FormatBool(config.BoolVal(miso.SSL.Verify)),
 	}
-
-	if config.StringPresent(r.config.Miso.TokenFile) {
-		m["MISO_HTTP_TOKEN_FILE"] = config.StringVal(r.config.Miso.TokenFile)
+	for _, v := range optional {
+		if config.StringPresent(v.value) {
+			env = append(env, v.name+"="+config.StringVal(v.value))
+		}
 	}
-
-	m["MISO_HTTP_SSL"] = strconv.FormatBool(config.BoolVal(r.config.Miso.SSL.Enabled))
-	m["MISO_HTTP_SSL_VERIFY"] = strconv.FormatBool(config.BoolVal(r.config.Miso.SSL.Verify))
-
-	if config.StringPresent(r.config.OpenBao.Address) {
-		m["BAO_ADDR"] = config.StringVal(r.config.OpenBao.Address)
+	if !config.BoolVal(bao.SSL.Verify) {
+		env = append(env, "BAO_SKIP_VERIFY=true")
 	}
-
-	if !config.BoolVal(r.config.OpenBao.SSL.Verify) {
-		m["BAO_SKIP_VERIFY"] = "true"
-	}
-
-	if config.StringPresent(r.config.OpenBao.SSL.Cert) {
-		m["BAO_CLIENT_CERT"] = config.StringVal(r.config.OpenBao.SSL.Cert)
-	}
-
-	if config.StringPresent(r.config.OpenBao.SSL.Key) {
-		m["BAO_CLIENT_KEY"] = config.StringVal(r.config.OpenBao.SSL.Key)
-	}
-
-	if config.StringPresent(r.config.OpenBao.SSL.CaPath) {
-		m["BAO_CAPATH"] = config.StringVal(r.config.OpenBao.SSL.CaPath)
-	}
-
-	if config.StringPresent(r.config.OpenBao.SSL.CaCert) {
-		m["BAO_CACERT"] = config.StringVal(r.config.OpenBao.SSL.CaCert)
-	}
-
-	if config.StringPresent(r.config.OpenBao.SSL.CaCertBytes) {
-		m["BAO_CACERT_BYTES"] = config.StringVal(r.config.OpenBao.SSL.CaCertBytes)
-	}
-
-	if config.StringPresent(r.config.OpenBao.SSL.ServerName) {
-		m["BAO_TLS_SERVER_NAME"] = config.StringVal(r.config.OpenBao.SSL.ServerName)
-	}
-
-	// Append runner-supplied env (this is supplied programmatically).
-	for k, v := range r.Env {
-		m[k] = v
-	}
-
-	e := make([]string, 0, len(m))
-	for k, v := range m {
-		e = append(e, k+"="+v)
-	}
-	return e
+	return env
 }
 
 // storePid is used to write out a PID file to disk.

@@ -383,15 +383,13 @@ between them.
 | `preserve_on_empty` | If the text is empty, keep the contents of the file. The function still sets the owner and the mode. |
 
 ```golang
-{{ with key "app/cert" }}
-{{ . | writeToFile "/etc/app/cert.pem" "app" "app" "0644" }}{{ end }}
+{{ key "app/cert" | writeToFile "/etc/app/cert.pem" "app" "app" "0644" }}
+{{ key "app/ca" | writeToFile "/etc/app/cert.pem" "app" "app" "0644" "append,newline" }}
 ```
 
-> [!WARNING]
-> The program calls this function in each render, also before it has the data.
-> Then the text is empty, and the function writes an empty file. So always put
-> the function in a `with` block, as in the example. With `append`, each render
-> adds the text again.
+The program writes the files when it has all the data of the template, before it
+writes the destination. It writes them again only when one of the texts changes
+or when a file does not exist. So `append` does not add the same text again.
 
 The function does not write to a symbolic link, or to a directory that is a
 symbolic link.
@@ -405,8 +403,8 @@ symbolic link.
 {{ tree "app" | explode | toJSON | plugin "my-plugin" }}
 ```
 
-The program also runs the plugin in each render, so the plugin must accept empty
-data.
+The plugin runs only when the program has the data of all the functions before it
+in the template. Until then, `plugin` gives an empty text.
 
 ### `env`, `mustEnv` and `envOrDefault`
 

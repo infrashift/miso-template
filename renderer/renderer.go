@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	// DefaultFilePerms are the default file permissions for files rendered onto
-	// disk when a specific file permission has not already been specified.
-	DefaultFilePerms = 0o644
+	// DefaultFilePerms is the mode of a new file when the configuration does not
+	// give a mode. A rendered file can contain secrets, so only its owner can
+	// read it.
+	DefaultFilePerms = 0o600
 )
 
 var (
@@ -123,11 +124,9 @@ func Render(i *RenderInput) (*RenderResult, error) {
 // automatically with permissions 0755. To use a different permission, create
 // the directory first or use `chmod` in a Command.
 //
-// If the destination path exists, all attempts will be made to preserve the
-// existing file permissions. If those permissions cannot be read, an error is
-// returned. If the file does not exist, it will be created automatically with
-// permissions 0644. To use a different permission, create the destination file
-// first or use `chmod` in a Command.
+// If the destination exists and perms is zero, the new file has the mode of the
+// old file. If the destination does not exist and perms is zero, the new file has
+// the mode DefaultFilePerms.
 //
 // If no errors occur, the Tempfile is "renamed" (moved) to the destination
 // path.

@@ -2321,6 +2321,15 @@ func TestTemplate_error_explodeMap_noOracle(t *testing.T) {
 	require.NotContains(t, err.Error(), "s3cr3tVICTIM-PASSWORD")
 }
 
+// executeAndWrite renders a template and writes the files of writeToFile.
+func executeAndWrite(tpl *Template) (*ExecuteResult, error) {
+	result, err := tpl.Execute(nil)
+	if err != nil {
+		return nil, err
+	}
+	return result, WriteFiles(result.Writes)
+}
+
 func Test_writeToFile(t *testing.T) {
 	// Use current user and its primary group for input
 	currentUser, err := user.Current()
@@ -2491,7 +2500,7 @@ func Test_writeToFile(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			a, err := tpl.Execute(nil)
+			a, err := executeAndWrite(tpl)
 			if (err != nil) != tc.wantErr {
 				t.Errorf("writeToFile() error = %v, wantErr %v", err, tc.wantErr)
 				return
@@ -2569,7 +2578,7 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = tpl.Execute(nil); err != nil {
+		if _, err = executeAndWrite(tpl); err != nil {
 			t.Fatal(err)
 		}
 
@@ -2603,7 +2612,7 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = tpl.Execute(nil); err != nil {
+		if _, err = executeAndWrite(tpl); err != nil {
 			t.Fatal(err)
 		}
 
@@ -2626,7 +2635,7 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = tpl.Execute(nil); err != nil {
+		if _, err = executeAndWrite(tpl); err != nil {
 			t.Fatal(err)
 		}
 
@@ -2649,7 +2658,7 @@ func Test_writeToFile_preserve_on_empty(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = tpl.Execute(nil); err != nil {
+		if _, err = executeAndWrite(tpl); err != nil {
 			t.Fatal(err)
 		}
 
@@ -2682,7 +2691,7 @@ func Test_writeToFile_symlink_rejection(t *testing.T) {
 		tmplStr := fmt.Sprintf(`{{ "data" | writeToFile %q "" "" "0644" }}`, destPath)
 		tpl, err := NewTemplate(&NewTemplateInput{Contents: tmplStr})
 		require.NoError(t, err)
-		_, err = tpl.Execute(nil)
+		_, err = executeAndWrite(tpl)
 		return err
 	}
 
@@ -2747,7 +2756,7 @@ func Test_writeToFile_symlink_rejection(t *testing.T) {
 		tmplStr := fmt.Sprintf(`{{ "data" | writeToFile %q "" "" "0644" "append" }}`, symlinkPath)
 		tpl, err := NewTemplate(&NewTemplateInput{Contents: tmplStr})
 		require.NoError(t, err)
-		_, err = tpl.Execute(nil)
+		_, err = executeAndWrite(tpl)
 		require.Error(t, err, "writeToFile with append flag should refuse to write through a symlink")
 		require.Contains(t, err.Error(), "refusing to write to symlink")
 

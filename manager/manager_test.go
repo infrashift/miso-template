@@ -35,6 +35,10 @@ func TestMain(m *testing.M) {
 		log.Fatal(fmt.Errorf("failed to start miso server: %w", err))
 	}
 	testMiso = miso
+	if err = test.WaitForMisoLeader(testMiso.HTTPAddr); err != nil {
+		test.StopMiso(testMiso)
+		log.Fatal(err)
+	}
 
 	misoConfig := config.DefaultMisoConfig()
 	misoConfig.Address = &testMiso.HTTPAddr

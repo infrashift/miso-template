@@ -52,9 +52,8 @@ Show the result, but write no file and run no command:
 miso-template -template "/tmp/template.ctmpl:/tmp/result" -once -dry
 ```
 
-Find errors in the syntax of a template. This does not ask a server for data. But
-it runs the functions `plugin` and `writeToFile`, so do not use it with a
-template that you do not trust:
+Find errors in the syntax of a template. This does not ask a server for data. It
+starts no plugin and writes no file:
 
 ```shell
 miso-template -template "/tmp/template.ctmpl:/tmp/result" -parse-only
@@ -108,7 +107,8 @@ values.
 # again. An empty string disables it.
 reload_signal = "SIGHUP"
 
-# The signal that stops the program. An empty string disables it.
+# The signal that stops the program. With SIGINT, SIGTERM also stops it. An empty
+# string disables both.
 kill_signal = "SIGINT"
 
 # The maximum age of data from a server that is not the leader. With a larger
@@ -314,8 +314,8 @@ template {
   create_dest_dirs = true
 
   # The mode of the file. The default is the mode of the old file. If there is
-  # no old file, the default is 0644. Set this for a file with secrets.
-  perms = 0600
+  # no old file, the default is 0600, and only the owner can read the file.
+  perms = 0640
 
   # The owner and the group: a name or a number. The default is the owner of the
   # old file. If there is no old file, the default is the user of the program.
@@ -426,10 +426,8 @@ exec {
 }
 ```
 
-> [!WARNING]
-> The `env` block does not apply to the variables that the program makes from the
-> `miso` and `openbao` blocks. The child process always gets them, also the
-> token in `MISO_HTTP_TOKEN`. See [Commands](commands.md#environment).
+The program also gives the variables of the [connection](commands.md#environment)
+to the child process. The lists and `pristine` apply to these variables too.
 
 ## Environment variables
 

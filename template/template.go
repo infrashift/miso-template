@@ -234,6 +234,9 @@ type ExecuteInput struct {
 	// Config is a copy of the configuration of the Runner. Some functions read
 	// values from it.
 	Config *config.Config
+
+	// ParseOnly makes sure that the template starts no plugin.
+	ParseOnly bool
 }
 
 // ExecuteResult is the result of the template execution.
@@ -246,6 +249,10 @@ type ExecuteResult struct {
 
 	// Output is the rendered result.
 	Output []byte
+
+	// Writes is the list of the files that the template writes with writeToFile.
+	// Give it to WriteFiles when the template has all its data.
+	Writes []FileWrite
 }
 
 // Execute evaluates this template in the provided context.
@@ -255,6 +262,7 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 	}
 
 	var used, missing dep.Set
+	var writes []FileWrite
 
 	tmpl := template.New("")
 	tmpl.Delims(t.leftDelim, t.rightDelim)
@@ -270,6 +278,8 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 		sandboxPath:      t.sandboxPath,
 		destination:      t.destination,
 		config:           i.Config,
+		writes:           &writes,
+		parseOnly:        i.ParseOnly,
 	}))
 
 	if t.errMissingKey {
@@ -293,6 +303,7 @@ func (t *Template) Execute(i *ExecuteInput) (*ExecuteResult, error) {
 		Used:    &used,
 		Missing: &missing,
 		Output:  b.Bytes(),
+		Writes:  writes,
 	}, nil
 }
 
@@ -393,6 +404,8 @@ type funcMapInput struct {
 	used             *dep.Set
 	missing          *dep.Set
 	config           *config.Config
+	writes           *[]FileWrite
+	parseOnly        bool
 }
 
 // funcMap is the map of template functions to their respective functions.
@@ -461,7 +474,7 @@ func funcMap(i *funcMapInput) template.FuncMap {
 		"parseJSON":             parseJSON,
 		"parseUint":             parseUint,
 		"parseYAML":             parseYAML,
-		"plugin":                plugin,
+		"plugin":                i.plugin,
 		"regexReplaceAll":       regexReplaceAll,
 		"regexMatch":            regexMatch,
 		"replaceAll":            replaceAll,
@@ -482,7 +495,7 @@ func funcMap(i *funcMapInput) template.FuncMap {
 		"splitToMap":            splitToMap,
 		"byMeta":                byMeta,
 		"sockaddr":              sockaddr,
-		"writeToFile":           writeToFile,
+		"writeToFile":           i.writeToFile,
 
 		// Math functions
 		"add":      add,

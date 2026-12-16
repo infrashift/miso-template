@@ -18,7 +18,7 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 | 1 | Done (2026-12-16) | Build, gates, wiki and CI workflow ([ADR-0005](/decisions/adr-0005-build-system-quality-gates-and-releases--01a27fb4490e.md)). Remove the HashiCorp pipeline and its Dependabot configuration. Phase 3 adds a new Dependabot configuration. |
 | 2 | Done (2026-12-16) | Correct the reachable vulnerability. Update the modules. Make `zmake ci` fail on a reachable vulnerability. |
 | 3 | Done (2026-12-16) | Change the name ([ADR-0002](/decisions/adr-0002-name-and-command--01a27fb448fe.md)). Use OpenBao ([ADR-0003](/decisions/adr-0003-openbao-replaces-vault--01a27fb44903.md)) and OpenMiso ([ADR-0007](/decisions/adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md)). Remove the Nomad functions ([ADR-0004](/decisions/adr-0004-remove-the-nomad-functions--01a27fb44909.md)). Write the documents in STE. |
-| 4 | Next | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
+| 4 | In progress | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
 | 5 | Open | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
 | 6 | Open | Use the fork in OpenRonin. |
 
@@ -31,3 +31,9 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 3. Done: use OpenMiso. The tests also use its namespaces and partitions.
 4. Done: change the module path, the command and the version number.
 5. Done: write the documents in STE. The examples of the documents ran against OpenMiso and OpenBao servers. NGINX, HAProxy, Apache httpd and Varnish did not run, only their templates.
+
+## Steps of phase 4
+
+1. Done: `writeToFile` and `plugin` wait for the data. A command gets no credentials from the configuration. `SIGTERM` stops the program. A new file has the mode 0600.
+2. Next: correct the other open problems of the [Bug register](/bugs/bug-register--01a27fb4491f.md).
+3. CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)).

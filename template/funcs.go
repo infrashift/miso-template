@@ -15,7 +15,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -1182,6 +1181,16 @@ func parseYAML(s string) (interface{}, error) {
 	return data, nil
 }
 
+// plugin is the template function plugin. The plugin runs only when the queries
+// before it have data. Without the data, its arguments are not correct. Then the
+// function gives an empty text, and the program renders the template again later.
+func (i *funcMapInput) plugin(name string, args ...string) (string, error) {
+	if i.parseOnly || i.missing.Len() > 0 {
+		return "", nil
+	}
+	return plugin(name, args...)
+}
+
 // plugin executes a subprocess as the given command string. It is assumed the
 // resulting command returns JSON which is then parsed and returned as the
 // value for use in the template.
@@ -1801,174 +1810,6 @@ func hmacSHA256Hex(message, key string) (string, error) {
 	h := hmac.New(sha256.New, []byte(key))
 	h.Write([]byte(message))
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// writeToFile writes the content to a file with permissions, username (or UID), group name (or GID),
-// and optional flags to select appending mode or add a newline.
-//
-// The username and group name fields can be left blank to default to the current user and group.
-//
-// For example:
-//
-//	key "my/key/path" | writeToFile "/my/file/path.txt" "" "" "0644"
-//	key "my/key/path" | writeToFile "/my/file/path.txt" "100" "1000" "0644"
-//	key "my/key/path" | writeToFile "/my/file/path.txt" "my-user" "my-group" "0644"
-//	key "my/key/path" | writeToFile "/my/file/path.txt" "my-user" "my-group" "0644" "append"
-//	key "my/key/path" | writeToFile "/my/file/path.txt" "my-user" "my-group" "0644" "append,newline"
-func writeToFile(path, username, groupName, permissions string, args ...string) (string, error) {
-	// Parse arguments
-	flags := ""
-	if len(args) == 2 {
-		flags = args[0]
-	}
-	content := args[len(args)-1]
-
-	p_u, err := strconv.ParseUint(permissions, 8, 32)
-	if err != nil {
-		return "", err
-	}
-	perm := os.FileMode(p_u)
-
-	// Validate the write path to prevent symlink redirection attacks.
-	//
-	// os.Lstat does not follow the final path component, so it reveals whether
-	// that component is itself a symlink. We check both the immediate parent
-	// directory and the final file component:
-	//   - parent directory symlink: e.g. /secrets -> /attacker/ redirects the
-	//     write to /attacker/cert.key.
-	//   - final component symlink: e.g. /secrets/cert.key -> /etc/backdoor
-	//     overwrites an unintended file.
-	// Note: symlinks in ancestor directories above the direct parent are not
-	// checked here because writeToFile has no sandbox boundary to enforce, and
-	// checking every ancestor would produce false positives for OS-managed
-	// symlinks (e.g. /var -> /private/var on macOS).
-	cleanPath := filepath.Clean(path)
-	dirPath := filepath.Dir(cleanPath)
-
-	if _, err := os.Stat(dirPath); os.IsNotExist(err) {
-		if err := os.MkdirAll(dirPath, os.ModePerm); err != nil {
-			return "", err
-		}
-	} else if err != nil {
-		return "", err
-	}
-
-	dirInfo, err := os.Lstat(dirPath)
-	if err != nil {
-		return "", fmt.Errorf("writeToFile: failed to stat directory %q: %w", dirPath, err)
-	}
-	if dirInfo.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("writeToFile: refusing to write through symlinked directory in path %q", path)
-	}
-
-	resolvedPath := filepath.Join(dirPath, filepath.Base(cleanPath))
-	fi, lErr := os.Lstat(resolvedPath)
-	if lErr != nil && !os.IsNotExist(lErr) {
-		return "", fmt.Errorf("writeToFile: failed to stat %q: %w", resolvedPath, lErr)
-	}
-	if lErr == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("writeToFile: refusing to write to symlink %q", path)
-	}
-
-	// Write to file. O_NOFOLLOW makes the open fail if the final path component
-	// is a symlink, closing the TOCTOU window between the symlink pre-check
-	// above and the open below (no-op on Windows, which lacks O_NOFOLLOW).
-	var f *os.File
-	shouldAppend := strings.Contains(flags, "append")
-	shouldPreserveOnEmpty := strings.Contains(flags, "preserve_on_empty")
-
-	// With preserve_on_empty and empty content, open the file without O_TRUNC
-	// to keep its content (VAULT-38287).
-	// The newline flag is intentionally not applied when content is empty and
-	// preserve_on_empty is set — a "\n"-only write should not bypass the guard.
-	// In all cases we open via O_NOFOLLOW so the fd-based chown/chmod below
-	// remains protected against symlink races.
-	preserveContent := shouldPreserveOnEmpty && content == "" &&
-		func() bool {
-			existing, err := os.ReadFile(resolvedPath)
-			return err == nil && len(existing) > 0
-		}()
-
-	if shouldAppend {
-		f, err = os.OpenFile(resolvedPath, os.O_APPEND|os.O_WRONLY|os.O_CREATE|openNoFollow, perm)
-		if err != nil {
-			return "", err
-		}
-	} else if preserveContent {
-		// Open without O_TRUNC — content stays intact, fd used for chown/chmod.
-		f, err = os.OpenFile(resolvedPath, os.O_RDWR|openNoFollow, perm)
-		if err != nil {
-			return "", err
-		}
-	} else {
-		f, err = os.OpenFile(resolvedPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC|openNoFollow, perm)
-		if err != nil {
-			return "", err
-		}
-	}
-	defer f.Close()
-
-	if !preserveContent {
-		writingContent := []byte(content)
-		shouldAddNewLine := strings.Contains(flags, "newline")
-		if shouldAddNewLine {
-			writingContent = append(writingContent, []byte("\n")...)
-		}
-		if _, err = f.Write(writingContent); err != nil {
-			return "", err
-		}
-	}
-
-	// Change ownership and permissions
-	var uid int
-	var gid int
-	if err != nil {
-		return "", err
-	}
-
-	if username == "" {
-		uid = os.Getuid()
-	} else {
-		var convErr error
-		u, err := user.Lookup(username)
-		if err != nil {
-			// Check if username string is already a UID
-			uid, convErr = strconv.Atoi(username)
-			if convErr != nil {
-				return "", err
-			}
-		} else {
-			uid, _ = strconv.Atoi(u.Uid)
-		}
-	}
-
-	if groupName == "" {
-		gid = os.Getgid()
-	} else {
-		var convErr error
-		g, err := user.LookupGroup(groupName)
-		if err != nil {
-			gid, convErr = strconv.Atoi(groupName)
-			if convErr != nil {
-				return "", err
-			}
-		} else {
-			gid, _ = strconv.Atoi(g.Gid)
-		}
-	}
-
-	// Operate on the open file descriptor so ownership and permissions always
-	// target the file we opened, even if the path is swapped after the open.
-	if username != "" || groupName != "" {
-		if err = f.Chown(uid, gid); err != nil {
-			return "", err
-		}
-	}
-	if err = f.Chmod(perm); err != nil {
-		return "", err
-	}
-
-	return "", nil
 }
 
 func spewSdump(args ...interface{}) (string, error) {
