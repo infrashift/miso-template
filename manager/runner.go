@@ -1108,7 +1108,7 @@ func (r *Runner) templateConfigFor(tmpl *template.Template) *config.TemplateConf
 // of TemplateConfig represented by the template ID
 func (r *Runner) TemplateConfigMapping() map[string][]*config.TemplateConfig {
 	// this method is primarily used to support embedding consul-template
-	// in other applications (ex. Nomad)
+	// in other applications (for example, OpenRonin)
 	m := make(map[string][]*config.TemplateConfig)
 
 	for _, tmpl := range r.templates {
@@ -1446,32 +1446,6 @@ func NewClientSet(c *config.Config) (*dep.ClientSet, error) {
 		return nil, fmt.Errorf("runner: %s", err)
 	}
 
-	if err := clients.CreateNomadClient(&dep.CreateNomadClientInput{
-		Address:                      config.StringVal(c.Nomad.Address),
-		Namespace:                    config.StringVal(c.Nomad.Namespace),
-		Token:                        config.StringVal(c.Nomad.Token),
-		AuthUsername:                 config.StringVal(c.Nomad.AuthUsername),
-		AuthPassword:                 config.StringVal(c.Nomad.AuthPassword),
-		SSLEnabled:                   config.BoolVal(c.Nomad.SSL.Enabled),
-		SSLVerify:                    config.BoolVal(c.Nomad.SSL.Verify),
-		SSLCert:                      config.StringVal(c.Nomad.SSL.Cert),
-		SSLKey:                       config.StringVal(c.Nomad.SSL.Key),
-		SSLCACert:                    config.StringVal(c.Nomad.SSL.CaCert),
-		SSLCAPath:                    config.StringVal(c.Nomad.SSL.CaPath),
-		ServerName:                   config.StringVal(c.Nomad.SSL.ServerName),
-		TransportCustomDialer:        c.Nomad.Transport.CustomDialer,
-		TransportDialKeepAlive:       config.TimeDurationVal(c.Nomad.Transport.DialKeepAlive),
-		TransportDialTimeout:         config.TimeDurationVal(c.Nomad.Transport.DialTimeout),
-		TransportDisableKeepAlives:   config.BoolVal(c.Nomad.Transport.DisableKeepAlives),
-		TransportIdleConnTimeout:     config.TimeDurationVal(c.Nomad.Transport.IdleConnTimeout),
-		TransportMaxIdleConns:        config.IntVal(c.Nomad.Transport.MaxIdleConns),
-		TransportMaxIdleConnsPerHost: config.IntVal(c.Nomad.Transport.MaxIdleConnsPerHost),
-		TransportMaxConnsPerHost:     config.IntVal(c.Nomad.Transport.MaxConnsPerHost),
-		TransportTLSHandshakeTimeout: config.TimeDurationVal(c.Nomad.Transport.TLSHandshakeTimeout),
-	}); err != nil {
-		return nil, fmt.Errorf("runner: %s", err)
-	}
-
 	return clients, nil
 }
 
@@ -1493,6 +1467,5 @@ func newWatcher(c *config.Config, clients *dep.ClientSet) *watch.Watcher {
 		RetryFuncDefault: nil,
 		RetryFuncVault:   watch.RetryFunc(c.Vault.Retry.RetryFunc()),
 		VaultToken:       clients.Vault().Token(),
-		RetryFuncNomad:   watch.RetryFunc(c.Nomad.Retry.RetryFunc()),
 	})
 }

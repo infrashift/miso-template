@@ -18,7 +18,7 @@ The rows come from a review of the code on 2026-12-16. No test proves a row unti
 | A new rendered file has the mode 0644, so each user of the computer can read its secrets. | `renderer/renderer.go` | 2 | open, phase 4 |
 | `writeToFile` can write each file that the process can write. `sandbox_path` applies only to `file`. | `template/funcs.go` | 2 | open, phase 4 |
 | `plugin` can start each program. A configuration must block it by name. | `template/funcs.go` | 2 | open, phase 4 |
-| With deduplication, the values of Nomad variables go to the Consul KV store. | `dependency/nomad_var_get.go`, `manager/dedup.go` | 2 | open, phase 3 removes it |
+| With deduplication, the values of Nomad variables go to the Consul KV store. | `dependency/nomad_var_get.go`, `manager/dedup.go` | 2 | closed in phase 3: the Nomad functions are gone |
 | Each command that the program starts gets the Consul token in its environment. | `manager/runner.go` | 3 | open, phase 4 |
 | The owner of a rendered file changes after the file is in place. For a short time, the file has the wrong owner. | `renderer/renderer.go` | 4 | open, phase 4 |
 | The file query opens its path again after the sandbox check. A symbolic link can replace the file between the two steps. | `dependency/file.go` | 4 | open, phase 4 |

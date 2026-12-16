@@ -14,9 +14,9 @@ tools="${TOOLS:-$root/.tools}"
 gotestsum_cmd="${GOTESTSUM:-$tools/bin/gotestsum}"
 [[ $# -gt 0 ]] || set -- ./...
 
-# The tests start the consul, vault and nomad binaries that they find on PATH.
+# The tests start the consul and vault binaries that they find on PATH.
 # Put the pinned test servers first, so that the tests never run other ones.
-for srv in consul vault nomad; do
+for srv in consul vault; do
   [[ -x "$tools/bin/$srv" ]] || { echo "$srv is missing: run 'zmake tools-install' first" >&2; exit 2; }
 done
 export PATH="$tools/bin:$PATH"

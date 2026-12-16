@@ -858,10 +858,6 @@ func byPort(in interface{}) (map[int][]interface{}, error) {
 		for _, s := range typed {
 			m[s.Port] = append(m[s.Port], s)
 		}
-	case []*dep.NomadService:
-		for _, s := range typed {
-			m[s.Port] = append(m[s.Port], s)
-		}
 	default:
 		return nil, fmt.Errorf("byPort: wrong argument type %T", in)
 	}
@@ -892,18 +888,6 @@ func byTag(in interface{}) (map[string][]interface{}, error) {
 			}
 		}
 	case []*dep.HealthService:
-		for _, s := range typed {
-			for _, t := range s.Tags {
-				m[t] = append(m[t], s)
-			}
-		}
-	case []*dep.NomadServicesSnippet:
-		for _, s := range typed {
-			for _, t := range s.Tags {
-				m[t] = append(m[t], s)
-			}
-		}
-	case []*dep.NomadService:
 		for _, s := range typed {
 			for _, t := range s.Tags {
 				m[t] = append(m[t], s)

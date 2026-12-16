@@ -377,14 +377,6 @@ func redactinator(used *dep.Set, b *Brain, err error) error {
 				collect(leaf.PrivateKeyPEM)
 				collect(leaf.CertPEM)
 			}
-			if nVar, ok := data.(*dep.NomadVarItems); ok {
-				for _, v := range nVar.Values() {
-					// Route through collect so empty values are skipped;
-					// registering "" would make strings.NewReplacer insert
-					// "[redacted]" between every character of the error.
-					collect(v)
-				}
-			}
 		}
 	}
 	return errors.New(strings.NewReplacer(pairs...).Replace(err.Error()))
@@ -407,14 +399,6 @@ type funcMapInput struct {
 // funcMap is the map of template functions to their respective functions.
 func funcMap(i *funcMapInput) template.FuncMap {
 	var scratch Scratch
-
-	// Get the Nomad default namespace from the client config
-	// this is done here rather than in the function to prevent an
-	// import cycle between the dependency and config packages
-	nomadNS := "default"
-	if i.config != nil && i.config.Nomad != nil && *(i.config.Nomad).Namespace != "" {
-		nomadNS = *(i.config.Nomad).Namespace
-	}
 
 	r := template.FuncMap{
 		// API functions
@@ -441,14 +425,6 @@ func funcMap(i *funcMapInput) template.FuncMap {
 		"caRoots":          connectCARootsFunc(i.brain, i.used, i.missing),
 		"caLeaf":           connectLeafFunc(i.brain, i.used, i.missing),
 		"pkiCert":          pkiCertFunc(i.brain, i.used, i.missing, i.destination),
-
-		// Nomad Functions.
-		"nomadServices":    nomadServicesFunc(i.brain, i.used, i.missing),
-		"nomadService":     nomadServiceFunc(i.brain, i.used, i.missing),
-		"nomadVarList":     nomadVariablesFunc(i.brain, i.used, i.missing, nomadNS, true),
-		"nomadVarListSafe": nomadSafeVariablesFunc(i.brain, i.used, i.missing, nomadNS),
-		"nomadVar":         nomadVariableItemsFunc(i.brain, i.used, i.missing, nomadNS),
-		"nomadVarExists":   nomadVariableExistsFunc(i.brain, i.used, i.missing, nomadNS),
 
 		// Scratch
 		"scratch": func() *Scratch { return &scratch },

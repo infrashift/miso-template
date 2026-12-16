@@ -17,9 +17,17 @@ The project owner accepted this plan on 2026-12-16. All work is local. Ask the p
 |---|---|---|
 | 1 | Done (2026-12-16) | Build, gates, wiki and CI workflow ([ADR-0005](/decisions/adr-0005-build-system-quality-gates-and-releases--01a27fb4490e.md)). Remove the HashiCorp pipeline and the Dependabot configuration. |
 | 2 | Done (2026-12-16) | Correct the reachable vulnerability. Update the modules. Make `zmake ci` fail on a reachable vulnerability. |
-| 3 | Next | Change the name ([ADR-0002](/decisions/adr-0002-name-and-command--01a27fb448fe.md)). Use OpenBao ([ADR-0003](/decisions/adr-0003-openbao-replaces-vault--01a27fb44903.md)) and OpenMiso ([ADR-0007](/decisions/adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md)). Remove the Nomad functions ([ADR-0004](/decisions/adr-0004-remove-the-nomad-functions--01a27fb44909.md)). Write the documents in STE. |
+| 3 | In progress | Change the name ([ADR-0002](/decisions/adr-0002-name-and-command--01a27fb448fe.md)). Use OpenBao ([ADR-0003](/decisions/adr-0003-openbao-replaces-vault--01a27fb44903.md)) and OpenMiso ([ADR-0007](/decisions/adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md)). Remove the Nomad functions ([ADR-0004](/decisions/adr-0004-remove-the-nomad-functions--01a27fb44909.md)). Write the documents in STE. |
 | 4 | Open | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
 | 5 | Open | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
 | 6 | Open | Use the fork in OpenRonin. |
 
 [ADR-0001](/decisions/adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) has the license policy.
+
+## Steps of phase 3
+
+1. Done: remove the Nomad functions, the `nomad` block and the Nomad client.
+2. Next: use OpenBao. The program ignores the `VAULT_*` variables.
+3. Use OpenMiso.
+4. Change the module path, the command and the version number.
+5. Write the documents in STE.

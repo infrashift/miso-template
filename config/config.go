@@ -92,9 +92,6 @@ type Config struct {
 	// Vault is the configuration for connecting to a vault server.
 	Vault *VaultConfig `mapstructure:"vault"`
 
-	// Nomad is the configuration for connecting to a Nomad agent.
-	Nomad *NomadConfig `mapstructure:"nomad"`
-
 	// Wait is the quiescence timers.
 	Wait *WaitConfig `mapstructure:"wait"`
 
@@ -195,10 +192,6 @@ func (c *Config) Copy() *Config {
 	o.ErrOnFailedLookup = c.ErrOnFailedLookup
 	o.BlockQueryWaitTime = c.BlockQueryWaitTime
 
-	if c.Nomad != nil {
-		o.Nomad = c.Nomad.Copy()
-	}
-
 	o.RendererFunc = c.RendererFunc
 	o.ReaderFunc = c.ReaderFunc
 
@@ -291,10 +284,6 @@ func (c *Config) Merge(o *Config) *Config {
 		r.ErrOnFailedLookup = o.ErrOnFailedLookup
 	}
 
-	if o.Nomad != nil {
-		r.Nomad = r.Nomad.Merge(o.Nomad)
-	}
-
 	if o.RendererFunc != nil {
 		r.RendererFunc = o.RendererFunc
 	}
@@ -331,9 +320,6 @@ func Parse(s string) (*Config, error) {
 		"exec",
 		"exec.env",
 		"log_file",
-		"nomad",
-		"nomad.ssl",
-		"nomad.transport",
 		"ssl",
 		"syslog",
 		"vault",
@@ -559,7 +545,6 @@ func DefaultConfig() *Config {
 		DefaultDelims: DefaultDefaultDelims(),
 		Exec:          DefaultExecConfig(),
 		FileLog:       DefaultLogFileConfig(),
-		Nomad:         DefaultNomadConfig(),
 		Syslog:        DefaultSyslogConfig(),
 		Templates:     DefaultTemplateConfigs(),
 		Vault:         DefaultVaultConfig(),
@@ -623,11 +608,6 @@ func (c *Config) Finalize() {
 		c.FileLog = DefaultLogFileConfig()
 	}
 	c.FileLog.Finalize()
-
-	if c.Nomad == nil {
-		c.Nomad = DefaultNomadConfig()
-	}
-	c.Nomad.Finalize()
 
 	if c.Syslog == nil {
 		c.Syslog = DefaultSyslogConfig()

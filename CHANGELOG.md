@@ -34,6 +34,10 @@ CalVer number.
 
 ### Removed
 
+- The template functions `nomadService`, `nomadServices`, `nomadVar`,
+  `nomadVarExists`, `nomadVarList` and `nomadVarListSafe`, and the `nomad`
+  configuration block. A template or a configuration that uses them gives an
+  error.
 - The HashiCorp release pipeline, the HashiCorp GitHub workflows and the
   Dependabot configuration.
 

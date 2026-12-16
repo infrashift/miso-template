@@ -258,19 +258,6 @@ func Test_byPort(t *testing.T) {
 			wantErr: nil,
 		},
 		{
-			name: "NomadService",
-			services: []*dep.NomadService{
-				{Port: 8080, ID: "svcA"},
-				{Port: 8080, ID: "svcB"},
-				{Port: 9090, ID: "svcC"},
-			},
-			wantGroupIDs: map[int][]string{
-				8080: {"svcA", "svcB"},
-				9090: {"svcC"},
-			},
-			wantErr: nil,
-		},
-		{
 			name:         "empty",
 			services:     []*dep.HealthService{},
 			wantGroupIDs: map[int][]string{},
@@ -301,8 +288,6 @@ func Test_byPort(t *testing.T) {
 					case *dep.HealthService:
 						gotGroupIDs[port] = append(gotGroupIDs[port], tService.ID)
 					case *dep.CatalogService:
-						gotGroupIDs[port] = append(gotGroupIDs[port], tService.ID)
-					case *dep.NomadService:
 						gotGroupIDs[port] = append(gotGroupIDs[port], tService.ID)
 					}
 				}

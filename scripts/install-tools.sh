@@ -137,7 +137,7 @@ install_one() {
       v="$(lock WHAC_VERSION)"
       release whac WHAC_SHA256 "$gh_url/infrashift/whac-a-leak/releases/download/$v/whac_${v#v}_linux_amd64.tar.gz" \
         whac.tgz "whac_${v#v}_linux_amd64/whac" ;;
-    consul | vault | nomad)
+    consul | vault)
       v="$(lock "${1^^}_VERSION")"
       release "$1" "${1^^}_SHA256" "$hc_url/$1/$v/$1_${v}_linux_amd64.zip" "$1.zip" "$1" ;;
     govulncheck) go_tool govulncheck GOVULNCHECK_VERSION golang.org/x/vuln/cmd/govulncheck ;;
@@ -149,7 +149,7 @@ install_one() {
 }
 
 all=(zmake go golangci-lint shellcheck okfw semscope lexiscope whac govulncheck gotestsum
-  consul vault nomad)
+  consul vault)
 if [[ $# -eq 0 ]]; then
   set -- "${all[@]}"
 fi

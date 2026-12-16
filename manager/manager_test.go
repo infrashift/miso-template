@@ -41,7 +41,6 @@ func TestMain(m *testing.M) {
 	clients, err := NewClientSet(&config.Config{
 		Consul: consulConfig,
 		Vault:  config.DefaultVaultConfig(),
-		Nomad:  config.DefaultNomadConfig(),
 	})
 	if err != nil {
 		testConsul.Stop()
