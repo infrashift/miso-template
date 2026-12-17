@@ -5,8 +5,6 @@ package manager_test
 
 import (
 	"fmt"
-	"io"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -19,9 +17,6 @@ import (
 // demonstrate the dependencies, polling, and rerendering features available in
 // the manager
 func Example() {
-	// The program uses the standard logger. This example does not show the log.
-	log.SetOutput(io.Discard)
-
 	// Define a template
 	tmpl := `{{ "foo\nbar\n" | split "\n" | toJSONPretty }}`
 
@@ -51,7 +46,7 @@ func Example() {
 	cfg.Finalize()                                // Finalize the miso-template configuration
 
 	// Instantiate a runner with the config and with `dry` == false
-	runner, err := manager.NewRunner(cfg, false)
+	runner, err := manager.NewRunner(cfg, false, nil) // A nil logger writes no log.
 	if err != nil {
 		fmt.Printf("[ERROR] %s\n", err.Error())
 		return

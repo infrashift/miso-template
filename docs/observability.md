@@ -7,7 +7,7 @@ a file or to syslog.
 
 Set the level with `-log-level`, with `log_level` in the configuration, or with
 the variable `MISO_TEMPLATE_LOG_LEVEL`. The levels are `trace`, `debug`, `info`,
-`warn` and `err`. The default is `warn`.
+`warn` and `err`. `error` is the same as `err`. The default is `warn`.
 
 ```shell
 miso-template -log-level debug -template "in.tpl:out.txt"
@@ -15,6 +15,21 @@ miso-template -log-level debug -template "in.tpl:out.txt"
 
 Use `debug` to find a problem. It shows each query, and it shows the templates
 that the program writes.
+
+## Log format
+
+Each line has the text format of the Go package `log/slog`. The line has the
+time, the level, the message and attributes. The attribute `component` tells
+which part of the program wrote the line, for example `runner`, `watcher`,
+`view`, `dependency` or `child`.
+
+```text
+time=2026-12-17T10:00:00.000-06:00 level=INFO msg=rendered component=runner template="\"in.tpl\" => \"out.txt\""
+```
+
+The levels in the lines are `TRACE`, `DEBUG`, `INFO`, `WARN` and `ERROR`. A
+line to syslog has no time, because syslog adds the time. The syslog priority
+contains the level.
 
 ## Log file
 

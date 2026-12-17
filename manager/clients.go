@@ -5,7 +5,7 @@ package manager
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/infrashift/miso-template/config"
 	dep "github.com/infrashift/miso-template/dependency"
@@ -13,9 +13,11 @@ import (
 )
 
 // NewClientSet makes the clients for OpenMiso and OpenBao. Each field of the
-// configuration must have a value: see config.Config.Finalize.
-func NewClientSet(c *config.Config) (*dep.ClientSet, error) {
-	clients := dep.NewClientSet()
+// configuration must have a value: see config.Config.Finalize. The clients and
+// the dependencies write their records to the logger. A nil logger writes no
+// record.
+func NewClientSet(c *config.Config, logger *slog.Logger) (*dep.ClientSet, error) {
+	clients := dep.NewClientSet(logger)
 	if err := clients.CreateMisoClient(misoInput(c.Miso)); err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
@@ -87,9 +89,10 @@ func openBaoInput(c *config.OpenBaoConfig) *dep.CreateOpenBaoClientInput {
 	}
 }
 
-// newWatcher creates a new watcher.
-func newWatcher(c *config.Config, clients *dep.ClientSet) *watch.Watcher {
-	log.Printf("[INFO] (runner) creating watcher")
+// newWatcher creates a new watcher. The watcher and its views write their
+// records to the logger.
+func newWatcher(c *config.Config, clients *dep.ClientSet, logger *slog.Logger) *watch.Watcher {
+	logger.Info("creating watcher", "component", "runner")
 
 	// RetryFuncDefault has no value. So the program does not try again to read a local
 	// file.
@@ -101,5 +104,6 @@ func newWatcher(c *config.Config, clients *dep.ClientSet) *watch.Watcher {
 		RetryFuncMiso:      watch.RetryFunc(c.Miso.Retry.RetryFunc()),
 		FailLookupErrors:   c.ErrOnFailedLookup,
 		RetryFuncOpenBao:   watch.RetryFunc(c.OpenBao.Retry.RetryFunc()),
+		Logger:             logger,
 	})
 }

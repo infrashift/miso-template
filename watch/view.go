@@ -4,8 +4,9 @@
 package watch
 
 import (
+	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"math/rand/v2"
 	"reflect"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/logging"
 )
 
 var errLookup = errors.New("lookup error") // semscope: allow(NASA-P10-06) a sentinel error
@@ -55,6 +57,11 @@ type View struct {
 
 	// stopCh is used to stop polling on this View
 	stopCh chan struct{}
+
+	// logger has the component "view" and the name of the dependency. logCtx is
+	// the context of the TRACE records, because the methods have no context.
+	logger *slog.Logger
+	logCtx context.Context
 }
 
 // NewViewInput is used as input to the NewView function.
@@ -83,11 +90,21 @@ type NewViewInput struct {
 	// RetryFunc is a function which dictates how this view should retry on
 	// upstream errors.
 	RetryFunc RetryFunc
+
+	// Logger gets the records of the view. If it is nil, the view uses the logger
+	// of Clients.
+	Logger *slog.Logger
 }
 
 // NewView constructs a new view with the given inputs.
 func NewView(i *NewViewInput) *View {
+	logger := i.Logger
+	if logger == nil {
+		logger = i.Clients.Logger()
+	}
 	return &View{
+		logger:             logger.With("component", "view", "dependency", i.Dependency.String()),
+		logCtx:             context.Background(),
 		dependency:         i.Dependency,
 		clients:            i.Clients,
 		blockQueryWaitTime: i.BlockQueryWaitTime,
@@ -142,17 +159,17 @@ func (v *View) poll(viewCh chan<- *View, errCh, serverErrCh chan<- error) {
 		var err error
 		select {
 		case <-v.stopCh:
-			log.Printf("[TRACE] (view) %s stopped", v.dependency)
+			v.trace("stopped")
 			return
 		case err = <-result:
 		}
 
 		switch {
 		case errors.Is(err, dep.ErrStopped):
-			log.Printf("[TRACE] (view) %s reported stop", v.dependency)
+			v.trace("the dependency reported a stop")
 			return
 		case err == nil:
-			log.Printf("[TRACE] (view) %s received data", v.dependency)
+			v.trace("received data")
 			if !send(v.stopCh, viewCh, v) || v.once {
 				return
 			}
@@ -175,10 +192,10 @@ func (v *View) waitForRetry(err error, serverErrCh chan<- error) bool {
 		return false
 	}
 	if !retry {
-		log.Printf("[ERR] (view) %s (exceeded maximum retries)", err)
+		v.logger.Error("exceeded the maximum number of retries", "error", err)
 		return false
 	}
-	log.Printf("[WARN] (view) %s (retry attempt %d after %q)", err, count+1, sleep)
+	v.logger.Warn("query failed: try again", "error", err, "attempt", count+1, "wait", sleep)
 	v.retries.Add(1)
 	return v.pause(sleep)
 }
@@ -191,7 +208,7 @@ func (v *View) reportEnd(err error, errCh chan<- error) {
 		return
 	}
 	if errors.Is(err, dep.ErrLeaseExpired) {
-		log.Printf("[WARN] (view) %s: the program does not renew the token again", v.dependency)
+		v.logger.Warn("the lease ended: the program does not renew the token again")
 		return
 	}
 	send(v.stopCh, errCh, err)
@@ -222,7 +239,7 @@ func (v *View) pause(d time.Duration) bool {
 // fetch asks the dependency for data until there is new data or an error. Only
 // one fetch can run for a view.
 func (v *View) fetch() error {
-	log.Printf("[TRACE] (view) %s starting fetch", v.dependency)
+	v.trace("start the fetch")
 	allowStale := v.maxStale != 0
 	first := true // There is no rate limit for the first query.
 
@@ -241,11 +258,11 @@ func (v *View) fetch() error {
 		}
 
 		// The server gave a response, also if the data is not new.
-		log.Printf("[TRACE] (view) %s marking successful data response", v.dependency)
+		v.trace("the server gave a response")
 		v.retries.Store(0)
 
 		if allowStale && rm.LastContact > v.maxStale {
-			log.Printf("[TRACE] (view) %s stale data (last contact exceeded max_stale)", v.dependency)
+			v.trace("stale data: the last contact is older than max_stale")
 			allowStale = false
 			continue
 		}
@@ -274,10 +291,10 @@ func (v *View) store(data any, rm *dep.ResponseMetadata) bool {
 	switch {
 	case rm.LastIndex == v.lastIndex:
 		// A query with a wait time gives the same index after its maximum time.
-		log.Printf("[TRACE] (view) %s no new data (index was the same)", v.dependency)
+		v.trace("no new data: the index is the same")
 		return false
 	case rm.LastIndex < v.lastIndex:
-		log.Printf("[TRACE] (view) %s had a lower index, resetting", v.dependency)
+		v.trace("the index is lower: start again from 0")
 		v.lastIndex = 0
 		return false
 	}
@@ -285,11 +302,11 @@ func (v *View) store(data any, rm *dep.ResponseMetadata) bool {
 
 	switch {
 	case v.receivedData && reflect.DeepEqual(data, v.data):
-		log.Printf("[TRACE] (view) %s no new data (contents were the same)", v.dependency)
+		v.trace("no new data: the contents are the same")
 		return false
 	case data == nil && rm.BlockOnNil:
 		// The object does not exist. Wait for it with the next query.
-		log.Printf("[TRACE] (view) %s asked for blocking query", v.dependency)
+		v.trace("no data: wait for the object with a blocking query")
 		return false
 	}
 	v.data = data
@@ -313,4 +330,9 @@ func rateLimiter(start time.Time) time.Duration {
 func (v *View) stop() {
 	v.dependency.Stop()
 	close(v.stopCh)
+}
+
+// trace writes a record of the view at the level TRACE.
+func (v *View) trace(msg string) {
+	logging.Trace(v.logCtx, v.logger, msg)
 }

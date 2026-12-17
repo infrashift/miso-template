@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
+
+	"github.com/infrashift/miso-template/logging"
 )
 
 const (
@@ -40,6 +42,9 @@ type RenderInput struct {
 	Path           string
 	Perms          os.FileMode
 	User, Group    string
+
+	// Logger gets the warnings of the render. A nil logger writes no record.
+	Logger *slog.Logger
 }
 
 // RenderResult is returned and stored. It contains the status of the render
@@ -114,7 +119,8 @@ func isCorrect(i *RenderInput, uid, gid int) (bool, error) {
 }
 
 // AtomicWrite writes the contents to a temporary file and then gives that file
-// the name of the destination. So the destination is always a complete file.
+// the name of the destination. So the destination is always a complete file. It
+// writes no log. For a log, use Render with RenderInput.Logger.
 //
 // With createDestDirs, the function makes the directory of the destination with
 // the mode 0755. For a different mode, make the directory first.
@@ -138,6 +144,7 @@ func atomicWrite(i *RenderInput, uid, gid int) error {
 	if i.Path == "" {
 		return ErrMissingDest
 	}
+	logger := logging.OrDiscard(i.Logger).With("component", "renderer")
 	parent := filepath.Dir(i.Path)
 	if err := ensureParent(parent, i.CreateDestDirs); err != nil {
 		return err
@@ -147,7 +154,7 @@ func atomicWrite(i *RenderInput, uid, gid int) error {
 		// After the rename, the temporary file does not exist.
 		defer func() {
 			if rmErr := os.Remove(name); rmErr != nil && !os.IsNotExist(rmErr) {
-				log.Printf("[WARN] (runner) could not remove %q: %v", name, rmErr)
+				logger.Warn("could not remove the temporary file", "path", name, "error", rmErr)
 			}
 		}()
 	}
@@ -155,7 +162,7 @@ func atomicWrite(i *RenderInput, uid, gid int) error {
 		return err
 	}
 
-	perms, err := preserveOrDefault(i, name)
+	perms, err := preserveOrDefault(i, name, logger)
 	if err != nil {
 		return err
 	}
@@ -166,7 +173,7 @@ func atomicWrite(i *RenderInput, uid, gid int) error {
 		return err
 	}
 	if i.Backup {
-		makeBackup(i.Path)
+		makeBackup(i.Path, logger)
 	}
 	return os.Rename(name, i.Path)
 }
@@ -200,7 +207,7 @@ func writeTemp(dir string, contents []byte) (name string, err error) {
 
 // preserveOrDefault gives the mode of the new file. If the destination exists,
 // the temporary file also gets the owner of the destination.
-func preserveOrDefault(i *RenderInput, temp string) (os.FileMode, error) {
+func preserveOrDefault(i *RenderInput, temp string, logger *slog.Logger) (os.FileMode, error) {
 	perms := i.Perms
 	current, err := os.Stat(i.Path)
 	switch {
@@ -217,7 +224,7 @@ func preserveOrDefault(i *RenderInput, temp string) (os.FileMode, error) {
 		err = os.Chown(temp, oldUID, oldGID)
 	}
 	if err != nil {
-		log.Printf("[WARN] (runner) could not keep the owner of %q: %v", i.Path, err)
+		logger.Warn("could not keep the owner of the file", "path", i.Path, "error", err)
 	}
 	if perms == 0 {
 		perms = current.Mode()
@@ -227,16 +234,16 @@ func preserveOrDefault(i *RenderInput, temp string) (os.FileMode, error) {
 
 // makeBackup makes a link to the current file, so the backup has the same mode.
 // A failure does not stop the render.
-func makeBackup(path string) {
+func makeBackup(path string, logger *slog.Logger) {
 	bak, old := path+".bak", path+".old.bak"
 	if err := os.Rename(bak, old); err != nil && !os.IsNotExist(err) {
-		log.Printf("[WARN] (runner) could not move the backup %q: %v", bak, err)
+		logger.Warn("could not move the backup", "path", bak, "error", err)
 	}
 	if err := os.Link(path, bak); err != nil {
-		log.Printf("[WARN] (runner) could not backup %q: %v", path, err)
+		logger.Warn("could not make a backup", "path", path, "error", err)
 		return
 	}
 	if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
-		log.Printf("[WARN] (runner) could not remove the old backup %q: %v", old, err)
+		logger.Warn("could not remove the old backup", "path", old, "error", err)
 	}
 }

@@ -101,7 +101,7 @@ func TestOpenBaoWriteSecretKV_Fetch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		act, err := rq.readSecret(clients)
+		act, err := rq.readSecret(clients, testLog())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,7 +134,7 @@ func TestOpenBaoWriteSecretKV_Fetch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		act, err := rq.readSecret(clients)
+		act, err := rq.readSecret(clients, testLog())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ func TestOpenBaoWriteSecretKV_Fetch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		act, err := rq.readSecret(clients)
+		act, err := rq.readSecret(clients, testLog())
 		if err != nil {
 			t.Fatal(err)
 		}

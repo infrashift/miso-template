@@ -55,6 +55,5 @@ func runTests(m *testing.M) (code int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	log.SetOutput(io.Discard)
 	return m.Run(), nil
 }

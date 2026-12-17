@@ -28,7 +28,7 @@ func TestCreateMisoClient_DisableEnvironment(t *testing.T) {
 	t.Setenv("MISO_PARTITION", "host")
 
 	for _, disabled := range []bool{true, false} {
-		clients := NewClientSet()
+		clients := NewClientSet(nil)
 		require.NoError(t, clients.CreateMisoClient(&CreateMisoClientInput{
 			Address: server.URL, DisableEnvironment: disabled,
 		}))

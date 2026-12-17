@@ -6,7 +6,7 @@ package manager
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"reflect"
 	"time"
@@ -20,11 +20,12 @@ import (
 // Run renders all the templates that have their data. Then it runs the commands of
 // the templates that changed. It runs all the commands, also after an error.
 func (r *Runner) Run() error {
-	log.Printf("[DEBUG] (runner) initiating run")
+	r.logger.Debug("initiating run")
 
 	var hasEvent, wouldRender, didRender bool
 	runCtx := &templateRunCtx{
 		depsMap: make(map[string]dep.Dependency),
+		logger:  r.logger,
 	}
 	for _, tmpl := range r.templates {
 		event, err := r.runTemplate(tmpl, runCtx)
@@ -72,7 +73,7 @@ func notify(ch chan<- struct{}) {
 func (r *Runner) runCommands(templates []*config.TemplateConfig) []error {
 	var errs []error
 	for _, t := range templates {
-		log.Printf("[INFO] (runner) executing command %q from %s", t.Exec.Command, t.Display())
+		r.logger.Info("executing command", "command", []string(t.Exec.Command), "template", t.Display())
 		if _, err := r.spawn(t.Exec, config.TimeDurationVal(t.Exec.Timeout)); err != nil {
 			errs = append(errs, fmt.Errorf("failed to execute command %q from %s: %w", t.Exec.Command, t.Display(), err))
 		}
@@ -98,6 +99,9 @@ type templateRunCtx struct {
 
 	// depsMap is the set of dependencies shared across all templates.
 	depsMap map[string]dep.Dependency
+
+	// logger is the logger of the runner.
+	logger *slog.Logger
 }
 
 // addDeps adds the dependencies to the run. A nil set adds nothing.
@@ -120,11 +124,11 @@ func (c *templateRunCtx) addCommand(t *config.TemplateConfig) {
 		return
 	}
 	if existing := findCommand(t, c.commands); existing != nil {
-		log.Printf("[DEBUG] (runner) skipping command %q from %s (already appended from %s)",
-			command, t.Display(), existing.Display())
+		c.logger.Debug("skipping command: another template added it",
+			"command", []string(command), "template", t.Display(), "other_template", existing.Display())
 		return
 	}
-	log.Printf("[DEBUG] (runner) appending command %q from %s", command, t.Display())
+	c.logger.Debug("appending command", "command", []string(command), "template", t.Display())
 	c.commands = append(c.commands, t)
 }
 
@@ -132,7 +136,7 @@ func (c *templateRunCtx) addCommand(t *config.TemplateConfig) {
 // the error, and in the once mode after the first render. runCtx
 // contains the data that all the templates of one run share.
 func (r *Runner) runTemplate(tmpl *template.Template, runCtx *templateRunCtx) (*RenderEvent, error) {
-	log.Printf("[DEBUG] (runner) checking template %s", tmpl.ID())
+	r.logger.Debug("checking template", "template", tmpl.ID())
 
 	r.renderEventsLock.RLock()
 	lastEvent := r.renderEvents[tmpl.ID()]
@@ -149,7 +153,7 @@ func (r *Runner) runTemplate(tmpl *template.Template, runCtx *templateRunCtx) (*
 		// The once mode renders each template one time, and runs each command one
 		// time.
 		if r.config.Once && (lastEvent.WouldRender || lastEvent.DidRender) {
-			log.Printf("[DEBUG] (runner) once mode and already rendered")
+			r.logger.Debug("once mode and already rendered", "template", tmpl.ID())
 			return nil, nil
 		}
 	}
@@ -173,7 +177,7 @@ func (r *Runner) runTemplate(tmpl *template.Template, runCtx *templateRunCtx) (*
 		if tmpl.ErrFatal() {
 			return nil, err
 		}
-		log.Printf("[ERR] (runner) %s", err)
+		r.logger.Error("template failed", "error", err)
 		event.Error = err
 	}
 	return event, nil
@@ -189,7 +193,7 @@ func (r *Runner) useResult(event *RenderEvent, result *template.ExecuteResult, r
 	}
 	if r.dedup != nil && isLeader {
 		if err := r.dedup.UpdateDeps(tmpl, result.Used.List()); err != nil {
-			log.Printf("[ERR] (runner) failed to update dependency data for de-duplication: %v", err)
+			r.logger.Error("failed to update dependency data for de-duplication", "error", err)
 		}
 	}
 	if r.waitForQuiescence(tmpl) {
@@ -213,14 +217,15 @@ func (r *Runner) watchMissing(event *RenderEvent, result *template.ExecuteResult
 		// A new leader can have the data from the old leader, but no watcher. Then
 		// the template waits for the data again.
 		if isLeader && !r.watcher.Watching(d) {
-			log.Printf("[DEBUG] (runner) add used dependency %s to missing since isLeader but do not have a watcher", d)
+			r.logger.Debug("the leader has no watcher for a used dependency: add it to the missing dependencies",
+				"dependency", d.String())
 			missing.Add(d)
 		}
 	}
 
 	unwatched := new(dep.Set)
 	for _, d := range missing.List() {
-		log.Printf("[DEBUG] (runner) missing dependency: %s", d)
+		r.logger.Debug("missing dependency", "dependency", d.String())
 		if !r.watcher.Watching(d) {
 			unwatched.Add(d)
 		}
@@ -259,7 +264,7 @@ func (r *Runner) waitForQuiescence(tmpl *template.Template) bool {
 func (r *Runner) renderTemplate(event *RenderEvent, result *template.ExecuteResult,
 	c *config.TemplateConfig, runCtx *templateRunCtx,
 ) error {
-	log.Printf("[DEBUG] (runner) rendering %s", c.Display())
+	r.logger.Debug("rendering", "template", c.Display())
 
 	if err := r.writeFiles(event.Template.ID(), result.Writes); err != nil {
 		return err
@@ -274,6 +279,7 @@ func (r *Runner) renderTemplate(event *RenderEvent, result *template.ExecuteResu
 		Perms:          config.FileModeVal(c.Perms),
 		User:           config.StringVal(c.User),
 		Group:          config.StringVal(c.Group),
+		Logger:         r.baseLog,
 	})
 	if err != nil {
 		return err
@@ -289,7 +295,7 @@ func (r *Runner) renderTemplate(event *RenderEvent, result *template.ExecuteResu
 	if !rendered.DidRender {
 		return nil
 	}
-	log.Printf("[INFO] (runner) rendered %s", c.Display())
+	r.logger.Info("rendered", "template", c.Display())
 	event.DidRender = true
 	event.LastDidRender = renderTime
 	event.Contents = rendered.Contents

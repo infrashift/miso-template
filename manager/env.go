@@ -5,7 +5,6 @@ package manager
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"sort"
 	"strconv"
@@ -79,7 +78,7 @@ func (r *Runner) storePid() error {
 		return nil
 	}
 
-	log.Printf("[INFO] creating pid file at %q", path)
+	r.logger.Info("creating pid file", "path", path)
 
 	// Other users and tools read the PID file, but only the owner can change it.
 	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil { //nolint:gosec // G306: see above.
@@ -95,7 +94,7 @@ func (r *Runner) deletePid() error {
 		return nil
 	}
 
-	log.Printf("[DEBUG] removing pid file at %q", path)
+	r.logger.Debug("removing pid file", "path", path)
 
 	stat, err := os.Stat(path)
 	if err != nil {

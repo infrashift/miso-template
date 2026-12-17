@@ -32,6 +32,7 @@ func (r *Runner) spawn(c *config.ExecConfig, timeout time.Duration) (*child.Chil
 		Splay:        config.TimeDurationVal(c.Splay),
 		// With a process group, the processes of the shell also get the signals.
 		Setpgid: subshell,
+		Logger:  r.baseLog,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("error creating child: %w", err)

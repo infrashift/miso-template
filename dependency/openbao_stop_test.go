@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infrashift/miso-template/logging"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,7 +32,7 @@ func countWrites(t *testing.T, body string) (*ClientSet, *atomic.Int32) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	clients := NewClientSet()
+	clients := NewClientSet(nil)
 	require.NoError(t, clients.CreateOpenBaoClient(&CreateOpenBaoClientInput{Address: server.URL, Token: "a"}))
 	return clients, writes
 }
@@ -90,7 +91,7 @@ func TestNextPem_incorrect(t *testing.T) {
 		"", "text", "-----BEGIN", "-----BEGIN A-----", "-----BEGIN A-----\n-----END", "-----BEGIN A-----\n-----END A",
 		"-----BEGIN A-----\n!\n-----END A-----",
 	} {
-		block, _ := nextPem([]byte(text))
+		block, _ := nextPem([]byte(text), logging.Discard())
 		require.Nil(t, block, text)
 	}
 }
@@ -100,7 +101,7 @@ func TestCopyOpenBaoClient(t *testing.T) {
 	t.Setenv("VAULT_TOKEN", "environment")
 	t.Setenv("VAULT_NAMESPACE", "environment")
 	t.Setenv("VAULT_CACERT", "/no/such/file")
-	clients := NewClientSet()
+	clients := NewClientSet(nil)
 	require.NoError(t, clients.CreateOpenBaoClient(&CreateOpenBaoClientInput{Address: "http://127.0.0.1:1", Token: "a"}))
 	client := clients.OpenBao()
 	client.SetNamespace("team")

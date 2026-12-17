@@ -3,7 +3,6 @@
 package config
 
 import (
-	"log"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -57,7 +56,6 @@ func homeDir() string {
 	}
 	current, err := user.Current()
 	if err != nil {
-		log.Printf("[DEBUG] (config) the user has no home directory: %s", err)
 		return ""
 	}
 	return current.HomeDir

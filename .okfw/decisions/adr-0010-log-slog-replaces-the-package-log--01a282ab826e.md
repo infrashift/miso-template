@@ -43,3 +43,22 @@ description: "The code logs with log/slog, and a program that uses the library g
   - `go mod why -m github.com/hashicorp/logutils` finds no path.
   - No file that is not a test imports `log`.
   - A test checks the level filter and the TRACE level, and a test checks that the runner uses the logger that it gets.
+
+## Phase 7 result
+
+- The package `logging` has `Setup`, which gives a `*slog.Logger`. The logger writes the slog text format to the standard error output, to the log file and to syslog. `slog.NewMultiHandler` sends each record to each output, so one output that fails does not stop the others.
+- The level is in a `slog.LevelVar`. `logging.LevelTrace` is `slog.LevelDebug - 4`, and the output gives it the name `TRACE`. `logging.ParseLevel` accepts `trace`, `debug`, `info`, `warn`, `err` and `error`, with uppercase or lowercase letters. A different name is an error.
+- A syslog line has no time. The level of the line selects the syslog priority.
+- The package `logging` also has `Trace`, `Discard` and `OrDiscard`. It imports only the package `version`, so each other package can import it. The constants `DefaultLogFileName` and `DefaultLogRotateDuration` moved to it. The package `config` keeps the old names.
+- `manager.NewRunner(conf, dry, logger)` takes the logger. A nil logger writes no record. The runner gives the logger to the client set, the watcher, the deduplication manager, the renderer and the child processes. The watcher gives it to the views.
+- `dependency.NewClientSet(logger)` keeps the logger. Each `Fetch` call gets the logger of a dependency from the client set, with the attributes `component=dependency` and `dependency`.
+- Each part adds its own `component`: `cli`, `config`, `logging`, `runner`, `clients`, `dependency`, `watcher`, `view`, `dedup`, `renderer` or `child`.
+- The command makes a first logger at the default level for errors in the configuration. After it reads the configuration, it uses the logger of `logging.Setup` and gives it to the runner.
+- `config.FromPath` takes a logger for the warning about a file that is not a `.cue` or `.json` file. `config.Must` uses `panic`, as its contract says, and not `log.Fatal`.
+- The debug record about a user without a home directory is gone, because the configuration has no logger at that time.
+- The methods without a context keep a context from the constructor for the TRACE records. So `contextcheck` finds no problem.
+- Checks:
+  - `go mod why -m github.com/hashicorp/logutils` finds no path. `go mod tidy` also removed `github.com/hashicorp/go-hclog`.
+  - No file of the main module that is not a test imports `log`.
+  - `TestParseLevel` and `TestSetup_level` examine the level filter, the TRACE level and the names ERR and ERROR. `TestRunner_logger` examines that the runner and its child process use the logger that the runner gets.
+  - `make verify` passes. The tests of the main module: 2,571 tests, 4 skipped, 0 failures, 0 data races.

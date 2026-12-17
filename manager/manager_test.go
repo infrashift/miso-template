@@ -61,14 +61,12 @@ func runTests(m *testing.M) (code int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	log.SetOutput(io.Discard)
-
 	misoConfig := config.DefaultMisoConfig()
 	misoConfig.Address = &testMiso.HTTPAddr
 	testClients, err = NewClientSet(&config.Config{
 		Miso:    misoConfig,
 		OpenBao: config.DefaultOpenBaoConfig(),
-	})
+	}, nil)
 	if err != nil {
 		return 0, fmt.Errorf("failed to start clients: %w", err)
 	}
@@ -79,7 +77,7 @@ func testDedupManager(t *testing.T, tmpls []*template.Template) *DedupManager {
 	t.Helper()
 	brain := template.NewBrain()
 	dedupConfig := config.TestConfig(nil).Dedup
-	dedup := NewDedupManager(dedupConfig, testClients, brain, tmpls)
+	dedup := NewDedupManager(dedupConfig, testClients, brain, tmpls, nil)
 	dedup.sessionRetry = 100 * time.Millisecond
 	dedup.lockWait = 100 * time.Millisecond
 	return dedup

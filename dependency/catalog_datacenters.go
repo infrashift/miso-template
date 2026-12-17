@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"sort"
 	"time"
@@ -35,9 +34,10 @@ func NewCatalogDatacentersQuery(ignoreFailing bool) (*CatalogDatacentersQuery, e
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of strings representing the datacenters
 func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	opts = opts.Merge(&QueryOptions{})
 
-	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/catalog/datacenters",
 		RawQuery: opts.String(),
 	})
@@ -46,7 +46,7 @@ func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) 
 	// gets the data immediately. Each subsequent query waits first, then it gets
 	// the data again.
 	if opts.WaitIndex != 0 {
-		log.Printf("[TRACE] %s: long polling for %s", d, d.interval)
+		dlog.trace("wait before the next query", "interval", d.interval)
 
 		if err := pause(d.stopCh, d.interval); err != nil {
 			return nil, nil, err
@@ -74,7 +74,7 @@ func (d *CatalogDatacentersQuery) Fetch(clients *ClientSet, opts *QueryOptions) 
 		result = dcs
 	}
 
-	log.Printf("[TRACE] %s: returned %d results", d, len(result))
+	dlog.trace("returned results", "count", len(result))
 
 	sort.Strings(result)
 

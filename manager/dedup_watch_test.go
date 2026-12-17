@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infrashift/miso-template/logging"
 	misoapi "github.com/infrashift/openmiso/api"
 	"github.com/stretchr/testify/require"
 )
@@ -36,12 +37,12 @@ func TestDedupWatch_AsksTheLeaderForNewData(t *testing.T) {
 	client, err := misoapi.NewClient(&misoapi.Config{Address: server.URL})
 	require.NoError(t, err)
 
-	watch := newDedupWatch(t.Context(), "k", time.Second)
-	pair, err := watch.next(client)
+	watch := newDedupWatch(t.Context(), "k", time.Second, logging.Discard())
+	pair, err := watch.next(t.Context(), client)
 	require.NoError(t, err)
 	require.Nil(t, pair, "the old data must not appear")
 
-	pair, err = watch.next(client)
+	pair, err = watch.next(t.Context(), client)
 	require.NoError(t, err)
 	require.Equal(t, "new", string(pair.Value))
 	require.Equal(t, []string{"stale=true index=", "stale=false index="}, requests)

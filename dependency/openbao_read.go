@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"path"
 	"strings"
@@ -53,6 +52,7 @@ func NewOpenBaoReadQuery(s string) (*OpenBaoReadQuery, error) {
 // Fetch queries the OpenBao API
 func (d *OpenBaoReadQuery) Fetch(clients *ClientSet, _ *QueryOptions,
 ) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	if err := pauseNext(d.stopCh, d.sleepCh); err != nil {
 		return nil, nil, err
 	}
@@ -63,28 +63,28 @@ func (d *OpenBaoReadQuery) Fetch(clients *ClientSet, _ *QueryOptions,
 		}
 	}
 
-	err := d.fetchSecret(clients)
+	err := d.fetchSecret(clients, dlog)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
 	if !openbaoSecretRenewable(d.secret) {
-		dur, err := clients.OpenBaoLease().wait(d.secret)
+		dur, err := clients.OpenBaoLease().wait(d.secret, dlog)
 		if err != nil {
 			// TTL=0 case - return error to trigger retry mechanism
 			return nil, nil, err
 		}
-		log.Printf("[TRACE] %s: non-renewable secret, set sleep for %s", d, dur)
+		dlog.trace("the secret is not renewable: wait", "wait", dur)
 		d.sleepCh <- dur
 	}
 
 	return respWithMetadata(d.secret)
 }
 
-func (d *OpenBaoReadQuery) fetchSecret(clients *ClientSet) error {
-	openbaoSecret, err := d.readSecret(clients)
+func (d *OpenBaoReadQuery) fetchSecret(clients *ClientSet, dlog depLog) error {
+	openbaoSecret, err := d.readSecret(clients, dlog)
 	if err == nil {
-		printOpenBaoWarnings(d, openbaoSecret.Warnings)
+		printOpenBaoWarnings(dlog, openbaoSecret.Warnings)
 		d.openbaoSecret = openbaoSecret
 		// The templates use this copy.
 		d.secret = transformSecret(openbaoSecret)
@@ -123,22 +123,22 @@ func (d *OpenBaoReadQuery) Type() Type {
 	return TypeOpenBao
 }
 
-func (d *OpenBaoReadQuery) readSecret(clients *ClientSet) (*api.Secret, error) {
+func (d *OpenBaoReadQuery) readSecret(clients *ClientSet, dlog depLog) (*api.Secret, error) {
 	openbaoClient := clients.OpenBao()
 
 	// Check whether this secret refers to a KV v2 entry if we haven't yet.
 	if d.isKVv2 == nil {
-		mountPath, isV2 := kvMount(d, openbaoClient, d.rawPath)
+		mountPath, isV2 := kvMount(dlog, openbaoClient, d.rawPath)
 		d.secretPath = d.rawPath
 		if isV2 {
-			d.secretPath = shimKVv2Path(d.rawPath, mountPath, openbaoClient.Namespace())
+			d.secretPath = shimKVv2Path(d.rawPath, mountPath, openbaoClient.Namespace(), dlog)
 		}
 		d.isKVv2 = &isV2
 	}
 
 	queryString := d.queryValues.Encode()
 
-	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/" + d.secretPath,
 		RawQuery: queryString,
 	})
@@ -168,29 +168,29 @@ func deletedKVv2(s *api.Secret) bool {
 	return err == nil && time.Now().After(deletion)
 }
 
-// shimKVv2Path aligns the supported legacy path to KV v2 specs by inserting
-// /data/ into the path for reading secrets. Paths for metadata are not modified.
-func shimKVv2Path(rawPath, mountPath, clientNamespace string) string {
+// shimKVv2Path changes a legacy path to the form of KV version 2. It puts /data/
+// into the path of a secret. It does not change a path to metadata.
+func shimKVv2Path(rawPath, mountPath, clientNamespace string, dlog depLog) string {
 	switch {
 	case rawPath == mountPath, rawPath == strings.TrimSuffix(mountPath, "/"):
 		return path.Join(mountPath, "data")
 	default:
-		// Canonicalize the client namespace path to always having a '/' suffix
+		// The namespace of the client always ends with '/'.
 		if !strings.HasSuffix(clientNamespace, "/") {
 			clientNamespace += "/"
 		}
 
 		rawPathNsAndMountPath := mountPath
 
-		// Extract client namespace from mount path if it exists.
-		// If the mount path only contains one /, then it will _just_ contain the mount path
-		// and as a result, we don't need to do any trimming.
-		// Similarly, we only want to trim here if the trimming will leave a remaining string.
-		// Trimming to 'nothing' is wrong.
+		// Remove the namespace of the client from the mount path, if the mount
+		// path starts with it. A mount path with only one '/' has no namespace,
+		// so the function does not change it. The function also does not remove
+		// all of the mount path.
 		if strings.Count(mountPath, "/") > 1 && (len(mountPath) > len(clientNamespace)) {
 			rawPathNsAndMountPath = strings.TrimPrefix(mountPath, clientNamespace)
 			if rawPathNsAndMountPath != mountPath {
-				log.Printf("[TRACE] trimmed '%s' from '%s' to avoid the namespace being prepended twice", clientNamespace, mountPath)
+				dlog.trace("removed the namespace from the mount path: the path gets the namespace one time",
+					"namespace", clientNamespace, "mount_path", mountPath)
 			}
 		}
 

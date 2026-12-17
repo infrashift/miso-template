@@ -14,7 +14,7 @@ import (
 // A reload makes a new client set. It must use the new settings, not the
 // settings of the first client set.
 func TestClientSet_OpenBaoLease(t *testing.T) {
-	first, second := NewClientSet(), NewClientSet()
+	first, second := NewClientSet(nil), NewClientSet(nil)
 	require.Equal(t, DefaultOpenBaoLeaseDuration, first.OpenBaoLease().DefaultDuration)
 
 	first.SetOpenBaoLease(OpenBaoLease{DefaultDuration: time.Minute, RenewalThreshold: .5})
@@ -27,14 +27,14 @@ func TestClientSet_OpenBaoLease(t *testing.T) {
 
 func TestOpenBaoLease_WaitUsesTheSettings(t *testing.T) {
 	lease := OpenBaoLease{DefaultDuration: time.Hour, RenewalThreshold: .5}
-	wait, err := lease.wait(&Secret{})
+	wait, err := lease.wait(&Secret{}, testLog())
 	require.NoError(t, err)
 	require.InDelta(t, (30 * time.Minute).Seconds(), wait.Seconds(), (3*time.Minute).Seconds()+1)
 
 	// A number with an incorrect type must not stop the program.
 	wait, err = lease.wait(&Secret{LeaseDuration: 100, Data: map[string]any{
 		"certificate": "x", "expiration": "tomorrow",
-	}})
+	}}, testLog())
 	require.NoError(t, err)
 	require.InDelta(t, 50, wait.Seconds(), 5.1)
 }
@@ -66,10 +66,10 @@ func TestGoodFor_SpreadsTheRenewals(t *testing.T) {
 
 func TestRotationTTL(t *testing.T) {
 	data := map[string]any{"rotation_period": json.Number("60"), "ttl": json.Number("0")}
-	_, _, err := rotationTTL(&Secret{Data: data})
+	_, _, err := rotationTTL(&Secret{Data: data}, testLog())
 	require.ErrorContains(t, err, "ttl=0")
 
-	_, rotates, err := rotationTTL(&Secret{LeaseID: "a", Data: data})
+	_, rotates, err := rotationTTL(&Secret{LeaseID: "a", Data: data}, testLog())
 	require.NoError(t, err)
 	require.False(t, rotates)
 }

@@ -6,7 +6,6 @@ package dependency
 import (
 	"crypto/sha256"
 	"fmt"
-	"log"
 	"net/url"
 	"sort"
 	"strings"
@@ -49,6 +48,7 @@ func NewOpenBaoWriteQuery(s string, d map[string]any) (*OpenBaoWriteQuery, error
 // Fetch queries the OpenBao API
 func (d *OpenBaoWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
 ) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	if err := pauseNext(d.stopCh, d.sleepCh); err != nil {
 		return nil, nil, err
 	}
@@ -60,7 +60,7 @@ func (d *OpenBaoWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
 	}
 
 	opts = opts.Merge(&QueryOptions{})
-	openbaoSecret, err := d.writeSecret(clients, opts)
+	openbaoSecret, err := d.writeSecret(clients, opts, dlog)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
@@ -72,18 +72,18 @@ func (d *OpenBaoWriteQuery) Fetch(clients *ClientSet, opts *QueryOptions,
 		return respWithMetadata(d.secret)
 	}
 
-	printOpenBaoWarnings(d, openbaoSecret.Warnings)
+	printOpenBaoWarnings(dlog, openbaoSecret.Warnings)
 	d.openbaoSecret = openbaoSecret
 	// The templates use this copy.
 	d.secret = transformSecret(openbaoSecret)
 
 	if !openbaoSecretRenewable(d.secret) {
-		dur, err := clients.OpenBaoLease().wait(d.secret)
+		dur, err := clients.OpenBaoLease().wait(d.secret, dlog)
 		if err != nil {
 			// TTL=0 case - return error to trigger retry mechanism
 			return nil, nil, err
 		}
-		log.Printf("[TRACE] %s: non-renewable secret, set sleep for %s", d, dur)
+		dlog.trace("the secret is not renewable: wait", "wait", dur)
 		d.sleepCh <- dur
 	}
 
@@ -134,17 +134,17 @@ func hashMap(m map[string]any) string {
 	return fmt.Sprintf("%.4x", sha256.Sum256([]byte(text)))
 }
 
-func (d *OpenBaoWriteQuery) writeSecret(clients *ClientSet, opts *QueryOptions) (*api.Secret, error) {
-	log.Printf("[TRACE] %s: PUT %s", d, &url.URL{
+func (d *OpenBaoWriteQuery) writeSecret(clients *ClientSet, opts *QueryOptions, dlog depLog) (*api.Secret, error) {
+	dlog.trace("PUT", "url", &url.URL{
 		Path:     "/v1/" + d.path,
 		RawQuery: opts.String(),
 	})
 
 	path := d.path
 	data := d.data
-	mountPath, isv2 := kvMount(d, clients.OpenBao(), path)
+	mountPath, isv2 := kvMount(dlog, clients.OpenBao(), path)
 	if isv2 {
-		path = shimKVv2Path(path, mountPath, clients.OpenBao().Namespace())
+		path = shimKVv2Path(path, mountPath, clients.OpenBao().Namespace(), dlog)
 		data = map[string]any{"data": d.data}
 	}
 

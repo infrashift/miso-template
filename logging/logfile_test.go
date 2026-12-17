@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/infrashift/miso-template/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,7 +36,7 @@ func TestLogFile_openNew(t *testing.T) {
 	logFile := LogFile{
 		fileName: "something.log",
 		logPath:  tempDir,
-		duration: config.DefaultLogRotateDuration,
+		duration: DefaultLogRotateDuration,
 	}
 	require.NoError(t, logFile.openNew())
 
@@ -53,7 +52,7 @@ func TestLogFile_Rotation_MaxBytes(t *testing.T) {
 		fileName: "somefile.log",
 		logPath:  tempDir,
 		MaxBytes: 10,
-		duration: config.DefaultLogRotateDuration,
+		duration: DefaultLogRotateDuration,
 	}
 	writeLog(t, &logFile, "Hello World")
 	writeLog(t, &logFile, "Second File")
@@ -66,7 +65,7 @@ func TestLogFile_PruneFiles(t *testing.T) {
 		fileName: "something.log",
 		logPath:  tempDir,
 		MaxBytes: 10,
-		duration: config.DefaultLogRotateDuration,
+		duration: DefaultLogRotateDuration,
 		MaxFiles: 1,
 	}
 	writeLog(t, &logFile, "[INFO] Hello World")
@@ -88,7 +87,7 @@ func TestLogFile_PruneFiles_Disabled(t *testing.T) {
 		fileName: "somename.log",
 		logPath:  tempDir,
 		MaxBytes: 10,
-		duration: config.DefaultLogRotateDuration,
+		duration: DefaultLogRotateDuration,
 		MaxFiles: 0,
 	}
 	writeLog(t, &logFile, "[INFO] Hello World")
@@ -115,7 +114,7 @@ func TestLogFile_FileRotation_Disabled(t *testing.T) {
 func TestLogFile_errorThenWrite(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "logs")
 	require.NoError(t, os.Mkdir(dir, 0o700))
-	file := LogFile{fileName: "a.log", logPath: dir, duration: config.DefaultLogRotateDuration, MaxBytes: 1}
+	file := LogFile{fileName: "a.log", logPath: dir, duration: DefaultLogRotateDuration, MaxBytes: 1}
 	writeLog(t, &file, "one")
 
 	require.NoError(t, os.RemoveAll(dir))

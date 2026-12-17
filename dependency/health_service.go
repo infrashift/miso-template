@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"regexp"
 	"sort"
@@ -137,6 +136,7 @@ func parseFilters(text string) ([]string, error) {
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of HealthService objects.
 func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -160,7 +160,7 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any,
 		q.Set("tag", d.tag)
 		u.RawQuery = q.Encode()
 	}
-	log.Printf("[TRACE] %s: GET %s", d, u)
+	dlog.trace("GET", "url", u)
 
 	// With a different filter, get all the services and select them here.
 	passingOnly := len(d.filters) == 1 && d.filters[0] == HealthPassing
@@ -174,7 +174,7 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any,
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	log.Printf("[TRACE] %s: returned %d results", d, len(entries))
+	dlog.trace("returned results", "count", len(entries))
 
 	list := make([]*HealthService, 0, len(entries))
 	for _, entry := range entries {
@@ -183,7 +183,7 @@ func (d *HealthServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any,
 		}
 	}
 
-	log.Printf("[TRACE] %s: returned %d results after filtering", d, len(list))
+	dlog.trace("returned results after the filter", "count", len(list))
 
 	// Sort unless the user explicitly asked for nearness
 	if d.near == "" {

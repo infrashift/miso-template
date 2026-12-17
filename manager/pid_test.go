@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/infrashift/miso-template/config"
+	"github.com/infrashift/miso-template/logging"
 )
 
 // Only the owner can change the PID file, also when the umask permits more. A
@@ -21,7 +22,7 @@ func TestRunner_storePid_mode(t *testing.T) {
 	old := syscall.Umask(0)
 	defer syscall.Umask(old)
 
-	runner := &Runner{config: &config.Config{PidFile: config.String(path)}}
+	runner := &Runner{config: &config.Config{PidFile: config.String(path)}, logger: logging.Discard()}
 	require.NoError(t, runner.storePid())
 	info, err := os.Stat(path)
 	require.NoError(t, err)

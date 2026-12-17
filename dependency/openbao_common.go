@@ -6,7 +6,6 @@ package dependency
 import (
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 
@@ -66,7 +65,8 @@ type renewer interface {
 // renewSecret renews the secret until OpenBao cannot renew it or until a stop. It
 // does not change the Secret that the templates use.
 func renewSecret(clients *ClientSet, d renewer) error {
-	log.Printf("[TRACE] %s: starting renewer", d)
+	dlog := clients.logFor(d)
+	dlog.trace("start the renewer")
 
 	renewer, err := clients.OpenBao().NewLifetimeWatcher(&api.LifetimeWatcherInput{
 		Secret: d.rawSecret(),
@@ -84,13 +84,13 @@ func renewSecret(clients *ClientSet, d renewer) error {
 		select {
 		case err := <-renewer.DoneCh():
 			if err != nil {
-				log.Printf("[WARN] %s: failed to renew: %s", d, err)
+				dlog.Warn("failed to renew", "error", err)
 			}
-			log.Printf("[WARN] %s: renewer done (maybe the lease expired)", d)
+			dlog.Warn("the renewer stopped: the lease can be at its end")
 			renewing = false
 		case renewal := <-renewer.RenewCh():
-			log.Printf("[TRACE] %s: successfully renewed", d)
-			printOpenBaoWarnings(d, renewal.Secret.Warnings)
+			dlog.trace("renewed the secret")
+			printOpenBaoWarnings(dlog, renewal.Secret.Warnings)
 		case <-d.stopChan():
 			return ErrStopped
 		}
@@ -98,10 +98,10 @@ func renewSecret(clients *ClientSet, d renewer) error {
 	return nil
 }
 
-// printOpenBaoWarnings prints warnings for a given dependency.
-func printOpenBaoWarnings(d Dependency, warnings []string) {
+// printOpenBaoWarnings writes the warnings of OpenBao to the log of a dependency.
+func printOpenBaoWarnings(dlog depLog, warnings []string) {
 	for _, w := range warnings {
-		log.Printf("[WARN] %s: %s", d, w)
+		dlog.Warn("OpenBao gave a warning", "warning", w)
 	}
 }
 
@@ -197,10 +197,10 @@ func readMount(client *api.Client, path string) (mount *api.Secret, err error) {
 // kvMount returns the mount path of a secret path, and true if the mount is a
 // KV version 2 engine. If the query fails, it writes a warning and returns
 // false.
-func kvMount(d Dependency, client *api.Client, path string) (mountPath string, isV2 bool) {
+func kvMount(dlog depLog, client *api.Client, path string) (mountPath string, isV2 bool) {
 	mountPath, isV2, err := isKVv2(client, path)
 	if err != nil {
-		log.Printf("[WARN] %s: failed to check if %s is KVv2, assume not: %s", d, path, err)
+		dlog.Warn("failed to check for KV version 2: assume version 1", "path", path, "error", err)
 		return "", false
 	}
 	return mountPath, isV2

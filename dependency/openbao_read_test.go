@@ -510,7 +510,7 @@ func TestOpenBaoReadQuery_Fetch_PKI_Anonymous(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	anonClient := NewClientSet()
+	anonClient := NewClientSet(nil)
 	require.NoError(t, anonClient.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 		Address: openbaoAddr,
 		Token:   "",
@@ -579,7 +579,7 @@ func TestOpenBaoReadQuery_Fetch_NonSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	anonClient := NewClientSet()
+	anonClient := NewClientSet(nil)
 	require.NoError(t, anonClient.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 		Address: openbaoAddr,
 		Token:   secret.Auth.ClientToken,
@@ -802,7 +802,7 @@ func TestShimKVv2Path(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			actual := shimKVv2Path(tc.path, tc.mountPath, tc.clientNamespace)
+			actual := shimKVv2Path(tc.path, tc.mountPath, tc.clientNamespace, testLog())
 			assert.Equal(t, tc.expected, actual)
 		})
 	}

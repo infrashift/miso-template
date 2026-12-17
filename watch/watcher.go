@@ -6,11 +6,13 @@
 package watch
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"sync"
 	"time"
 
 	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/logging"
 )
 
 // dataBufferSize is the default number of views to process in a batch.
@@ -64,6 +66,13 @@ type Watcher struct {
 	retryFuncMiso    RetryFunc
 	retryFuncDefault RetryFunc
 	retryFuncOpenBao RetryFunc
+
+	// base is the logger of the input. The views get it. logger adds the
+	// component "watcher". logCtx is the context of the TRACE records, because
+	// the methods have no context.
+	base   *slog.Logger
+	logger *slog.Logger
+	logCtx context.Context
 }
 
 // NewWatcherInput is the input of NewWatcher.
@@ -88,11 +97,22 @@ type NewWatcherInput struct {
 	RetryFuncMiso    RetryFunc
 	RetryFuncDefault RetryFunc
 	RetryFuncOpenBao RetryFunc
+
+	// Logger gets the records of the watcher and its views. If it is nil, the
+	// watcher uses the logger of Clients.
+	Logger *slog.Logger
 }
 
 // NewWatcher creates a new watcher using the given API client.
 func NewWatcher(i *NewWatcherInput) *Watcher {
+	base := i.Logger
+	if base == nil {
+		base = i.Clients.Logger()
+	}
 	return &Watcher{
+		base:               base,
+		logger:             base.With("component", "watcher"),
+		logCtx:             context.Background(),
 		clients:            i.Clients,
 		stopCh:             make(chan struct{}),
 		depViewMap:         make(map[string]*View),
@@ -142,14 +162,14 @@ func (w *Watcher) Add(d dep.Dependency) bool {
 	w.lock.Lock()
 	defer w.lock.Unlock()
 	if w.stopped {
-		log.Printf("[TRACE] (watcher) did not add %s because watcher is stopped", d)
+		w.trace("did not add the dependency: the watcher stopped", "dependency", d.String())
 		return false
 	}
 
-	log.Printf("[DEBUG] (watcher) adding %s", d)
+	w.logger.Debug("adding", "dependency", d.String())
 
 	if _, ok := w.depViewMap[d.String()]; ok {
-		log.Printf("[TRACE] (watcher) %s already exists, skipping", d)
+		w.trace("the dependency exists: skip", "dependency", d.String())
 		return false
 	}
 
@@ -172,8 +192,9 @@ func (w *Watcher) Add(d dep.Dependency) bool {
 		FailLookupErrors:   w.failLookupErrors,
 		Once:               w.once,
 		RetryFunc:          retryFunc,
+		Logger:             w.base,
 	})
-	log.Printf("[TRACE] (watcher) %s starting", d)
+	w.trace("start the view", "dependency", d.String())
 
 	w.depViewMap[d.String()] = v
 	go v.poll(w.dataCh, w.errCh, w.serverErrCh)
@@ -198,16 +219,16 @@ func (w *Watcher) Remove(d dep.Dependency) bool {
 	w.lock.Lock()
 	defer w.lock.Unlock()
 
-	log.Printf("[DEBUG] (watcher) removing %s", d)
+	w.logger.Debug("removing", "dependency", d.String())
 
 	if view, ok := w.depViewMap[d.String()]; ok {
-		log.Printf("[TRACE] (watcher) actually removing %s", d)
+		w.trace("stop the view", "dependency", d.String())
 		view.stop()
 		delete(w.depViewMap, d.String())
 		return true
 	}
 
-	log.Printf("[TRACE] (watcher) %s did not exist, skipping", d)
+	w.trace("the dependency has no view: skip", "dependency", d.String())
 	return false
 }
 
@@ -232,10 +253,10 @@ func (w *Watcher) Stop() {
 	}
 	w.stopped = true
 	close(w.stopCh)
-	log.Printf("[DEBUG] (watcher) stopping all views")
+	w.logger.Debug("stopping all views")
 
 	for _, view := range w.depViewMap {
-		log.Printf("[TRACE] (watcher) stopping %s", view.Dependency())
+		w.trace("stop the view", "dependency", view.Dependency().String())
 		view.stop()
 	}
 
@@ -244,4 +265,9 @@ func (w *Watcher) Stop() {
 
 	// Close any idle TCP connections
 	w.clients.Stop()
+}
+
+// trace writes a record of the watcher at the level TRACE.
+func (w *Watcher) trace(msg string, args ...any) {
+	logging.Trace(w.logCtx, w.logger, msg, args...)
 }

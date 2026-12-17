@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 	"github.com/infrashift/openmiso/sdk/testutil"
 	vapi "github.com/openbao/openbao/api/v2"
 
+	"github.com/infrashift/miso-template/logging"
 	"github.com/infrashift/miso-template/test"
 )
 
@@ -40,6 +40,11 @@ var (
 	tenancyHelper  test.TenancyHelper
 )
 
+// testLog gives a dependency log that writes no record.
+func testLog() depLog {
+	return depLog{Logger: logging.Discard(), ctx: context.Background()}
+}
+
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
 }
@@ -47,7 +52,6 @@ func TestMain(m *testing.M) {
 // run starts the servers and runs the tests. It stops the servers before it
 // returns.
 func run(m *testing.M) int {
-	log.SetOutput(io.Discard)
 	tb := &test.TestingTB{}
 	defer tb.DoCleanup()
 	defer stopServers()
@@ -69,7 +73,7 @@ func startServers(tb testutil.TestingTB) error {
 		return err
 	}
 
-	testClients = NewClientSet()
+	testClients = NewClientSet(nil)
 	if err := testClients.CreateMisoClient(&CreateMisoClientInput{Address: testMiso.HTTPAddr}); err != nil {
 		return err
 	}
@@ -296,7 +300,7 @@ func (v *openbaoServer) CreateSecret(path string, data map[string]any,
 	if err != nil {
 		return err
 	}
-	_, err = q.writeSecret(testClients, &QueryOptions{})
+	_, err = q.writeSecret(testClients, &QueryOptions{}, testLog())
 	if err != nil {
 		fmt.Println(err)
 	}

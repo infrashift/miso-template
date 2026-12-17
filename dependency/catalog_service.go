@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"regexp"
 )
@@ -68,6 +67,7 @@ func NewCatalogServiceQuery(s string) (*CatalogServiceQuery, error) {
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of CatalogService objects.
 func (d *CatalogServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -90,14 +90,14 @@ func (d *CatalogServiceQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any
 		q.Set("tag", d.tag)
 		u.RawQuery = q.Encode()
 	}
-	log.Printf("[TRACE] %s: GET %s", d, u)
+	dlog.trace("GET", "url", u)
 
 	entries, qm, err := clients.Miso().Catalog().Service(d.name, d.tag, opts.ToMisoOpts())
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	log.Printf("[TRACE] %s: returned %d results", d, len(entries))
+	dlog.trace("returned results", "count", len(entries))
 
 	var list []*CatalogService
 	for _, s := range entries {

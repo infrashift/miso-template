@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"regexp"
 	"sort"
@@ -68,6 +67,7 @@ func NewCatalogNodeQuery(s string) (*CatalogNodeQuery, error) {
 // Fetch queries the OpenMiso API defined by the given client and returns a
 // of CatalogNode object.
 func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -84,7 +84,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 	name := d.name
 
 	if name == "" {
-		log.Printf("[TRACE] %s: getting local agent name", d)
+		dlog.trace("get the name of the local agent")
 		var err error
 		name, err = clients.Miso().Agent().NodeName()
 		if err != nil {
@@ -92,7 +92,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 		}
 	}
 
-	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/catalog/node/" + name,
 		RawQuery: opts.String(),
 	})
@@ -101,7 +101,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	log.Printf("[TRACE] %s: returned response", d)
+	dlog.trace("returned a response")
 
 	rm := &ResponseMetadata{
 		LastIndex:   qm.LastIndex,
@@ -109,7 +109,7 @@ func (d *CatalogNodeQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 	}
 
 	if node == nil {
-		log.Printf("[WARN] %s: no node exists with the name %q", d, name)
+		dlog.Warn("no node has the name", "node", name)
 		return &CatalogNode{}, rm, nil
 	}
 

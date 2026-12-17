@@ -6,6 +6,7 @@ package logging
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"log/syslog"
 	"strings"
 )
@@ -59,17 +60,18 @@ func parseFacility(name string) (syslog.Priority, error) {
 	return priority, nil
 }
 
-// Write sends one line. It removes the log level from the text, because the
+// Write sends one line of the text handler. The line has no time, because syslog
+// adds the time. The function removes the log level from the text, because the
 // priority contains it.
 func (s *syslogWriter) Write(line []byte) (int, error) {
 	level, text := splitLevel(line)
 	var err error
 	switch level {
-	case "TRACE", "DEBUG":
+	case traceName, debugName:
 		err = s.out.Info(text)
-	case "WARN":
+	case warnName:
 		err = s.out.Warning(text)
-	case "ERR":
+	case slog.LevelError.String():
 		err = s.out.Err(text)
 	default:
 		err = s.out.Notice(text)
@@ -77,16 +79,16 @@ func (s *syslogWriter) Write(line []byte) (int, error) {
 	return len(line), err
 }
 
-// splitLevel divides a line such as "[WARN] text" into "WARN" and "text". A
-// line without a level at its start gives an empty level.
+// splitLevel divides a line such as "level=WARN msg=text" into "WARN" and
+// "msg=text". A line without a level at its start gives an empty level.
 func splitLevel(line []byte) (level, text string) {
-	rest, ok := bytes.CutPrefix(line, []byte("["))
+	rest, ok := bytes.CutPrefix(line, []byte("level="))
 	if !ok {
 		return "", string(line)
 	}
-	before, after, ok := bytes.Cut(rest, []byte("]"))
+	before, after, ok := bytes.Cut(rest, []byte(" "))
 	if !ok {
 		return "", string(line)
 	}
-	return string(before), strings.TrimPrefix(string(after), " ")
+	return string(before), string(after)
 }

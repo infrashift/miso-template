@@ -6,8 +6,6 @@ package watch
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -32,7 +30,6 @@ func TestMain(m *testing.M) {
 
 // sub-main so I can use defer
 func main(m *testing.M) int {
-	log.SetOutput(io.Discard)
 	server, err := test.StartOpenBao(openbaoAddr, openbaoToken, &http.Client{Timeout: time.Second})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -53,7 +50,7 @@ func main(m *testing.M) int {
 
 // setUpAppRole makes a role, so that the OpenBao agent can log in.
 func setUpAppRole() error {
-	clients := dep.NewClientSet()
+	clients := dep.NewClientSet(nil)
 	if err := clients.CreateOpenBaoClient(&dep.CreateOpenBaoClientInput{
 		Address: openbaoAddr,
 		Token:   openbaoToken,

@@ -1,46 +1,85 @@
 // Copyright IBM Corp. 2014, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-// Package logging sends the log of the program to the standard error output, to
-// a file and to syslog.
+// Package logging makes the slog logger of the program. The logger writes to the
+// standard error output, to a file and to syslog.
 package logging
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/hashicorp/logutils"
-
-	cnf "github.com/infrashift/miso-template/config"
+	"github.com/infrashift/miso-template/version"
 )
 
-// timeFmt is the format of the time at the start of each line.
-const timeFmt = "2006-01-02T15:04:05.000Z0700"
+const (
+	// LevelTrace is the level below slog.LevelDebug. log/slog has no such level.
+	LevelTrace slog.Level = slog.LevelDebug - 4
 
-// levels gives the log levels, from the lowest to the highest.
-func levels() []logutils.LogLevel {
-	return []logutils.LogLevel{"TRACE", "DEBUG", "INFO", "WARN", "ERR"}
+	// DefaultLogFileName is the name of the log file when the configuration gives
+	// only a directory.
+	DefaultLogFileName = version.Name + ".log"
+
+	// DefaultLogRotateDuration is the maximum time that the program writes to one
+	// log file.
+	DefaultLogRotateDuration = 24 * time.Hour
+)
+
+// The names of the levels in the configuration. The output has the same names,
+// but ERROR in place of ERR.
+const (
+	traceName = "TRACE"
+	debugName = "DEBUG"
+	infoName  = "INFO"
+	warnName  = "WARN"
+	errName   = "ERR"
+)
+
+// levelNames gives the names of the levels, from the lowest to the highest.
+func levelNames() []string {
+	return []string{traceName, debugName, infoName, warnName, errName}
 }
 
-// timeWriter writes the time before each line.
-type timeWriter struct {
-	out io.Writer
+// ParseLevel gives the level with the name. The name can have uppercase or
+// lowercase letters. ERROR is the same as ERR.
+func ParseLevel(name string) (slog.Level, error) {
+	switch strings.ToUpper(name) {
+	case traceName:
+		return LevelTrace, nil
+	case debugName:
+		return slog.LevelDebug, nil
+	case infoName:
+		return slog.LevelInfo, nil
+	case warnName:
+		return slog.LevelWarn, nil
+	case errName, slog.LevelError.String():
+		return slog.LevelError, nil
+	default:
+		return 0, fmt.Errorf("invalid log level %q, valid log levels are %v", name, levelNames())
+	}
 }
 
-func (w timeWriter) Write(line []byte) (int, error) {
-	if len(line) == 0 {
-		return 0, nil
+// Trace writes a record at LevelTrace. slog.Logger has no Trace method.
+func Trace(ctx context.Context, l *slog.Logger, msg string, args ...any) {
+	l.Log(ctx, LevelTrace, msg, args...)
+}
+
+// Discard gives a logger that writes no record.
+func Discard() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
+}
+
+// OrDiscard gives the logger, or Discard if the logger is nil.
+func OrDiscard(l *slog.Logger) *slog.Logger {
+	if l == nil {
+		return Discard()
 	}
-	if _, err := fmt.Fprintf(w.out, "%s %s", time.Now().Format(timeFmt), line); err != nil {
-		return 0, err
-	}
-	return len(line), nil
+	return l
 }
 
 // Config is the configuration for this log setup.
@@ -72,73 +111,92 @@ type Config struct {
 	Writer io.Writer `json:"-"`
 }
 
-// Setup sends the output of the package log to the outputs in the
-// configuration.
-func Setup(config *Config) error {
-	output, err := newWriter(config)
+// Setup makes the logger for the outputs in the configuration. The logger writes
+// the slog text format. The level of the configuration applies to all the
+// outputs. When one output fails, the other outputs continue.
+func Setup(config *Config) (*slog.Logger, error) {
+	level, err := ParseLevel(config.Level)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	log.SetFlags(0)
-	log.SetOutput(output)
-	return nil
-}
+	levelVar := new(slog.LevelVar)
+	levelVar.Set(level)
 
-// newWriter gives a writer for all the outputs. One filter for the log level is
-// before all of them.
-func newWriter(config *Config) (io.Writer, error) {
-	level := logutils.LogLevel(strings.ToUpper(config.Level))
-	if !slices.Contains(levels(), level) {
-		return nil, fmt.Errorf("invalid log level %q, valid log levels are %v", level, levels())
-	}
-
-	outputs := fanOut{}
+	// The records about the outputs go to the new logger after its start.
+	var notes [][]any
+	var handlers []slog.Handler
 	if config.Writer != nil {
-		outputs = append(outputs, timeWriter{config.Writer})
+		handlers = append(handlers, slog.NewTextHandler(config.Writer, handlerOptions(levelVar, true)))
 	}
 	if config.LogFilePath != "" {
-		file, err := newLogFile(config)
+		file, note, err := newLogFile(config)
 		if err != nil {
 			return nil, err
 		}
-		outputs = append(outputs, timeWriter{file})
+		notes = append(notes, note)
+		handlers = append(handlers, slog.NewTextHandler(file, handlerOptions(levelVar, true)))
 	}
 	if config.Syslog {
-		log.Printf("[DEBUG] (logging) enabling syslog on %s", config.SyslogFacility)
 		sys, err := newSyslog(config.SyslogFacility, config.SyslogName)
 		if err != nil {
 			return nil, fmt.Errorf("error setting up syslog logger: %w", err)
 		}
-		outputs = append(outputs, sys)
+		notes = append(notes, []any{"syslog_facility", config.SyslogFacility})
+		// Syslog adds the time to each message.
+		handlers = append(handlers, slog.NewTextHandler(sys, handlerOptions(levelVar, false)))
 	}
-	return &logutils.LevelFilter{Levels: levels(), MinLevel: level, Writer: outputs}, nil
+
+	logger := slog.New(slog.NewMultiHandler(handlers...))
+	setupLog := logger.With("component", "logging")
+	for _, note := range notes {
+		setupLog.Debug("enabling an output", note...)
+	}
+	return logger, nil
 }
 
-// fanOut writes each line to all the outputs. A problem with one output does not
-// stop the other outputs.
-type fanOut []io.Writer
-
-func (f fanOut) Write(line []byte) (int, error) {
-	problems := make([]error, 0, len(f))
-	for _, w := range f {
-		_, err := w.Write(line)
-		problems = append(problems, err)
+// handlerOptions gives the options of one text handler. All the handlers of a
+// logger use the same level. Without withTime, the records have no time.
+func handlerOptions(level *slog.LevelVar, withTime bool) *slog.HandlerOptions {
+	return &slog.HandlerOptions{
+		Level: level,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) > 0 {
+				return a
+			}
+			switch {
+			case a.Key == slog.TimeKey && !withTime:
+				return slog.Attr{}
+			case a.Key == slog.LevelKey:
+				return slog.String(slog.LevelKey, levelName(a.Value))
+			default:
+				return a
+			}
+		},
 	}
-	return len(line), errors.Join(problems...)
 }
 
-// newLogFile opens the log file of the configuration.
-func newLogFile(config *Config) (*LogFile, error) {
+// levelName gives the name of a level in the output. Without it, log/slog writes
+// LevelTrace as "DEBUG-4".
+func levelName(v slog.Value) string {
+	level, ok := v.Any().(slog.Level)
+	if ok && level == LevelTrace {
+		return traceName
+	}
+	return v.String()
+}
+
+// newLogFile opens the log file of the configuration. It also gives the
+// attributes of a record about the file.
+func newLogFile(config *Config) (*LogFile, []any, error) {
 	dir, name := filepath.Split(config.LogFilePath)
 	if name == "" {
-		name = cnf.DefaultLogFileName
+		name = DefaultLogFileName
 	}
 	duration := config.LogRotateDuration
 	if duration == 0 {
-		duration = cnf.DefaultLogRotateDuration
+		duration = DefaultLogRotateDuration
 	}
-	log.Printf("[DEBUG] (logging) enabling log_file logging to %s with rotation every %s",
-		filepath.Join(dir, name), duration)
+	note := []any{"log_file", filepath.Join(dir, name), "rotation", duration}
 
 	file := &LogFile{
 		fileName: name,
@@ -148,10 +206,10 @@ func newLogFile(config *Config) (*LogFile, error) {
 		MaxFiles: config.LogRotateMaxFiles,
 	}
 	if err := file.pruneFiles(); err != nil {
-		return nil, fmt.Errorf("error while pruning log files: %w", err)
+		return nil, nil, fmt.Errorf("error while pruning log files: %w", err)
 	}
 	if err := file.openNew(); err != nil {
-		return nil, fmt.Errorf("error setting up log_file logging: %w", err)
+		return nil, nil, fmt.Errorf("error setting up log_file logging: %w", err)
 	}
-	return file, nil
+	return file, note, nil
 }

@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"regexp"
 	"sort"
@@ -59,6 +58,7 @@ func NewCatalogNodesQuery(s string) (*CatalogNodesQuery, error) {
 // Fetch queries the OpenMiso API defined by the given client and returns a slice
 // of Node objects
 func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -72,7 +72,7 @@ func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, 
 		MisoNamespace: d.namespace,
 	})
 
-	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/catalog/nodes",
 		RawQuery: opts.String(),
 	})
@@ -81,7 +81,7 @@ func (d *CatalogNodesQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, 
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	log.Printf("[TRACE] %s: returned %d results", d, len(n))
+	dlog.trace("returned results", "count", len(n))
 
 	nodes := make([]*Node, 0, len(n))
 	for _, node := range n {

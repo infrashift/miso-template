@@ -7,7 +7,6 @@ package test
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"slices"
 	"strings"
@@ -131,5 +130,5 @@ func (*TestingTB) Setenv(string, string) {}
 func (*TestingTB) TempDir() string { return "" }
 
 func printProblem(text string) {
-	log.New(os.Stderr, "", 0).Print(text)
+	fmt.Fprintln(os.Stderr, text)
 }

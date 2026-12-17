@@ -2288,7 +2288,7 @@ func TestFromPath(t *testing.T) {
 
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.name), func(t *testing.T) {
-			c, err := FromPath(tc.path)
+			c, err := FromPath(tc.path, nil)
 			if (err != nil) != tc.err {
 				t.Fatal(err)
 			}

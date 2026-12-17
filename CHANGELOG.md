@@ -31,6 +31,7 @@ CalVer number.
 - A program that contains the Go packages can set `Config.DisableEnvironment`.
   Then the configuration and the clients ignore the `MISO_*` and `BAO_*`
   variables and the file `~/.vault-token`.
+- `log_level` and `-log-level` also accept `error`. It is the same as `err`.
 
 ### Changed
 
@@ -79,6 +80,19 @@ CalVer number.
 - If the program cannot set the owner of a rendered file, it does not change the
   file. Before, it wrote the file with the wrong owner.
 - The PID file has the mode `0644`, not `0666` without the umask.
+- The log lines have the text format of the Go package `log/slog`, for example
+  `time=... level=INFO msg=rendered component=runner`. The attribute
+  `component` replaces the text in parentheses, for example `(runner)`. The
+  levels in the lines are `TRACE`, `DEBUG`, `INFO`, `WARN` and `ERROR`. A
+  program that reads the log must change.
+- `manager.NewRunner` has a third parameter, a `*slog.Logger`. The runner and
+  all its parts write to this logger. A nil logger writes no record. Before, the
+  packages wrote to the standard logger of the Go package `log`.
+- More changes to the Go API: `dependency.NewClientSet`,
+  `manager.NewClientSet`, `manager.NewDedupManager` and `config.FromPath` take
+  a `*slog.Logger`. `child.NewInput.Logger` is a `*slog.Logger`.
+  `renderer.RenderInput`, `watch.NewWatcherInput` and `watch.NewViewInput` have
+  the field `Logger`.
 
 ### Fixed
 

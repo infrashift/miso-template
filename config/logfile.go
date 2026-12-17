@@ -7,16 +7,16 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/infrashift/miso-template/version"
+	"github.com/infrashift/miso-template/logging"
 )
 
 const (
 	// DefaultLogFileName is the default filename if the user didn't specify one
 	// which means that the user specified a directory to log to
-	DefaultLogFileName = version.Name + ".log"
+	DefaultLogFileName = logging.DefaultLogFileName
 
 	// DefaultLogRotateDuration is the default time taken by the agent to rotate logs
-	DefaultLogRotateDuration = 24 * time.Hour
+	DefaultLogRotateDuration = logging.DefaultLogRotateDuration
 )
 
 // LogFileConfig is the configuration of the log file.

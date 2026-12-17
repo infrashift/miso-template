@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 )
 
@@ -28,13 +27,14 @@ func NewConnectLeafQuery(service string) *ConnectLeafQuery {
 func (d *ConnectLeafQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 	any, *ResponseMetadata, error,
 ) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
 	default:
 	}
 	opts = opts.Merge(nil)
-	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/agent/connect/ca/leaf/" + d.service,
 		RawQuery: opts.String(),
 	})
@@ -45,7 +45,7 @@ func (d *ConnectLeafQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	log.Printf("[TRACE] %s: returned response", d)
+	dlog.trace("returned a response")
 
 	rm := &ResponseMetadata{
 		LastIndex:   md.LastIndex,

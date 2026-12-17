@@ -6,7 +6,6 @@ package dependency
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"math/rand"
 	"time"
 )
@@ -62,13 +61,13 @@ func (l OpenBaoLease) renewalPart(spread float64) float64 {
 
 // wait returns the time to wait before the next request for the secret. It
 // returns an error if the server rotates the secret at this moment.
-func (l OpenBaoLease) wait(s *Secret) (time.Duration, error) {
-	ttl, rotates, err := rotationTTL(s)
+func (l OpenBaoLease) wait(s *Secret, dlog depLog) (time.Duration, error) {
+	ttl, rotates, err := rotationTTL(s, dlog)
 	if err != nil {
 		return 0, err
 	}
 	if !rotates {
-		ttl = leaseTTL(s)
+		ttl = leaseTTL(s, dlog)
 	}
 	if ttl <= 0 {
 		ttl = l.DefaultDuration
@@ -89,12 +88,12 @@ func (l OpenBaoLease) wait(s *Secret) (time.Duration, error) {
 
 // leaseTTL returns the lease duration of a secret. A certificate and an AppRole
 // secret_id can have no lease. Their data then contains the duration.
-func leaseTTL(s *Secret) time.Duration {
+func leaseTTL(s *Secret, dlog depLog) time.Duration {
 	if s.LeaseID == "" {
-		if ttl, ok := secretIDTTL(s); ok {
+		if ttl, ok := secretIDTTL(s, dlog); ok {
 			return ttl
 		}
-		if ttl, ok := certificateTTL(s); ok {
+		if ttl, ok := certificateTTL(s, dlog); ok {
 			return ttl
 		}
 	}
@@ -106,7 +105,7 @@ func leaseTTL(s *Secret) time.Duration {
 
 // secretIDTTL returns the life of an AppRole secret_id, and false if the secret
 // has none.
-func secretIDTTL(s *Secret) (time.Duration, bool) {
+func secretIDTTL(s *Secret, dlog depLog) (time.Duration, bool) {
 	if _, ok := s.Data["secret_id"]; !ok {
 		return 0, false
 	}
@@ -114,13 +113,13 @@ func secretIDTTL(s *Secret) (time.Duration, bool) {
 	if !ok || seconds <= 0 {
 		return 0, false
 	}
-	log.Printf("[DEBUG] Found approle secret_id, set lease duration to %d seconds", seconds+1)
+	dlog.Debug("found an AppRole secret_id: set the lease duration", "seconds", seconds+1)
 	return time.Duration(seconds+1) * time.Second, true
 }
 
 // certificateTTL returns the time to the end of a certificate, and false if the
 // secret has none.
-func certificateTTL(s *Secret) (time.Duration, bool) {
+func certificateTTL(s *Secret, dlog depLog) (time.Duration, bool) {
 	if _, ok := s.Data["certificate"]; !ok {
 		return 0, false
 	}
@@ -129,13 +128,13 @@ func certificateTTL(s *Secret) (time.Duration, bool) {
 		return 0, false
 	}
 	seconds := expiration - time.Now().Unix()
-	log.Printf("[DEBUG] Found certificate and set lease duration to %d seconds", seconds)
+	dlog.Debug("found a certificate: set the lease duration", "seconds", seconds)
 	return time.Duration(seconds) * time.Second, true
 }
 
 // rotationTTL returns the time to the next rotation of a secret,
 // and false if the server does not rotate the secret.
-func rotationTTL(s *Secret) (ttl time.Duration, rotates bool, err error) {
+func rotationTTL(s *Secret, dlog depLog) (ttl time.Duration, rotates bool, err error) {
 	if _, ok := s.Data["rotation_period"]; !ok || s.LeaseID != "" {
 		return 0, false, nil
 	}
@@ -144,11 +143,11 @@ func rotationTTL(s *Secret) (ttl time.Duration, rotates bool, err error) {
 	case !ok || seconds < 0:
 		return 0, false, nil
 	case seconds == 0:
-		log.Printf("[DEBUG] Found rotation_period with ttl=0, returning error to trigger retry")
+		dlog.Debug("found a rotation_period with ttl=0: return an error to try again")
 		return 0, false, errors.New("openbao rotating secret returned ttl=0, will retry")
 	default:
 		// Wait one more second, so that the new secret is ready.
-		log.Printf("[DEBUG] Found rotation_period and set lease duration to %d seconds", seconds)
+		dlog.Debug("found a rotation_period: set the lease duration", "seconds", seconds)
 		return time.Duration(seconds+1) * time.Second, true, nil
 	}
 }

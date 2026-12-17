@@ -15,7 +15,7 @@ import (
 
 func newTestWatcher(t *testing.T) *Watcher {
 	t.Helper()
-	w := NewWatcher(&NewWatcherInput{Clients: dep.NewClientSet(), Once: true})
+	w := NewWatcher(&NewWatcherInput{Clients: dep.NewClientSet(nil), Once: true})
 	t.Cleanup(w.Stop)
 	return w
 }
@@ -84,7 +84,7 @@ func TestWatcher_retryFunc(t *testing.T) {
 		}
 	}
 	w := NewWatcher(&NewWatcherInput{
-		Clients:          dep.NewClientSet(),
+		Clients:          dep.NewClientSet(nil),
 		RetryFuncMiso:    named("miso"),
 		RetryFuncOpenBao: named("openbao"),
 		RetryFuncDefault: named("default"),

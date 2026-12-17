@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infrashift/miso-template/logging"
 	"github.com/infrashift/miso-template/renderer"
 	"github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/require"
@@ -41,7 +42,7 @@ func Test_OpenBaoPKI_notGoodFor(t *testing.T) {
 	for name, tc := range tests {
 		// This test examines only old certificates. The tests with a server
 		// examine good certificates.
-		_, cert, err := pemsCert(tc.input)
+		_, cert, err := pemsCert(tc.input, logging.Discard())
 		if err != nil {
 			t.Error(err)
 		}
@@ -101,7 +102,7 @@ func Test_OpenBaoPKI_pemsCert(t *testing.T) {
 	want := strings.TrimRight(strings.TrimSpace(validCert), "\n")
 	for k, testpems := range validPermutations() {
 		t.Run(k, func(t *testing.T) {
-			pems, cert, err := pemsCert([]byte(testpems))
+			pems, cert, err := pemsCert([]byte(testpems), logging.Discard())
 			if err != nil {
 				t.Fatal(err) // Fatal to avoid panic's below
 			}
@@ -127,7 +128,7 @@ func Test_OpenBaoPKI_pemsCert(t *testing.T) {
 	// tests w/o valid pems (test error)
 	expectedErr := "x509: malformed certificate"
 	for name, badpems := range map[string]string{"bad": badCert, "bad+gar": badPlusGarbo} {
-		_, _, err := pemsCert([]byte(badpems))
+		_, _, err := pemsCert([]byte(badpems), logging.Discard())
 		switch {
 		case err == nil:
 			t.Errorf("error should not be nil for %s", name)
@@ -149,7 +150,7 @@ func Test_OpenBaoPKI_fetchPEM(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	encPEM, err := d.fetchPEMs(clients)
+	encPEM, err := d.fetchPEMs(clients, testLog())
 	if err != nil {
 		t.Error(err)
 	}
@@ -161,7 +162,7 @@ func Test_OpenBaoPKI_fetchPEM(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	_, err = d.fetchPEMs(clients)
+	_, err = d.fetchPEMs(clients, testLog())
 	var respErr *api.ResponseError
 	if !errors.As(err, &respErr) {
 		t.Error(err)

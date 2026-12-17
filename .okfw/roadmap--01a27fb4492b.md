@@ -56,3 +56,8 @@ The work is in the OpenRonin repository, on the branch `phase-10-openmiso`. ADR-
 
 1. Done: `DisableEnvironment`. OpenRonin takes its settings only from its files, so its templates must not get a token from the environment.
 2. Next: OpenRonin uses the packages `config`, `manager`, `renderer`, `signals` and `template`.
+
+## Steps of phase 7
+
+1. Done: `log/slog` replaces the package `log` and `logutils` in Miso Template. `manager.NewRunner` takes a `*slog.Logger`. [ADR-0010](/decisions/adr-0010-log-slog-replaces-the-package-log--01a282ab826e.md) has the result.
+2. Next: OpenRonin gives its logger to the runner.

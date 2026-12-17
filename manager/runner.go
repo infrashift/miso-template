@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"maps"
 	"os"
 	"sync"
@@ -16,6 +16,7 @@ import (
 	"github.com/infrashift/miso-template/child"
 	"github.com/infrashift/miso-template/config"
 	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/logging"
 	"github.com/infrashift/miso-template/template"
 	"github.com/infrashift/miso-template/watch"
 )
@@ -125,6 +126,11 @@ type Runner struct {
 	// that the application is ready. This helps in managing application state and
 	// integration with systemd's readiness protocol.
 	readyCh chan struct{}
+
+	// baseLog is the logger that the runner gets. The parts of the runner get it
+	// and add their component. logger adds the component "runner".
+	baseLog *slog.Logger
+	logger  *slog.Logger
 }
 
 // RenderEvent captures the time and events that occurred for a template
@@ -191,19 +197,25 @@ type RenderEvent struct {
 // templates to its output and not to files. NewRunner gives a value to each empty
 // field of conf, and the runner keeps conf. So the caller can find its template
 // configurations in TemplateConfigMapping.
-func NewRunner(conf *config.Config, dry bool) (*Runner, error) {
+//
+// The runner and all its parts write their records to the logger. Each record
+// has the attribute "component", for example "runner" or "watcher". A nil logger
+// writes no record.
+func NewRunner(conf *config.Config, dry bool, logger *slog.Logger) (*Runner, error) {
 	if conf == nil {
 		conf = config.DefaultConfig()
 	}
 	conf.Finalize()
-	log.Printf("[INFO] (runner) creating new runner (dry: %v, once: %v)", dry, conf.Once)
+	baseLog := logging.OrDiscard(logger)
+	runnerLog := baseLog.With("component", "runner")
+	runnerLog.Info("creating new runner", "dry", dry, "once", conf.Once)
 
 	// The JSON form does not contain the passwords and the tokens.
 	text, err := json.Marshal(conf)
 	if err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
-	log.Printf("[DEBUG] (runner) final config: %s", text)
+	runnerLog.Debug("final config", "config", string(text))
 
 	r := &Runner{
 		ErrCh:         make(chan error),
@@ -222,6 +234,8 @@ func NewRunner(conf *config.Config, dry bool) (*Runner, error) {
 		quiescenceMap: make(map[string]*quiescence),
 		quiescenceCh:  make(chan *template.Template),
 		fileWrites:    make(map[string]string),
+		baseLog:       baseLog,
+		logger:        runnerLog,
 	}
 	r.templates, err = newTemplates(conf)
 	if err != nil {
@@ -237,7 +251,7 @@ func NewRunner(conf *config.Config, dry bool) (*Runner, error) {
 
 // connect makes the clients and the parts of the runner that use them.
 func (r *Runner) connect() error {
-	clients, err := NewClientSet(r.config)
+	clients, err := NewClientSet(r.config, r.baseLog)
 	if err != nil {
 		return err
 	}
@@ -250,16 +264,16 @@ func (r *Runner) connect() error {
 	if err != nil {
 		return err
 	}
-	r.watcher = newWatcher(r.config, clients)
+	r.watcher = newWatcher(r.config, clients, r.baseLog)
 
 	switch {
 	case !config.BoolVal(r.config.Dedup.Enabled):
 		return nil
 	case r.config.Once:
-		log.Printf("[INFO] (runner) disabling de-duplication in once mode")
+		r.logger.Info("disabling de-duplication in once mode")
 		return nil
 	}
-	r.dedup = NewDedupManager(r.config.Dedup, clients, r.brain, r.templates)
+	r.dedup = NewDedupManager(r.config.Dedup, clients, r.brain, r.templates, r.baseLog)
 	return nil
 }
 
@@ -300,7 +314,7 @@ func newTemplates(conf *config.Config) ([]*template.Template, error) {
 // of Stop, after an error, or at the end of the once mode. It puts an
 // error in ErrCh. The caller starts it as a goroutine.
 func (r *Runner) Start() {
-	log.Printf("[INFO] (runner) starting")
+	r.logger.Info("starting")
 	err := r.start()
 	if err == nil {
 		return
@@ -309,7 +323,7 @@ func (r *Runner) Start() {
 	select {
 	case r.ErrCh <- err:
 	case <-r.DoneCh:
-		log.Printf("[DEBUG] (runner) error after the stop: %s", err)
+		r.logger.Debug("error after the stop", "error", err)
 	}
 }
 
@@ -326,12 +340,12 @@ func (r *Runner) start() error {
 
 	// The first run finds the dependencies. It also renders each template that has
 	// none.
-	log.Printf("[DEBUG] (runner) running initial templates")
+	r.logger.Debug("running initial templates")
 	if err := r.Run(); err != nil {
 		return err
 	}
 	if r.config.ParseOnly {
-		log.Printf("[INFO] (runner) ParseOnly mode and all templates parsed")
+		r.logger.Info("ParseOnly mode and all templates parsed")
 		r.Stop()
 		return nil
 	}
@@ -350,7 +364,7 @@ func (r *Runner) start() error {
 func (r *Runner) step(dedupCh <-chan struct{}) (finished bool, err error) {
 	r.logWatches()
 	if r.allTemplatesRendered() {
-		log.Printf("[DEBUG] (runner) all templates rendered")
+		r.logger.Debug("all templates rendered")
 		err = r.afterRender()
 		if err != nil {
 			return false, err
@@ -370,10 +384,10 @@ func (r *Runner) step(dedupCh <-chan struct{}) (finished bool, err error) {
 func (r *Runner) logWatches() {
 	size := r.watcher.Size()
 	if size > viewLimit {
-		log.Printf("[WARN] (runner) watching %d dependencies - watching this many dependencies could DDoS your servers", size)
+		r.logger.Warn("watching too many dependencies: this many queries can overload the servers", "dependencies", size)
 		return
 	}
-	log.Printf("[DEBUG] (runner) watching %d dependencies", size)
+	r.logger.Debug("watching dependencies", "dependencies", size)
 }
 
 // afterRender does the work that must wait until all the templates have their
@@ -424,14 +438,14 @@ func (r *Runner) childExitCh() <-chan int {
 // finishOnce ends the once mode. If there is a child process, it waits for the
 // end of it.
 func (r *Runner) finishOnce() error {
-	log.Printf("[INFO] (runner) once mode and all templates rendered")
+	r.logger.Info("once mode and all templates rendered")
 	if exitCh := r.childExitCh(); exitCh != nil {
 		r.stopDedup()
 		r.stopWatchers()
-		log.Printf("[INFO] (runner) waiting for child process to exit")
+		r.logger.Info("waiting for child process to exit")
 		select {
 		case code := <-exitCh:
-			log.Printf("[INFO] (runner) child process exited")
+			r.logger.Info("child process exited", "code", code)
 			return NewChildDiedError(code)
 		case <-r.DoneCh:
 		}
@@ -454,26 +468,26 @@ func (r *Runner) waitForChange(dedupCh <-chan struct{}) (bool, error) {
 		}
 	case <-dedupCh:
 		// This instance got or lost a lock, or the leader wrote new data.
-		log.Printf("[INFO] (runner) watcher triggered by de-duplication manager")
+		r.logger.Info("watcher triggered by de-duplication manager")
 	case err := <-r.watcher.ErrCh():
-		log.Printf("[ERR] (runner) watcher reported error: %s", err)
+		r.logger.Error("watcher reported error", "error", err)
 		return false, err
 	case err := <-r.watcher.ServerErrCh():
 		r.reportServerError(err)
 		return false, nil
 	case err := <-r.openbaoTokenWatcher.ErrCh():
-		log.Printf("[ERR] (runner): %s", err)
+		r.logger.Error("openbao token watcher reported error", "error", err)
 		return false, err
 	case tmpl := <-r.quiescenceCh:
 		// Without its timer, the next run renders this template.
-		log.Printf("[DEBUG] (runner) received template %q from quiescence", tmpl.ID())
+		r.logger.Debug("received template from quiescence", "template", tmpl.ID())
 		r.quiescenceRun = tmpl
 		delete(r.quiescenceMap, tmpl.ID())
 	case code := <-r.childExitCh():
-		log.Printf("[INFO] (runner) child process exited")
+		r.logger.Info("child process exited", "code", code)
 		return false, NewChildDiedError(code)
 	case <-r.DoneCh:
-		log.Printf("[INFO] (runner) received finish")
+		r.logger.Info("received finish")
 		return false, nil
 	}
 	return true, nil
@@ -482,10 +496,10 @@ func (r *Runner) waitForChange(dedupCh <-chan struct{}) (bool, error) {
 // reportServerError puts the error in ServerErrCh. The channel has space for one
 // error. So the function removes an old error that the caller did not read.
 func (r *Runner) reportServerError(err error) {
-	log.Printf("[ERR] (runner) sending server error back to caller")
+	r.logger.Error("sending server error back to caller", "error", err)
 	select {
 	case old := <-r.ServerErrCh:
-		log.Printf("[DEBUG] (runner) the caller did not read the error: %s", old)
+		r.logger.Debug("the caller did not read the error", "error", old)
 	default:
 	}
 	// This function is the only writer, so the channel has space now.
@@ -542,14 +556,13 @@ func (r *Runner) internalStop(immediately bool) {
 		return
 	}
 
-	log.Printf("[INFO] (runner) stopping")
+	r.logger.Info("stopping")
 	r.stopDedup()
 	r.stopWatchers()
 	r.stopChild(immediately)
 
 	if err := r.deletePid(); err != nil {
-		log.Printf("[WARN] (runner) could not remove pid at %q: %s",
-			*r.config.PidFile, err)
+		r.logger.Warn("could not remove the pid file", "path", *r.config.PidFile, "error", err)
 	}
 
 	r.stopped = true
@@ -559,18 +572,18 @@ func (r *Runner) internalStop(immediately bool) {
 
 func (r *Runner) stopDedup() {
 	if r.dedup != nil {
-		log.Printf("[DEBUG] (runner) stopping de-duplication manager")
+		r.logger.Debug("stopping de-duplication manager")
 		r.dedup.Stop()
 	}
 }
 
 func (r *Runner) stopWatchers() {
 	if r.watcher != nil {
-		log.Printf("[DEBUG] (runner) stopping watcher")
+		r.logger.Debug("stopping watcher")
 		r.watcher.Stop()
 	}
 	if r.openbaoTokenWatcher != nil {
-		log.Printf("[DEBUG] (runner) stopping openbao token watcher")
+		r.logger.Debug("stopping openbao token watcher")
 		r.openbaoTokenWatcher.Stop()
 	}
 }
@@ -581,10 +594,10 @@ func (r *Runner) stopChild(immediately bool) {
 
 	if r.child != nil {
 		if immediately {
-			log.Printf("[DEBUG] (runner) stopping child process immediately")
+			r.logger.Debug("stopping child process immediately")
 			r.child.StopImmediately()
 		} else {
-			log.Printf("[DEBUG] (runner) stopping child process")
+			r.logger.Debug("stopping child process")
 			r.child.Stop()
 		}
 	}
@@ -612,7 +625,7 @@ func (r *Runner) Receive(d dep.Dependency, data any) {
 	//
 	// and by "little" bug, I mean really big bug.
 	if _, ok := r.dependencies[d.String()]; ok {
-		log.Printf("[DEBUG] (runner) receiving dependency %s", d)
+		r.logger.Debug("receiving dependency", "dependency", d.String())
 		r.brain.Remember(d, data)
 	}
 }
@@ -645,15 +658,15 @@ func (r *Runner) diffAndUpdateDeps(depsMap map[string]dep.Dependency) {
 	defer r.dependenciesLock.Unlock()
 
 	// Diff and up the list of dependencies, stopping any unneeded watchers.
-	log.Printf("[DEBUG] (runner) diffing and updating dependencies")
+	r.logger.Debug("diffing and updating dependencies")
 
 	for key, d := range r.dependencies {
 		if _, ok := depsMap[key]; !ok {
-			log.Printf("[DEBUG] (runner) %s is no longer needed", d)
+			r.logger.Debug("the dependency is no longer needed", "dependency", d.String())
 			r.watcher.Remove(d)
 			r.brain.Forget(d)
 		} else {
-			log.Printf("[DEBUG] (runner) %s is still needed", d)
+			r.logger.Debug("the dependency is still needed", "dependency", d.String())
 		}
 	}
 

@@ -5,8 +5,6 @@ package manager_test
 
 import (
 	"fmt"
-	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"text/template"
@@ -22,9 +20,6 @@ import (
 // It is not comprehensive and does not demonstrate the dependencies, polling,
 // and rerendering features available in the manager
 func Example_customFuncMap() {
-	// The program uses the standard logger. This example does not show the log.
-	log.SetOutput(io.Discard)
-
 	// Create a simple function to add to CT
 	greet := func(n string) string { return "Hello, " + n + "!" }
 	fm := template.FuncMap{"greet": greet}
@@ -59,7 +54,7 @@ func Example_customFuncMap() {
 	cfg.Finalize()                               // Finalize the miso-template configuration
 
 	// Instantiate a runner with the config and with `dry` == false
-	runner, err := manager.NewRunner(cfg, false)
+	runner, err := manager.NewRunner(cfg, false, nil) // A nil logger writes no log.
 	if err != nil {
 		fmt.Printf("[ERROR] %s\n", err.Error())
 		return

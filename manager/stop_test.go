@@ -23,7 +23,7 @@ func newTestRunner(t *testing.T, contents string) *Runner {
 			Contents:    config.String(contents),
 			Destination: config.String(filepath.Join(t.TempDir(), "out")),
 		}},
-	}, false)
+	}, false, nil)
 	require.NoError(t, err)
 	return r
 }
@@ -114,7 +114,7 @@ func TestDedup_data(t *testing.T) {
 func TestRunner_TemplateConfigMapping(t *testing.T) {
 	one := &config.TemplateConfig{Contents: config.String("same")}
 	two := &config.TemplateConfig{Contents: config.String("same")}
-	r, err := NewRunner(&config.Config{Templates: &config.TemplateConfigs{one, two}}, false)
+	r, err := NewRunner(&config.Config{Templates: &config.TemplateConfigs{one, two}}, false, nil)
 	require.NoError(t, err)
 	defer r.Stop()
 

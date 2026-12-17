@@ -25,7 +25,7 @@ func testLease() OpenBaoLease {
 // mustWait returns the time to wait for a secret with the test settings.
 func mustWait(t *testing.T, s *Secret) time.Duration {
 	t.Helper()
-	wait, err := testLease().wait(s)
+	wait, err := testLease().wait(s, testLog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestOpenBaoRenewDuration(t *testing.T) {
 		"ttl":             json.Number("0"),
 	}
 	nonRenewableRotatedZero := Secret{LeaseDuration: 100, Data: data}
-	_, err := testLease().wait(&nonRenewableRotatedZero)
+	_, err := testLease().wait(&nonRenewableRotatedZero, testLog())
 	if err == nil {
 		t.Fatalf("expected error for ttl=0, got nil")
 	}

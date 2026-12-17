@@ -9,7 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
@@ -49,16 +49,34 @@ type CLI struct {
 	// stopCh closes when a test stops the program.
 	stopCh   chan struct{}
 	stopOnce sync.Once
+
+	// baseLog is the logger of the configuration. The runner gets it. logger adds
+	// the component "cli". Before the program reads the configuration, they
+	// write to errStream at the default level.
+	baseLog, logger *slog.Logger
 }
 
 // NewCLI makes the program with its output streams.
 func NewCLI(out, err io.Writer) *CLI {
-	return &CLI{
+	cli := &CLI{
 		outStream: out,
 		errStream: err,
 		signalCh:  make(chan os.Signal, 10),
 		stopCh:    make(chan struct{}),
 	}
+	boot, setupErr := logging.Setup(&logging.Config{Level: config.DefaultLogLevel, Writer: err})
+	if setupErr != nil {
+		// The default level is always correct. Then this does not occur.
+		boot = logging.Discard()
+	}
+	cli.setLogger(boot)
+	return cli
+}
+
+// setLogger sets the logger of the program.
+func (cli *CLI) setLogger(logger *slog.Logger) {
+	cli.baseLog = logger
+	cli.logger = logger.With("component", "cli")
 }
 
 // Run runs the program and gives its exit code. The first argument is the name of
@@ -75,11 +93,11 @@ func (cli *CLI) Run(args []string) int {
 
 	conf, err := cli.loadConfig(o)
 	if err != nil {
-		return logError(err, ExitCodeConfigError)
+		return cli.logError(err, ExitCodeConfigError)
 	}
-	log.Printf("[INFO] %s", version.Human())
+	cli.logger.Info("version", "version", version.Human())
 	if o.showVersion {
-		log.Printf("[DEBUG] (cli) version flag was given, exiting now")
+		cli.logger.Debug("version flag was given, exiting now")
 		return cli.print(version.Human() + "\n")
 	}
 	return cli.supervise(o, conf)
@@ -97,7 +115,7 @@ func (cli *CLI) print(text string) int {
 // destination.
 func (cli *CLI) report(text string) {
 	if _, err := fmt.Fprintln(cli.errStream, text); err != nil {
-		log.Printf("[WARN] (cli) failed to write to the standard error: %s", err)
+		cli.logger.Warn("failed to write to the standard error", "error", err)
 	}
 }
 
@@ -108,11 +126,11 @@ func (cli *CLI) supervise(o *options, conf *config.Config) int {
 	// Do not close readyCh, because a runner can send to it during its stop.
 	readyCh, done := make(chan struct{}), make(chan struct{})
 	defer close(done)
-	go notifyReady(readyCh, done)
+	go notifyReady(readyCh, done, cli.logger)
 
-	current, err := startInstance(o, conf, readyCh)
+	current, err := startInstance(o, conf, readyCh, cli.baseLog)
 	if err != nil {
-		return logError(err, ExitCodeRunnerError)
+		return cli.logError(err, ExitCodeRunnerError)
 	}
 	defer func() { current.StopImmediately() }()
 	signal.Notify(cli.signalCh, signals.Monitored()...)
@@ -121,13 +139,13 @@ func (cli *CLI) supervise(o *options, conf *config.Config) int {
 	for !isClosed(cli.stopCh) {
 		select {
 		case err := <-current.ErrCh:
-			return exitCode(err)
+			return cli.exitCode(err)
 		case <-current.DoneCh:
 			return ExitCodeOK
 		case <-cli.stopCh:
 			return ExitCodeOK
 		case s := <-cli.signalCh:
-			log.Printf("[DEBUG] (cli) receiving signal %q", s)
+			cli.logger.Debug("receiving signal", "signal", s.String())
 			if s != *current.config.ReloadSignal {
 				if stop, code := cli.handleSignal(current, s); stop {
 					return code
@@ -152,9 +170,10 @@ type instance struct {
 	config *config.Config
 }
 
-// startInstance makes a runner and starts it.
-func startInstance(o *options, conf *config.Config, readyCh chan struct{}) (*instance, error) {
-	runner, err := manager.NewRunner(conf, o.dry)
+// startInstance makes a runner and starts it. The runner writes its records to
+// the logger.
+func startInstance(o *options, conf *config.Config, readyCh chan struct{}, logger *slog.Logger) (*instance, error) {
+	runner, err := manager.NewRunner(conf, o.dry, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -168,23 +187,23 @@ func startInstance(o *options, conf *config.Config, readyCh chan struct{}) (*ins
 func (cli *CLI) restart(o *options, readyCh chan struct{}) (next *instance, code int) {
 	conf, err := cli.loadConfig(o)
 	if err != nil {
-		return nil, logError(err, ExitCodeConfigError)
+		return nil, cli.logError(err, ExitCodeConfigError)
 	}
-	next, err = startInstance(o, conf, readyCh)
+	next, err = startInstance(o, conf, readyCh, cli.baseLog)
 	if err != nil {
-		return nil, logError(err, ExitCodeRunnerError)
+		return nil, cli.logError(err, ExitCodeRunnerError)
 	}
 	return next, ExitCodeOK
 }
 
 // notifyReady tells systemd that the program is ready, for each message in
-// readyCh. It returns when done closes.
-func notifyReady(readyCh, done <-chan struct{}) {
+// readyCh. It returns when done closes. It writes the errors to the logger.
+func notifyReady(readyCh, done <-chan struct{}, logger *slog.Logger) {
 	for !isClosed(done) {
 		select {
 		case <-readyCh:
 			if _, err := daemon.SdNotify(false, daemon.SdNotifyReady); err != nil {
-				log.Printf("[WARN] failed to signal readiness to systemd: %v", err)
+				logger.Warn("failed to signal readiness to systemd", "error", err)
 			}
 		case <-done:
 		}
@@ -203,16 +222,16 @@ func isClosed(ch <-chan struct{}) bool {
 
 // exitCode writes the error of the runner to the log and gives the exit code. The
 // error can contain the exit code of the child process.
-func exitCode(err error) int {
+func (cli *CLI) exitCode(err error) int {
 	var exitable manager.ErrExitable
 	if !errors.As(err, &exitable) {
-		return logError(err, ExitCodeRunnerError)
+		return cli.logError(err, ExitCodeRunnerError)
 	}
 	if exitable.ExitStatus() == 0 {
-		log.Printf("[INFO] (cli) %s", err)
+		cli.logger.Info("the runner stopped", "reason", err.Error())
 		return ExitCodeOK
 	}
-	return logError(err, exitable.ExitStatus())
+	return cli.logError(err, exitable.ExitStatus())
 }
 
 // handleSignal tells if the signal stops the program, and gives the exit code. The
@@ -224,7 +243,7 @@ func (cli *CLI) handleSignal(current *instance, s os.Signal) (stop bool, code in
 		return true, code
 	}
 	if err := current.Signal(s); err != nil {
-		log.Printf("[WARN] (cli) failed to send signal %q to the child process: %v", s, err)
+		cli.logger.Warn("failed to send the signal to the child process", "signal", s.String(), "error", err)
 	}
 	return false, 0
 }
@@ -249,13 +268,14 @@ func (cli *CLI) stop() {
 	cli.stopOnce.Do(func() { close(cli.stopCh) })
 }
 
-// loadConfig reads the configuration and starts the log.
+// loadConfig reads the configuration and starts the log. Until the end of the
+// function, the logger of the last configuration gets the records.
 func (cli *CLI) loadConfig(o *options) (*config.Config, error) {
-	conf, err := loadConfigs(o.paths, o.config)
+	conf, err := loadConfigs(o.paths, o.config, cli.baseLog)
 	if err != nil {
 		return nil, err
 	}
-	err = logging.Setup(&logging.Config{
+	logger, err := logging.Setup(&logging.Config{
 		Level:             config.StringVal(conf.LogLevel),
 		LogFilePath:       config.StringVal(conf.FileLog.LogFilePath),
 		LogRotateBytes:    config.IntVal(conf.FileLog.LogRotateBytes),
@@ -269,18 +289,18 @@ func (cli *CLI) loadConfig(o *options) (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	cli.setLogger(logger)
 	return conf, nil
 }
 
-// loadConfigs loads the configuration from the list of paths. The optional
-// configuration is the list of overrides to apply at the very end, taking
-// precedence over any configurations that were loaded from the paths. If any
-// errors occur when reading or parsing those sub-configs, it is returned.
-func loadConfigs(paths []string, o *config.Config) (*config.Config, error) {
+// loadConfigs reads the configuration from the list of paths. Then it applies
+// the overrides in o, which have priority over the files. The function returns
+// the first error of the files. The logger gets the warnings.
+func loadConfigs(paths []string, o *config.Config, logger *slog.Logger) (*config.Config, error) {
 	finalC := config.DefaultConfig()
 
 	for _, path := range paths {
-		c, err := config.FromPath(path)
+		c, err := config.FromPath(path, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -299,8 +319,8 @@ func loadConfigs(paths []string, o *config.Config) (*config.Config, error) {
 }
 
 // logError logs an error message and then returns the given status.
-func logError(err error, status int) int {
-	log.Printf("[ERR] (cli) %s", err)
+func (cli *CLI) logError(err error, status int) int {
+	cli.logger.Error("the program stops", "error", err)
 	return status
 }
 
@@ -437,7 +457,8 @@ Options:
       and then SIGTERM also stops the process
 
   -log-level=<level>
-      Set the logging level - values are "debug", "info", "warn", and "err"
+      Set the logging level - values are "trace", "debug", "info", "warn",
+      "err" and "error"
 
   -log-file=<path>
       Write the log to this file. The program adds the time to the name

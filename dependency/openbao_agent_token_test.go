@@ -51,7 +51,7 @@ func TestOpenBaoAgentTokenQuery_Fetch_missingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	clientSet := NewClientSet()
+	clientSet := NewClientSet(nil)
 	assert.NoError(t, clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 		Token: "foo",
 	}))
@@ -60,6 +60,6 @@ func TestOpenBaoAgentTokenQuery_Fetch_missingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Token should be unaffected.
+	// The token must not change.
 	assert.Equal(t, "foo", clientSet.OpenBao().Token())
 }

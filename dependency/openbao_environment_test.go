@@ -17,7 +17,7 @@ func TestCreateOpenBaoClient_IgnoresEnvironment(t *testing.T) {
 	t.Setenv("VAULT_NAMESPACE", "old-namespace")
 	t.Setenv("VAULT_MAX_RETRIES", "not-a-number")
 
-	clients := NewClientSet()
+	clients := NewClientSet(nil)
 	require.NoError(t, clients.CreateOpenBaoClient(&CreateOpenBaoClientInput{}))
 
 	client := clients.OpenBao()

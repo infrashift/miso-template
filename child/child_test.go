@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"reflect"
 	"strconv"
@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-hclog"
 	"github.com/infrashift/miso-template/signals"
 
 	"github.com/hashicorp/go-gatedio"
@@ -25,11 +24,6 @@ import (
 )
 
 const fileWaitSleepDelay = 50 * time.Millisecond
-
-func TestMain(m *testing.M) {
-	log.SetOutput(io.Discard)
-	os.Exit(m.Run())
-}
 
 func testChild(t *testing.T) *Child {
 	c, err := New(&NewInput{
@@ -586,58 +580,33 @@ func TestStart_timeout(t *testing.T) {
 	require.Zero(t, c.Pid())
 }
 
-func TestLog(t *testing.T) {
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	defer func() {
-		log.SetOutput(os.Stderr)
-	}()
-
-	c := testChild(t)
-	c.command = "sh"
-	c.args = []string{"-c", "echo 1"}
-
-	if err := c.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer c.Stop()
-	expected := "[INFO] (child) spawning: sh -c echo 1\n"
-	actual := buf.String()
-
-	// Remove the time at the start.
-	if index := strings.Index(actual, "["); index >= 0 {
-		actual = actual[index:]
-	}
-	if actual != expected {
-		t.Fatalf("Expected '%s' to be '%s'", actual, expected)
-	}
+// textLogger gives a logger that writes the slog text format without the time.
+func textLogger(out io.Writer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	}))
 }
 
-func TestCustomLogger(t *testing.T) {
+// The child process writes to the logger that it gets, with the component
+// "child".
+func TestLog(t *testing.T) {
 	var buf bytes.Buffer
-
-	c := testChild(t)
-	c.command = "sh"
-	c.args = []string{"-c", "echo 1"}
-	c.logger = hclog.New(&hclog.LoggerOptions{
-		Output: &buf,
-	}).With("child-name", "echo").StandardLogger(&hclog.StandardLoggerOptions{
-		InferLevels: true,
-		ForceLevel:  0,
+	c, err := New(&NewInput{
+		Stdout:  io.Discard,
+		Stderr:  io.Discard,
+		Command: "sh",
+		Args:    []string{"-c", "echo 1"},
+		Logger:  textLogger(&buf).With("child-name", "echo"),
 	})
-
-	if err := c.Start(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, c.Start())
 	defer c.Stop()
-	expected := " [INFO]  (child) spawning: sh -c echo 1: child-name=echo\n"
-	actual := buf.String()
 
-	// Remove the time at the start.
-	if index := strings.Index(actual, " "); index >= 0 {
-		actual = actual[index:]
-	}
-	if actual != expected {
-		t.Fatalf("Expected '%s' to be '%s'", actual, expected)
-	}
+	want := `level=INFO msg="start the process" child-name=echo component=child command="sh -c echo 1"` + "\n"
+	require.Equal(t, want, buf.String())
 }

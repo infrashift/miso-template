@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"path"
 	"sort"
@@ -38,6 +37,7 @@ func NewOpenBaoListQuery(s string) (*OpenBaoListQuery, error) {
 
 // Fetch queries the OpenBao API
 func (d *OpenBaoListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -49,7 +49,7 @@ func (d *OpenBaoListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 	// If this is not the first query, poll to simulate blocking-queries.
 	if opts.WaitIndex != 0 {
 		dur := clients.OpenBaoLease().DefaultDuration
-		log.Printf("[TRACE] %s: long polling for %s", d, dur)
+		dlog.trace("wait before the next query", "interval", dur)
 
 		select {
 		case <-d.stopCh:
@@ -62,14 +62,14 @@ func (d *OpenBaoListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 
 	// Checking secret engine version. If it's v2, we should shim /metadata/
 	// to secret path if necessary.
-	mountPath, isV2 := kvMount(d, clients.OpenBao(), secretsPath)
+	mountPath, isV2 := kvMount(dlog, clients.OpenBao(), secretsPath)
 	if isV2 {
 		secretsPath = shimKvV2ListPath(secretsPath, mountPath)
 	}
 
 	// If we got this far, we either didn't have a secret to renew, the secret was
 	// not renewable, or the renewal failed, so attempt a fresh list.
-	log.Printf("[TRACE] %s: LIST %s", d, &url.URL{
+	dlog.trace("LIST", "url", &url.URL{
 		Path:     "/v1/" + secretsPath,
 		RawQuery: opts.String(),
 	})
@@ -78,29 +78,29 @@ func (d *OpenBaoListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	result, err := d.keys(secret)
+	result, err := d.keys(secret, dlog)
 	if err != nil {
 		return nil, nil, err
 	}
-	log.Printf("[TRACE] %s: returned %d results", d, len(result))
+	dlog.trace("returned results", "count", len(result))
 	return respWithMetadata(result)
 }
 
 // keys returns the sorted names in the response. The result is nil if the path
 // does not exist or has no names.
-func (d *OpenBaoListQuery) keys(secret *api.Secret) ([]string, error) {
+func (d *OpenBaoListQuery) keys(secret *api.Secret, dlog depLog) ([]string, error) {
 	if secret == nil || secret.Data == nil {
-		log.Printf("[TRACE] %s: no data", d)
+		dlog.trace("no data")
 		return nil, nil
 	}
 	keys, ok := secret.Data["keys"]
 	if !ok {
-		log.Printf("[TRACE] %s: no keys", d)
+		dlog.trace("no keys")
 		return nil, nil
 	}
 	list, ok := keys.([]any)
 	if !ok {
-		log.Printf("[TRACE] %s: not list", d)
+		dlog.trace("the keys are not a list")
 		return nil, fmt.Errorf("%s: unexpected response", d)
 	}
 

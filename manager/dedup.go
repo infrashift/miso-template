@@ -10,7 +10,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"path"
 	"sync"
 	"time"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/infrashift/miso-template/config"
 	dep "github.com/infrashift/miso-template/dependency"
+	"github.com/infrashift/miso-template/logging"
 	"github.com/infrashift/miso-template/template"
 	"github.com/infrashift/miso-template/version"
 	misoapi "github.com/infrashift/openmiso/api"
@@ -109,12 +110,19 @@ type DedupManager struct {
 	// sessionRetry and lockWait are sessionCreateRetry and lockWaitTime. The tests
 	// use shorter times.
 	sessionRetry, lockWait time.Duration
+
+	// logger has the component "dedup".
+	logger *slog.Logger
 }
 
-// NewDedupManager makes a manager. Start starts it.
-func NewDedupManager(c *config.DedupConfig, clients *dep.ClientSet, brain *template.Brain, templates []*template.Template) *DedupManager {
+// NewDedupManager makes a manager. Start starts it. The manager writes its
+// records to the logger. A nil logger writes no record.
+func NewDedupManager(c *config.DedupConfig, clients *dep.ClientSet, brain *template.Brain, templates []*template.Template,
+	logger *slog.Logger,
+) *DedupManager {
 	dep.RegisterTypes()
 	return &DedupManager{
+		logger:       logging.OrDiscard(logger).With("component", "dedup"),
 		config:       c,
 		clients:      clients,
 		brain:        brain,
@@ -130,7 +138,7 @@ func NewDedupManager(c *config.DedupConfig, clients *dep.ClientSet, brain *templ
 // Start starts the requests for the locks and the watch of each template. The
 // caller calls it one time, before Stop.
 func (d *DedupManager) Start() {
-	log.Printf("[INFO] (dedup) starting de-duplication manager")
+	d.logger.Info("starting de-duplication manager")
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
 
@@ -147,7 +155,7 @@ func (d *DedupManager) Stop() {
 	if d.cancel == nil {
 		return
 	}
-	log.Printf("[INFO] (dedup) stopping de-duplication manager")
+	d.logger.Info("stopping de-duplication manager")
 	d.cancel()
 	d.wg.Wait()
 }
@@ -165,7 +173,7 @@ func pause(ctx context.Context, wait time.Duration) {
 func (d *DedupManager) keepSession(ctx context.Context, client *misoapi.Client) {
 	for ctx.Err() == nil {
 		if err := d.useSession(ctx, client); err != nil {
-			log.Printf("[ERR] (dedup) session: %v", err)
+			d.logger.Error("session failed", "error", err)
 		}
 		pause(ctx, d.sessionRetry)
 	}
@@ -174,7 +182,7 @@ func (d *DedupManager) keepSession(ctx context.Context, client *misoapi.Client) 
 // useSession makes one session and asks for the lock of each template. It returns
 // when the session ends.
 func (d *DedupManager) useSession(ctx context.Context, client *misoapi.Client) error {
-	log.Printf("[INFO] (dedup) attempting to create session")
+	d.logger.Info("attempting to create session")
 	options := (&misoapi.WriteOptions{}).WithContext(ctx)
 	ttl := fmt.Sprintf("%.6fs", d.config.TTL.Seconds())
 	session := client.Session()
@@ -187,7 +195,7 @@ func (d *DedupManager) useSession(ctx context.Context, client *misoapi.Client) e
 	if err != nil {
 		return fmt.Errorf("failed to create session: %w", err)
 	}
-	log.Printf("[INFO] (dedup) created session %s", id)
+	d.logger.Info("created session", "session", id)
 
 	ended := make(chan struct{})
 	var locks sync.WaitGroup
@@ -200,7 +208,7 @@ func (d *DedupManager) useSession(ctx context.Context, client *misoapi.Client) e
 	// The context can be at its end, so the last request has its own context.
 	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), destroyTimeout)
 	defer cancel()
-	log.Printf("[INFO] (dedup) releasing session %s", id)
+	d.logger.Info("releasing session", "session", id)
 	_, destroyErr := session.Destroy(id, options.WithContext(last))
 	if ctx.Err() != nil {
 		// Do not wait for a lock request. Without the session, it cannot get the lock.
@@ -265,8 +273,7 @@ func (d *DedupManager) UpdateDeps(t *template.Template, deps []dep.Dependency) e
 	existing, ok := d.lastWrite[t]
 	d.lastWriteLock.RUnlock()
 	if ok && existing == hash {
-		log.Printf("[INFO] (dedup) de-duplicate data '%s' already current",
-			dataPath)
+		d.logger.Info("de-duplicate data already current", "path", dataPath)
 		return nil
 	}
 
@@ -278,7 +285,7 @@ func (d *DedupManager) UpdateDeps(t *template.Template, deps []dep.Dependency) e
 	if _, err := d.clients.Miso().KV().Put(&pair, nil); err != nil {
 		return fmt.Errorf("failed to write '%s': %w", dataPath, err)
 	}
-	log.Printf("[INFO] (dedup) updated de-duplicate data '%s'", dataPath)
+	d.logger.Info("updated de-duplicate data", "path", dataPath)
 	d.lastWriteLock.Lock()
 	d.lastWrite[t] = hash
 	d.lastWriteLock.Unlock()
@@ -345,8 +352,8 @@ func (d *DedupManager) leaderCh(t *template.Template) (<-chan struct{}, bool) {
 // watchTemplate reads the data of a template while a different instance is the
 // leader.
 func (d *DedupManager) watchTemplate(ctx context.Context, client *misoapi.Client, t *template.Template) {
-	log.Printf("[INFO] (dedup) starting watch for template hash %s", t.ID())
-	w := newDedupWatch(ctx, path.Join(*d.config.Prefix, t.ID(), "data"), *d.config.MaxStale)
+	d.logger.Info("starting watch for template", "template", t.ID())
+	w := newDedupWatch(ctx, path.Join(*d.config.Prefix, t.ID(), "data"), *d.config.MaxStale, d.logger)
 
 	for ctx.Err() == nil {
 		// The leader does not read its own data. Wait until it loses the lock.
@@ -358,13 +365,13 @@ func (d *DedupManager) watchTemplate(ctx context.Context, client *misoapi.Client
 			continue
 		}
 
-		log.Printf("[INFO] (dedup) listing data for template hash %s", t.ID())
-		pair, err := w.next(client)
+		d.logger.Info("listing data for template", "template", t.ID())
+		pair, err := w.next(ctx, client)
 		switch {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
-			log.Printf("[ERR] (dedup) failed to get '%s': %v", w.path, err)
+			d.logger.Error("failed to get the data", "path", w.path, "error", err)
 			pause(ctx, listRetry)
 		default:
 			d.usePair(t, pair)
@@ -390,20 +397,23 @@ type dedupWatch struct {
 	opts      *misoapi.QueryOptions
 	lastData  []byte
 	lastIndex uint64
+	logger    *slog.Logger
 }
 
 // newDedupWatch makes the watch of a key. The end of the context stops a request.
-func newDedupWatch(ctx context.Context, key string, maxStale time.Duration) *dedupWatch {
+func newDedupWatch(ctx context.Context, key string, maxStale time.Duration, logger *slog.Logger) *dedupWatch {
 	options := misoapi.QueryOptions{AllowStale: maxStale != 0, WaitTime: 60 * time.Second}
 	return &dedupWatch{
+		logger:   logger.With("path", key),
 		path:     key,
 		maxStale: maxStale,
 		opts:     options.WithContext(ctx),
 	}
 }
 
-// next waits for new data. It returns nil if the key has no new data.
-func (w *dedupWatch) next(client *misoapi.Client) (*misoapi.KVPair, error) {
+// next waits for new data. It returns nil if the key has no new data. The context
+// is the context of the records.
+func (w *dedupWatch) next(ctx context.Context, client *misoapi.Client) (*misoapi.KVPair, error) {
 	pair, meta, err := client.KV().Get(w.path, w.opts)
 	if err != nil {
 		return nil, err
@@ -412,7 +422,7 @@ func (w *dedupWatch) next(client *misoapi.Client) (*misoapi.KVPair, error) {
 	// If the data is too old, ignore it. The next request goes to the leader of
 	// the servers. Keep the index, so that this request gives the new data.
 	if w.opts.AllowStale && meta.LastContact > w.maxStale {
-		log.Printf("[DEBUG] (dedup) %s stale data (last contact exceeded max_stale)", w.path)
+		w.logger.DebugContext(ctx, "stale data: the last contact is older than max_stale")
 		w.opts.AllowStale = false
 		return nil, nil
 	}
@@ -420,11 +430,11 @@ func (w *dedupWatch) next(client *misoapi.Client) (*misoapi.KVPair, error) {
 	w.opts.WaitIndex = meta.LastIndex
 
 	if meta.LastIndex == w.lastIndex {
-		log.Printf("[TRACE] (dedup) %s no new data (index was the same)", w.path)
+		logging.Trace(ctx, w.logger, "no new data: the index is the same")
 		return nil, nil
 	}
 	if meta.LastIndex < w.lastIndex {
-		log.Printf("[TRACE] (dedup) %s had a lower index, resetting", w.path)
+		logging.Trace(ctx, w.logger, "the index is lower: start again from 0")
 		w.lastIndex = 0
 		return nil, nil
 	}
@@ -435,7 +445,7 @@ func (w *dedupWatch) next(client *misoapi.Client) (*misoapi.KVPair, error) {
 		data = pair.Value
 	}
 	if bytes.Equal(w.lastData, data) {
-		log.Printf("[TRACE] (dedup) %s no new data (contents were the same)", w.path)
+		logging.Trace(ctx, w.logger, "no new data: the contents are the same")
 		return nil, nil
 	}
 	w.lastData = data
@@ -446,14 +456,14 @@ func (w *dedupWatch) next(client *misoapi.Client) (*misoapi.KVPair, error) {
 func (d *DedupManager) parseData(key string, raw []byte) {
 	td, err := decodeData(raw)
 	if err != nil {
-		log.Printf("[ERR] (dedup) failed to decode '%s': %v", key, err)
+		d.logger.Error("failed to decode the data", "path", key, "error", err)
 		return
 	}
 	if td.Version != version.Version {
-		log.Printf("[WARN] (dedup) created with different version (%s vs %s)", td.Version, version.Version)
+		d.logger.Warn("the data has a different version", "data_version", td.Version, "version", version.Version)
 		return
 	}
-	log.Printf("[INFO] (dedup) loading %d dependencies from '%s'", len(td.Data), key)
+	d.logger.Info("loading dependencies", "dependencies", len(td.Data), "path", key)
 	for hashCode, value := range td.Data {
 		d.brain.ForceSet(hashCode, value)
 	}
@@ -465,10 +475,10 @@ func (d *DedupManager) parseData(key string, raw []byte) {
 func (d *DedupManager) holdLock(client *misoapi.Client, session string, ended <-chan struct{}, t *template.Template) {
 	key := path.Join(*d.config.Prefix, t.ID(), "data")
 	for !isClosed(ended) {
-		log.Printf("[INFO] (dedup) attempting lock for template hash %s", t.ID())
+		d.logger.Info("attempting lock for template", "template", t.ID())
 		lost, err := d.lock(client, session, ended, key)
 		if err != nil {
-			log.Printf("[ERR] (dedup) failed to acquire lock '%s': %v", key, err)
+			d.logger.Error("failed to acquire lock", "path", key, "error", err)
 			select {
 			case <-time.After(lockRetry):
 			case <-ended:
@@ -480,11 +490,11 @@ func (d *DedupManager) holdLock(client *misoapi.Client, session string, ended <-
 			return
 		}
 
-		log.Printf("[INFO] (dedup) acquired lock '%s'", key)
+		d.logger.Info("acquired lock", "path", key)
 		d.setLeader(t, lost)
 		select {
 		case <-lost:
-			log.Printf("[WARN] (dedup) lost lock ownership '%s'", key)
+			d.logger.Warn("lost lock ownership", "path", key)
 		case <-ended:
 		}
 		d.setLeader(t, nil)

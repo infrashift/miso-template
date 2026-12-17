@@ -8,7 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/url"
 	"os"
 	"slices"
@@ -73,12 +73,13 @@ func NewOpenBaoPKIQuery(urlpath, filepath string, data map[string]any) (*OpenBao
 // Fetch gives the certificate in the file while the file is correct. Then it gets
 // a new certificate from OpenBao.
 func (d *OpenBaoPKIQuery) Fetch(clients *ClientSet, _ *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	if err := pauseNext(d.stopCh, d.sleepCh); err != nil {
 		return nil, nil, err
 	}
 
 	if raw, err := os.ReadFile(d.filePath); err == nil && len(raw) > 0 {
-		pems, ok, err := d.usePEMs(raw, clients.OpenBaoLease())
+		pems, ok, err := d.usePEMs(raw, clients.OpenBaoLease(), dlog)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -87,11 +88,11 @@ func (d *OpenBaoPKIQuery) Fetch(clients *ClientSet, _ *QueryOptions) (any, *Resp
 		}
 	}
 
-	raw, err := d.fetchPEMs(clients)
+	raw, err := d.fetchPEMs(clients, dlog)
 	if err != nil {
 		return nil, nil, err
 	}
-	pems, ok, err := d.usePEMs(raw, clients.OpenBaoLease())
+	pems, ok, err := d.usePEMs(raw, clients.OpenBaoLease(), dlog)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -103,8 +104,8 @@ func (d *OpenBaoPKIQuery) Fetch(clients *ClientSet, _ *QueryOptions) (any, *Resp
 
 // usePEMs reads the PEM blocks. If the certificate is valid for some time, the
 // next fetch waits for that time and the result is true.
-func (d *OpenBaoPKIQuery) usePEMs(raw []byte, lease OpenBaoLease) (pems PemEncoded, ok bool, err error) {
-	pems, cert, err := pemsCert(raw)
+func (d *OpenBaoPKIQuery) usePEMs(raw []byte, lease OpenBaoLease, dlog depLog) (pems PemEncoded, ok bool, err error) {
+	pems, cert, err := pemsCert(raw, dlog.Logger)
 	if err != nil {
 		return PemEncoded{}, false, fmt.Errorf("%s: %w", d, err)
 	}
@@ -144,10 +145,10 @@ func goodFor(cert *x509.Certificate, lease OpenBaoLease) (time.Duration, bool) {
 
 // pemsCert reads all the PEM blocks in the text. It gives the CA certificates, the
 // certificate and the key. It also gives the parsed certificate.
-func pemsCert(text []byte) (PemEncoded, *x509.Certificate, error) {
+func pemsCert(text []byte, logger *slog.Logger) (PemEncoded, *x509.Certificate, error) {
 	var pems PemEncoded
 	var cert *x509.Certificate
-	for block, rest := nextPem(text); block != nil; block, rest = nextPem(rest) {
+	for block, rest := nextPem(text, logger); block != nil; block, rest = nextPem(rest, logger) {
 		encoded := string(pem.EncodeToMemory(block))
 		if strings.HasSuffix(block.Type, "PRIVATE KEY") {
 			pems.Key = encoded
@@ -175,7 +176,7 @@ func pemsCert(text []byte) (PemEncoded, *x509.Certificate, error) {
 
 // nextPem finds the next PEM block in the text. Other text can be on the same line
 // as the block. The result is nil if there is no correct block.
-func nextPem(text []byte) (block *pem.Block, rest []byte) {
+func nextPem(text []byte, logger *slog.Logger) (block *pem.Block, rest []byte) {
 	start := bytes.Index(text, []byte("-----BEGIN"))
 	if start < 0 {
 		return nil, nil
@@ -193,14 +194,14 @@ func nextPem(text []byte) (block *pem.Block, rest []byte) {
 	// The package pem needs a new line before and after the block.
 	block, unread := pem.Decode(slices.Concat([]byte("\n"), encoded, []byte("\n")))
 	if block == nil {
-		log.Printf("[WARN] openbao.pki: a PEM block of %d bytes is not correct", len(unread))
+		logger.Warn("a PEM block is not correct", "bytes", len(unread))
 	}
 	return block, rest
 }
 
 // fetchPEMs requests a new certificate and returns all the PEM blocks of the
 // response.
-func (d *OpenBaoPKIQuery) fetchPEMs(clients *ClientSet) ([]byte, error) {
+func (d *OpenBaoPKIQuery) fetchPEMs(clients *ClientSet, dlog depLog) ([]byte, error) {
 	openbaoSecret, err := clients.OpenBao().Logical().Write(d.pkiPath, d.data)
 	switch {
 	case err != nil:
@@ -208,7 +209,7 @@ func (d *OpenBaoPKIQuery) fetchPEMs(clients *ClientSet) ([]byte, error) {
 	case openbaoSecret == nil:
 		return nil, fmt.Errorf("no secret exists at %s", d.pkiPath)
 	}
-	printOpenBaoWarnings(d, openbaoSecret.Warnings)
+	printOpenBaoWarnings(dlog, openbaoSecret.Warnings)
 	return pemData(openbaoSecret.Data), nil
 }
 

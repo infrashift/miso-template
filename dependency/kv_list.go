@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 	"regexp"
 	"strings"
@@ -61,6 +60,7 @@ func NewKVListQuery(s string) (*KVListQuery, error) {
 
 // Fetch queries the OpenMiso API defined by the given client.
 func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -73,7 +73,7 @@ func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *Respo
 		MisoNamespace: d.namespace,
 	})
 
-	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/kv/" + d.prefix,
 		RawQuery: opts.String(),
 	})
@@ -83,7 +83,7 @@ func (d *KVListQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *Respo
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	log.Printf("[TRACE] %s: returned %d pairs", d, len(list))
+	dlog.trace("returned pairs", "count", len(list))
 
 	pairs := make([]*KeyPair, 0, len(list))
 	for _, pair := range list {

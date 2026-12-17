@@ -3,7 +3,6 @@ package dependency
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/url"
 	"slices"
 	"strings"
@@ -18,8 +17,7 @@ type Partition struct {
 	Description string
 }
 
-// ListPartitionsQuery is the representation of a requested partitions
-// dependency from inside a template.
+// ListPartitionsQuery is the query of a template for the list of partitions.
 type ListPartitionsQuery struct {
 	stopCh chan struct{}
 
@@ -37,9 +35,10 @@ func NewListPartitionsQuery() (*ListPartitionsQuery, error) {
 
 // Fetch gets the data. With a wait index, it waits for a change.
 func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(c)
 	opts = opts.Merge(&QueryOptions{})
 
-	log.Printf("[TRACE] %s: GET %s", c, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/partitions",
 		RawQuery: opts.String(),
 	})
@@ -48,7 +47,7 @@ func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any
 	// gets the data immediately. Each subsequent query waits first, then it gets
 	// the data again.
 	if opts.WaitIndex != 0 {
-		log.Printf("[TRACE] %s: long polling for %s", c, c.interval)
+		dlog.trace("wait before the next query", "interval", c.interval)
 
 		if err := pause(c.stopCh, c.interval); err != nil {
 			return nil, nil, err
@@ -60,7 +59,7 @@ func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any
 		return nil, nil, fmt.Errorf("%s: %w", c.String(), err)
 	}
 
-	log.Printf("[TRACE] %s: returned %d results", c, len(partitions))
+	dlog.trace("returned results", "count", len(partitions))
 
 	slices.SortFunc(partitions, func(i, j *api.Partition) int {
 		return strings.Compare(i.Name, j.Name)
@@ -76,8 +75,8 @@ func (c *ListPartitionsQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any
 		}
 	}
 
-	// Use respWithMetadata which always increments LastIndex and results
-	// in fetching new data for endpoints that don't support blocking queries
+	// respWithMetadata always increments LastIndex. So the next query gets new
+	// data from an endpoint that cannot wait for a change.
 	return respWithMetadata(resp)
 }
 

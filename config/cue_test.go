@@ -148,20 +148,20 @@ func TestFromPath_names(t *testing.T) {
 		"sub/c.cue": `template: [{source: "c"}]`,
 		"README.md": `this is not a configuration`,
 	})
-	c, err := FromPath(dir)
+	c, err := FromPath(dir, nil)
 	require.NoError(t, err)
 	require.Equal(t, "warn", *c.LogLevel)
 	require.Len(t, *c.Templates, 3)
 
-	_, err = FromPath(filepath.Join(dir, "README.md"))
+	_, err = FromPath(filepath.Join(dir, "README.md"), nil)
 	require.ErrorContains(t, err, ".cue or .json")
 
 	dir = write(t, map[string]string{"a.cue": ``, "old.hcl": `log_level = "info"`})
-	_, err = FromPath(dir)
+	_, err = FromPath(dir, nil)
 	require.ErrorContains(t, err, "does not read HCL")
 
 	dir = write(t, map[string]string{"a.cue": "\nmizo: {}"})
-	_, err = FromPath(dir)
+	_, err = FromPath(dir, nil)
 	require.ErrorContains(t, err, filepath.Join(dir, "a.cue")+":2:1")
 	require.False(t, strings.Contains(err.Error(), "schema.cue"), err)
 }

@@ -4,7 +4,6 @@
 package manager
 
 import (
-	"log"
 	"time"
 
 	"github.com/infrashift/miso-template/template"
@@ -40,7 +39,7 @@ func (r *Runner) startQuiescence() {
 			wait = r.config.Wait
 		}
 		if *wait.Enabled {
-			log.Printf("[DEBUG] (runner) enabling quiescence for %q", t.ID())
+			r.logger.Debug("enabling quiescence", "template", t.ID())
 			r.quiescenceMap[t.ID()] = newQuiescence(r.quiescenceCh, r.DoneCh, *wait.Min, *wait.Max, t)
 		}
 	}

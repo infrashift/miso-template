@@ -7,26 +7,33 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	rootcerts "github.com/hashicorp/go-rootcerts"
+	"github.com/infrashift/miso-template/logging"
 	misoapi "github.com/infrashift/openmiso/api"
 	openbaokubernetesauth "github.com/openbao/openbao/api/auth/kubernetes/v2"
 	openbaoapi "github.com/openbao/openbao/api/v2"
 )
 
 // ClientSet is a collection of clients that dependencies use to communicate
-// with remote services like OpenMiso or OpenBao.
+// with remote services like OpenMiso or OpenBao. It also keeps the logger of the
+// dependencies, because each Fetch call gets the client set.
 type ClientSet struct {
 	lock sync.RWMutex
 
 	openbao      *openbaoClient
 	openbaoLease OpenBaoLease
 	miso         *misoClient
+
+	// logger is the logger of the program, without a component. logCtx is the
+	// context of the TRACE records, because Fetch has no context.
+	logger *slog.Logger
+	logCtx context.Context
 }
 
 // misoClient is a wrapper around a real OpenMiso API client.
@@ -117,14 +124,53 @@ type CreateOpenBaoClientInput struct {
 	TransportTLSHandshakeTimeout time.Duration
 }
 
-// NewClientSet creates a new client set that is ready to accept clients.
-func NewClientSet() *ClientSet {
+// NewClientSet creates a new client set that is ready to accept clients. The
+// clients and the dependencies write their records to the logger. A nil logger
+// writes no record.
+func NewClientSet(logger *slog.Logger) *ClientSet {
 	return &ClientSet{
 		openbaoLease: OpenBaoLease{
 			DefaultDuration:  DefaultOpenBaoLeaseDuration,
 			RenewalThreshold: DefaultOpenBaoLeaseRenewalThreshold,
 		},
+		logger: logging.OrDiscard(logger),
+		logCtx: context.Background(),
 	}
+}
+
+// Logger gives the logger of the client set. Other objects that use the client
+// set can use it. A client set without a logger gives a logger that writes no
+// record.
+func (c *ClientSet) Logger() *slog.Logger {
+	if c == nil || c.logger == nil {
+		return logging.Discard()
+	}
+	return c.logger
+}
+
+// depLog writes the records of one dependency. Each record has the component
+// "dependency" and the name of the dependency.
+type depLog struct {
+	*slog.Logger
+
+	ctx context.Context
+}
+
+// logFor gives the log of a dependency. A nil client set gives a log that writes
+// no record.
+func (c *ClientSet) logFor(d fmt.Stringer) depLog {
+	if c == nil {
+		return depLog{Logger: logging.Discard()}
+	}
+	return depLog{
+		Logger: c.Logger().With("component", "dependency", "dependency", d.String()),
+		ctx:    c.logCtx,
+	}
+}
+
+// trace writes a record at the level TRACE.
+func (l depLog) trace(msg string, args ...any) {
+	logging.Trace(l.ctx, l.Logger, msg, args...)
 }
 
 // CreateMisoClient creates a new OpenMiso API client from the given input.
@@ -163,7 +209,7 @@ func (c *ClientSet) CreateMisoClient(i *CreateMisoClientInput) error {
 		tlsConfig, err := newTLSConfig("miso", &tlsSettings{
 			cert: i.SSLCert, key: i.SSLKey, caCert: i.SSLCACert, caPath: i.SSLCAPath,
 			serverName: i.ServerName, verify: i.SSLVerify,
-		})
+		}, c.clientLog())
 		if err != nil {
 			return err
 		}
@@ -222,7 +268,7 @@ func (c *ClientSet) CreateOpenBaoClient(i *CreateOpenBaoClientInput) error {
 		openbaoConfig.Address = i.Address
 	}
 
-	transport, err := newOpenBaoTransport(i)
+	transport, err := newOpenBaoTransport(i, c.clientLog())
 	if err != nil {
 		return err
 	}
@@ -267,9 +313,14 @@ func (c *ClientSet) CreateOpenBaoClient(i *CreateOpenBaoClientInput) error {
 	return nil
 }
 
+// clientLog gives the logger of the clients.
+func (c *ClientSet) clientLog() *slog.Logger {
+	return c.Logger().With("component", "clients")
+}
+
 // newOpenBaoTransport returns a transport that keeps its connections to the
 // OpenBao server open.
-func newOpenBaoTransport(i *CreateOpenBaoClientInput) (*http.Transport, error) {
+func newOpenBaoTransport(i *CreateOpenBaoClientInput, logger *slog.Logger) (*http.Transport, error) {
 	var dialer TransportDialer = &net.Dialer{
 		Timeout:   i.TransportDialTimeout,
 		KeepAlive: i.TransportDialKeepAlive,
@@ -296,7 +347,7 @@ func newOpenBaoTransport(i *CreateOpenBaoClientInput) (*http.Transport, error) {
 		tlsConfig, err := newTLSConfig("openbao", &tlsSettings{
 			cert: i.SSLCert, key: i.SSLKey, caCert: i.SSLCACert, caCertBytes: i.SSLCACertBytes,
 			caPath: i.SSLCAPath, serverName: i.ServerName, verify: i.SSLVerify,
-		})
+		}, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -315,7 +366,7 @@ type tlsSettings struct {
 
 // newTLSConfig makes a TLS configuration from the SSL fields. The service is
 // the name of the server for the messages.
-func newTLSConfig(service string, i *tlsSettings) (*tls.Config, error) {
+func newTLSConfig(service string, i *tlsSettings, logger *slog.Logger) (*tls.Config, error) {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: i.serverName}
 
 	if i.cert != "" {
@@ -343,7 +394,7 @@ func newTLSConfig(service string, i *tlsSettings) (*tls.Config, error) {
 	}
 
 	if !i.verify {
-		log.Printf("[WARN] (clients) disabling %s SSL verification", service)
+		logger.Warn("disabling SSL verification", "service", service)
 		tlsConfig.InsecureSkipVerify = true //nolint:gosec // G402: the user turns off the verification in the configuration.
 	}
 	return tlsConfig, nil

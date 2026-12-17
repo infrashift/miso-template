@@ -49,7 +49,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 			},
 		})
 
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
@@ -79,7 +79,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		f := test.CreateTempfile(t, []byte("service_token"))
 
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                    testServerAddr,
 			ClientUserAgent:            userAgent,
@@ -109,7 +109,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		f := test.CreateTempfile(t, []byte("service_token_file"))
 
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                    testServerAddr,
 			ClientUserAgent:            userAgent,
@@ -135,7 +135,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 			},
 		})
 
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
@@ -156,7 +156,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 
 		testServerAddr := newOpenBaoMockReversedProxy(t)
 
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
@@ -180,7 +180,7 @@ func TestClientSet_K8SServiceTokenAuth(t *testing.T) {
 			},
 		})
 
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			Address:                testServerAddr,
 			ClientUserAgent:        userAgent,
@@ -268,7 +268,7 @@ func TestClientSet_CreateOpenBaoClient_TLSConfig(t *testing.T) {
 	require.NoError(t, rootcerts.ConfigureTLS(tlsConfig, rootConfig))
 
 	t.Run("with_tlsconfig", func(t *testing.T) {
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			ClientUserAgent: userAgent,
 			Address:         openbaoHTTPSAddr,
@@ -291,7 +291,7 @@ func TestClientSet_CreateOpenBaoClient_TLSConfig(t *testing.T) {
 		// This test verifies that when TLSConfig is provided,
 		// SSL fields are ignored (even if they would cause errors)
 
-		clientSet := NewClientSet()
+		clientSet := NewClientSet(nil)
 		err := clientSet.CreateOpenBaoClient(&CreateOpenBaoClientInput{
 			ClientUserAgent: userAgent,
 			Address:         openbaoHTTPSAddr,

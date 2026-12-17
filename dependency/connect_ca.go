@@ -5,7 +5,6 @@ package dependency
 
 import (
 	"fmt"
-	"log"
 	"net/url"
 )
 
@@ -25,6 +24,7 @@ func NewConnectCAQuery() *ConnectCAQuery {
 func (d *ConnectCAQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 	any, *ResponseMetadata, error,
 ) {
+	dlog := clients.logFor(d)
 	select {
 	case <-d.stopCh:
 		return nil, nil, ErrStopped
@@ -32,7 +32,7 @@ func (d *ConnectCAQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 	}
 
 	opts = opts.Merge(nil)
-	log.Printf("[TRACE] %s: GET %s", d, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/agent/connect/ca/roots",
 		RawQuery: opts.String(),
 	})
@@ -43,8 +43,8 @@ func (d *ConnectCAQuery) Fetch(clients *ClientSet, opts *QueryOptions) (
 		return nil, nil, fmt.Errorf("%s: %w", d, err)
 	}
 
-	log.Printf("[TRACE] %s: returned %d results", d, len(certs.Roots))
-	log.Printf("[TRACE] %s: %#v ", d, md)
+	dlog.trace("returned results", "count", len(certs.Roots))
+	dlog.trace("query metadata", "metadata", fmt.Sprintf("%#v", md))
 
 	rm := &ResponseMetadata{
 		LastIndex:   md.LastIndex,

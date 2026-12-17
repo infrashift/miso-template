@@ -5,7 +5,7 @@ package config
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/infrashift/miso-template/logging"
 	"github.com/infrashift/miso-template/renderer"
 )
 
@@ -191,7 +192,7 @@ func (c *Config) Merge(o *Config) *Config {
 func Must(s string) *Config {
 	c, err := Parse(s)
 	if err != nil {
-		log.Fatal(err)
+		panic(err) //nolint:forbidigo // The contract of a Must function is a panic for an error.
 	}
 	return c
 }
@@ -218,8 +219,9 @@ func FromFile(path string) (*Config, error) {
 
 // FromPath reads a configuration file or all the files in a directory and in its
 // subdirectories. In a directory, it reads the files with the suffixes .cue and
-// .json, in the order of their names. A later value replaces an earlier one.
-func FromPath(path string) (*Config, error) {
+// .json, in the order of their names. A later value replaces an earlier one. The
+// logger gets a warning for each other file. A nil logger writes no record.
+func FromPath(path string, logger *slog.Logger) (*Config, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("missing file/folder: %w", err)
@@ -232,6 +234,7 @@ func FromPath(path string) (*Config, error) {
 	}
 
 	// WalkDir does not follow the symbolic links to directories.
+	logger = logging.OrDiscard(logger).With("component", "config")
 	var merged *Config
 	err = filepath.WalkDir(path, func(name string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -242,7 +245,7 @@ func FromPath(path string) (*Config, error) {
 			return err
 		}
 		if !ok {
-			log.Printf("[WARN] (config) %s is not a .cue or .json file: ignored", name)
+			logger.Warn("the file is not a .cue or .json file: ignored", "path", name)
 			return nil
 		}
 		next, err := readConfig(name)

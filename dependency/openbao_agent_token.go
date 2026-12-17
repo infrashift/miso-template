@@ -6,7 +6,6 @@ package dependency
 import (
 	"errors"
 	"fmt"
-	"log"
 )
 
 const (
@@ -31,18 +30,19 @@ func NewOpenBaoAgentTokenQuery(path string) (*OpenBaoAgentTokenQuery, error) {
 
 // Fetch retrieves this dependency and returns the result or any errors that
 // occur in the process.
-func (d *OpenBaoAgentTokenQuery) Fetch(_ *ClientSet, _ *QueryOptions) (any, *ResponseMetadata, error) {
-	log.Printf("[TRACE] %s: READ %s", d, d.file.path)
+func (d *OpenBaoAgentTokenQuery) Fetch(clients *ClientSet, _ *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(d)
+	dlog.trace("READ", "path", d.file.path)
 
 	token, err := d.file.nextContents()
 	switch {
 	case errors.Is(err, ErrStopped):
-		log.Printf("[TRACE] %s: stopped", d)
+		dlog.trace("stopped")
 		return "", nil, ErrStopped
 	case err != nil:
 		return "", nil, fmt.Errorf("%s: %w", d, err)
 	}
-	log.Printf("[TRACE] %s: reported change", d)
+	dlog.trace("reported a change")
 	return respWithMetadata(string(token))
 }
 

@@ -18,7 +18,7 @@ import (
 // newClients gives a new client set for the OpenBao server of the tests.
 func newClients(t *testing.T, token string) *dep.ClientSet {
 	t.Helper()
-	clients := dep.NewClientSet()
+	clients := dep.NewClientSet(nil)
 	require.NoError(t, clients.CreateOpenBaoClient(&dep.CreateOpenBaoClientInput{
 		Address: openbaoAddr,
 		Token:   token,

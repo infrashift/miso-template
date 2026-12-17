@@ -6,7 +6,6 @@ package dependency
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/url"
 	"regexp"
 	"sort"
@@ -75,6 +74,7 @@ func NewListPeeringQuery(s string) (*ListPeeringQuery, error) {
 
 // Fetch gets the data. With a wait index, it waits for a change.
 func (l *ListPeeringQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *ResponseMetadata, error) {
+	dlog := clients.logFor(l)
 	select {
 	case <-l.stopCh:
 		return nil, nil, ErrStopped
@@ -85,7 +85,7 @@ func (l *ListPeeringQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 		MisoPartition: l.partition,
 	})
 
-	log.Printf("[TRACE] %s: GET %s", l, &url.URL{
+	dlog.trace("GET", "url", &url.URL{
 		Path:     "/v1/peerings",
 		RawQuery: opts.String(),
 	})
@@ -95,7 +95,7 @@ func (l *ListPeeringQuery) Fetch(clients *ClientSet, opts *QueryOptions) (any, *
 		return nil, nil, fmt.Errorf("%s: %w", l, err)
 	}
 
-	log.Printf("[TRACE] %s: returned %d results", l, len(p))
+	dlog.trace("returned results", "count", len(p))
 
 	peers := make([]*Peering, 0, len(p))
 	for _, peering := range p {

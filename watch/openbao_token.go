@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/openbao/openbao/api/v2"
@@ -82,7 +81,7 @@ func (w *Watcher) updateToken(client *api.Client, rawToken string, unwrap bool) 
 			}
 			token, err := unpackToken(client, newToken, unwrap)
 			if err != nil {
-				log.Printf("[WARN] (watcher) the program cannot use the new openbao token: %s", err)
+				w.logger.Warn("the program cannot use the new OpenBao token", "error", err)
 				continue
 			}
 			rawToken = newToken
