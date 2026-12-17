@@ -55,7 +55,7 @@ When the code of a package is clean, its path goes in `.lint-clean-code`. Then t
 The work is in the OpenRonin repository, on the branch `phase-10-openmiso`. ADR-0040 of OpenRonin has the plan.
 
 1. Done: `DisableEnvironment`. OpenRonin takes its settings only from its files, so its templates must not get a token from the environment.
-2. Next: OpenRonin uses the packages `config`, `manager`, `renderer`, `signals` and `template`.
+2. Done: OpenRonin uses the packages `config`, `manager`, `renderer`, `signals` and `template`. OpenRonin Phase 10 merged this work, and its gates and root checks pass.
 
 ## Steps of phase 7
 
