@@ -20,7 +20,8 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 | 3 | Done (2026-12-16) | Change the name ([ADR-0002](/decisions/adr-0002-name-and-command--01a27fb448fe.md)). Use OpenBao ([ADR-0003](/decisions/adr-0003-openbao-replaces-vault--01a27fb44903.md)) and OpenMiso ([ADR-0007](/decisions/adr-0007-the-openmiso-client-replaces-the-consul-client--01a27fb44919.md)). Remove the Nomad functions ([ADR-0004](/decisions/adr-0004-remove-the-nomad-functions--01a27fb44909.md)). Write the documents in STE. |
 | 4 | Done (2026-12-16) | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
 | 5 | Done (2026-12-16) | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
-| 6 | In progress | Use the fork in OpenRonin. |
+| 6 | Done (2026-12-17) | Use the fork in OpenRonin. OpenRonin Phase 10 uses commit `318b420d`, and its gates and root checks pass. |
+| 7 | In progress | `log/slog` replaces the package `log` ([ADR-0010](/decisions/adr-0010-log-slog-replaces-the-package-log--01a282ab826e.md)). Then OpenRonin gives its logger to the runner. |
 
 [ADR-0001](/decisions/adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) has the license policy.
 
