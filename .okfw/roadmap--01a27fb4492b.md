@@ -21,7 +21,7 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 | 4 | Done (2026-12-16) | Make the defaults safe: see the [Bug register](/bugs/bug-register--01a27fb4491f.md). CUE replaces HCL ([ADR-0006](/decisions/adr-0006-cue-replaces-hcl--01a27fb44913.md)). |
 | 5 | Done (2026-12-16) | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
 | 6 | Done (2026-12-17) | Use the fork in OpenRonin. OpenRonin Phase 10 uses commit `318b420d`, and its gates and root checks pass. |
-| 7 | In progress | `log/slog` replaces the package `log` ([ADR-0010](/decisions/adr-0010-log-slog-replaces-the-package-log--01a282ab826e.md)). Then OpenRonin gives its logger to the runner. |
+| 7 | Done (2026-12-17) | `log/slog` replaces the package `log` ([ADR-0010](/decisions/adr-0010-log-slog-replaces-the-package-log--01a282ab826e.md)). OpenRonin gives its logger to the runner. |
 
 [ADR-0001](/decisions/adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) has the license policy.
 
@@ -60,4 +60,4 @@ The work is in the OpenRonin repository, on the branch `phase-10-openmiso`. ADR-
 ## Steps of phase 7
 
 1. Done: `log/slog` replaces the package `log` and `logutils` in Miso Template. `manager.NewRunner` takes a `*slog.Logger`. [ADR-0010](/decisions/adr-0010-log-slog-replaces-the-package-log--01a282ab826e.md) has the result.
-2. Next: OpenRonin gives its logger to the runner.
+2. Done: the template hook of OpenRonin gives the logger of the task to the runner. A test of OpenRonin, `TestTaskTemplateManager_Logger`, checks it.
