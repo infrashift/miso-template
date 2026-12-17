@@ -96,6 +96,9 @@ CalVer number.
 
 ### Fixed
 
+- A reload with an error in the configuration file keeps the old
+  configuration in use, and the program logs the error. Before, the program
+  and its child process stopped.
 - After a reload or a stop, a `secret` function with data and the function
   `pkiCert` do not send one more request to OpenBao. That request could make a
   credential that nobody used.

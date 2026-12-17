@@ -1057,3 +1057,38 @@ func TestUsage(t *testing.T) {
 		require.True(t, documented[match[1]], "the help does not have the option -%s", match[1])
 	}
 }
+
+// TestCLI_reloadKeepsConfigAfterError checks that a reload with an error in the
+// configuration file keeps the old configuration in use. The program does not
+// stop, and a later reload with a correct file works.
+func TestCLI_reloadKeepsConfigAfterError(t *testing.T) {
+	dir := t.TempDir()
+	source, dest, path := filepath.Join(dir, "in"), filepath.Join(dir, "out"), filepath.Join(dir, "config.cue")
+	require.NoError(t, os.WriteFile(source, []byte("first"), 0o600))
+	good := `template: [{source: "` + source + `", destination: "` + dest + `"}]`
+	require.NoError(t, os.WriteFile(path, []byte(good), 0o600))
+
+	out := gatedio.NewByteBuffer()
+	cli := NewCLI(out, out)
+	exit := make(chan int, 1)
+	go func() { exit <- cli.Run([]string{"miso-template", "-miso-addr", testMiso.HTTPAddr, "-config", path}) }()
+	waitFor(t, dest, "first")
+
+	require.NoError(t, os.WriteFile(path, []byte("template: [{"), 0o600))
+	cli.signalCh <- syscall.SIGHUP
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "the old configuration stays in use")
+	}, runTimeout, 20*time.Millisecond, out.String())
+	select {
+	case code := <-exit:
+		t.Fatalf("the program stopped with the exit code %d: %s", code, out.String())
+	case <-time.After(500 * time.Millisecond):
+	}
+
+	require.NoError(t, os.WriteFile(path, []byte(good), 0o600))
+	require.NoError(t, os.WriteFile(source, []byte("second"), 0o600))
+	cli.signalCh <- syscall.SIGHUP
+	waitFor(t, dest, "second")
+	cli.stop()
+	waitExit(t, ExitCodeOK, exit, out)
+}

@@ -153,11 +153,15 @@ func (cli *CLI) supervise(o *options, conf *config.Config) int {
 				continue
 			}
 			cli.report("Reloading configuration...")
-			current.Stop()
-			next, code := cli.restart(o, readyCh)
-			if next == nil {
-				return code
+			next, err := cli.prepare(o)
+			if err != nil {
+				cli.logger.Error("the reload failed, and the old configuration stays in use", "error", err)
+				cli.report("Reload failed, the old configuration stays in use: " + err.Error())
+				continue
 			}
+			current.Stop()
+			next.SetReadyChannel(readyCh)
+			go next.Start()
 			current = next
 		}
 	}
@@ -182,18 +186,19 @@ func startInstance(o *options, conf *config.Config, readyCh chan struct{}, logge
 	return &instance{runner, conf}, nil
 }
 
-// restart reads the configuration again and starts a new runner. After an error,
-// the result is nil, and the program stops with the exit code.
-func (cli *CLI) restart(o *options, readyCh chan struct{}) (next *instance, code int) {
+// prepare reads the configuration again and makes a new runner, but does not
+// start it. After an error, the old runner can continue with the old
+// configuration.
+func (cli *CLI) prepare(o *options) (*instance, error) {
 	conf, err := cli.loadConfig(o)
 	if err != nil {
-		return nil, cli.logError(err, ExitCodeConfigError)
+		return nil, err
 	}
-	next, err = startInstance(o, conf, readyCh, cli.baseLog)
+	runner, err := manager.NewRunner(conf, o.dry, cli.baseLog)
 	if err != nil {
-		return nil, cli.logError(err, ExitCodeRunnerError)
+		return nil, err
 	}
-	return next, ExitCodeOK
+	return &instance{runner, conf}, nil
 }
 
 // notifyReady tells systemd that the program is ready, for each message in
