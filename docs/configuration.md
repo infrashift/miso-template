@@ -116,7 +116,7 @@ template: [for name in names {
 ### Change a file from HCL
 
 Before version 0.1.0, the files used HCL. The script `scripts/hcl2cue.sh` changes
-such a file. It needs the source code of OpenMiso in `../consul`:
+such a file. It needs the source code of OpenMiso in `../openmiso`:
 
 ```shell
 scripts/hcl2cue.sh config.hcl > config.cue

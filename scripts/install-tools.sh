@@ -14,7 +14,7 @@
 #   TOOLS_DIR         install root (default: .tools in the repository)
 #   TOOLS_GITHUB_URL  base URL for GitHub release files (default: https://github.com)
 #   TOOLS_GO_URL      base URL for Go release files (default: https://go.dev/dl)
-#   MISO_DIR          OpenMiso repository for the test server (default: ../consul)
+#   MISO_DIR          OpenMiso repository for the test server (default: ../openmiso)
 # A mirror that serves the same paths can stand in for each base URL; the
 # SHA-256 checks stay the same.
 set -euo pipefail
@@ -108,7 +108,7 @@ go_tool() {
 # install_miso builds the miso command from the pinned commit of OpenMiso.
 # MISO_DIR is the OpenMiso repository.
 install_miso() {
-  local want source_dir="${MISO_DIR:-$repo/../consul}" pkg=github.com/infrashift/openmiso
+  local want source_dir="${MISO_DIR:-$repo/../openmiso}" pkg=github.com/infrashift/openmiso
   want="$(lock MISO_COMMIT)"
   if current miso "$want" && [[ -x "$bin_dir/miso" ]]; then
     echo "Found miso"

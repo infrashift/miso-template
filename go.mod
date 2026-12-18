@@ -69,6 +69,6 @@ require (
 
 // The OpenMiso modules have no tags. Use the tree next to this one (ADR-0007).
 replace (
-	github.com/infrashift/openmiso/api => ../consul/api
-	github.com/infrashift/openmiso/sdk => ../consul/sdk
+	github.com/infrashift/openmiso/api => ../openmiso/api
+	github.com/infrashift/openmiso/sdk => ../openmiso/sdk
 )

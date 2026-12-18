@@ -9,7 +9,7 @@ name: CI
 #
 # Outputs: bin/reports/ (SARIF and text reports).
 #
-# go.mod and the test server need the private OpenMiso repository in ../consul.
+# go.mod and the test server need the private OpenMiso repository in ../openmiso.
 # The secret OPENMISO_DEPLOY_KEY is an SSH key that can only read that
 # repository. scripts/setup-ci-access.sh makes the key and sets the secret.
 on:
@@ -52,7 +52,7 @@ jobs:
           repository: infrashift/openmiso
           ref: ${{ steps.openmiso.outputs.commit }}
           ssh-key: ${{ secrets.OPENMISO_DEPLOY_KEY }}
-          path: consul
+          path: openmiso
           persist-credentials: false
 
       - name: Cache the toolchain

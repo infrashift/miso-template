@@ -127,7 +127,7 @@ other than `SIGINT` and `SIGTERM`, only that signal stops it.
 ## Build
 
 The build runs on Linux. It needs `git`, a C compiler and the OpenMiso source in
-the directory `../consul`.
+the directory `../openmiso`.
 
 1. Install the pinned tools in `.tools/`:
 

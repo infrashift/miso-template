@@ -3,8 +3,8 @@
 Miso Template is a hard fork of consul-template 0.43.1 (commit `8e6aee44`,
 MPL-2.0). The command is `miso-template`. The OKF wiki in
 `.okfw/` holds the decisions, the roadmap, the bug register and the metrics.
-Read `.okfw/index.md` first. The sibling forks OpenMiso (`../consul`) and
-OpenRonin (`../nomad`) use the same gates and the same wiki layout.
+Read `.okfw/index.md` first. The sibling forks OpenMiso (`../openmiso`) and
+OpenRonin (`../openronin`) use the same gates and the same wiki layout.
 
 ## Rules
 

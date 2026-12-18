@@ -5,7 +5,7 @@
 #
 # Run: scripts/hcl2cue.sh OLD.hcl > NEW.cue
 #
-# The script uses the converter of OpenMiso in ../consul/tools. It keeps the
+# The script uses the converter of OpenMiso in ../openmiso/tools. It keeps the
 # comments. It does not change the old names "consul" and "vault": see
 # README.md. Examine the result with "miso-template -parse-only -config NEW.cue".
 set -euo pipefail
@@ -16,7 +16,7 @@ if [[ $# -ne 1 ]]; then
 fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 source="$(realpath "$1")"
-openmiso="${OPENMISO_DIR:-$root/../consul}"
+openmiso="${OPENMISO_DIR:-$root/../openmiso}"
 cd "$openmiso/tools"
 
 # CUE has no octal number such as 0600, so the mode of a file becomes a text.
