@@ -28,8 +28,18 @@ old configuration.
 
 ## Install
 
-There is no release yet. Build the program from the source: see
-[Build](#build). Then copy `bin/miso-template` to a directory of `PATH`.
+Each release has one `tar.gz` archive for `linux/amd64` and one for
+`linux/arm64`, and a `SHA256SUMS` file. Make sure that the checksum is
+correct, then extract the `miso-template` binary:
+
+```shell
+sha256sum -c --ignore-missing miso-template_0.1.0+202612.1_SHA256SUMS
+tar -xzf miso-template_0.1.0+202612.1_linux_amd64.tar.gz miso-template
+./miso-template -version
+```
+
+Copy `miso-template` to a directory of `PATH`. You can also build the program
+from the source: see [Build](#build).
 
 ## Quick example
 

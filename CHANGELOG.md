@@ -24,6 +24,8 @@ CalVer number.
 
 ## [Unreleased]
 
+## [0.1.0+202612.1] - 2026-12-19
+
 ### Added
 
 - The configuration blocks `miso` and `openbao`, the options `-miso-*` and
@@ -35,6 +37,8 @@ CalVer number.
 
 ### Changed
 
+- The tests use OpenMiso v0.1.0 (`0.1.0+202612.1`). Miso Template v0.1.0
+  works with this release of OpenMiso.
 - The configuration files use CUE, not HCL. JSON files also work. The names of
   the files must end in `.cue` or `.json`, and a `.hcl` file is an error. The
   script `scripts/hcl2cue.sh` changes an HCL file to CUE.
@@ -192,4 +196,5 @@ CalVer number.
 - The HashiCorp release pipeline, the HashiCorp GitHub workflows and the
   `Dockerfile`. The project does not make container images.
 
-[Unreleased]: https://github.com/infrashift/miso-template/commits/miso-template
+[Unreleased]: https://github.com/infrashift/miso-template/compare/v0.1.0...HEAD
+[0.1.0+202612.1]: https://github.com/infrashift/miso-template/compare/8e6aee44...v0.1.0

@@ -22,6 +22,7 @@ The project owner accepted this plan on 2026-12-16. The private repository is `i
 | 5 | Done (2026-12-16) | Correct the lint findings: see the [baseline](/metrics/loc-and-findings-baseline--01a27fb44925.md). |
 | 6 | Done (2026-12-17) | Use the fork in OpenRonin. OpenRonin Phase 10 uses commit `318b420d`, and its gates and root checks pass. |
 | 7 | Done (2026-12-17) | `log/slog` replaces the package `log` ([ADR-0010](/decisions/adr-0010-log-slog-replaces-the-package-log--01a282ab826e.md)). OpenRonin gives its logger to the runner. |
+| Release | Done (2026-12-19) | The first release, v0.1.0 (`0.1.0+202612.1`): the tags `v0.1.0` and `202612.1`, the `tar.gz` archives for `linux/amd64` and `linux/arm64` and the GitHub release. The tests use the OpenMiso release v0.1.0. See [Release procedure](/guides/release-procedure--01a28d4392bf.md). |
 
 [ADR-0001](/decisions/adr-0001-hard-fork-and-license-policy--01a27fb448f9.md) has the license policy.
 

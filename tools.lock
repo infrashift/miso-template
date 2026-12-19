@@ -41,9 +41,10 @@ GOVULNCHECK_VERSION=v1.10.0
 GOTESTSUM_VERSION=v1.13.0
 
 # Test servers. The tests start an OpenMiso and an OpenBao server from
-# .tools/bin. OpenMiso has no release file, so the script builds this commit
-# from the repository next to this one (see ADR-0007). OpenBao has the MPL-2.0
+# .tools/bin. The script builds this OpenMiso commit from the repository next
+# to this one (see ADR-0007). The commit is the OpenMiso release v0.1.0
+# (0.1.0+202612.1). OpenBao has the MPL-2.0
 # license. Its SHA-256 is from checksums.txt of the release.
-MISO_COMMIT=36b2a151089c4cee12771dc163edc1433446b657
+MISO_COMMIT=74abd450c3802dd3d880f68a40e4893b25af6e1f
 BAO_VERSION=2.7.3
 BAO_SHA256=131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd

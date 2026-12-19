@@ -13,6 +13,7 @@ title: "Miso Template"
 
 * [bugs/](bugs/)
 * [decisions/](decisions/)
+* [guides/](guides/)
 * [metrics/](metrics/)
 
 ## Concepts
