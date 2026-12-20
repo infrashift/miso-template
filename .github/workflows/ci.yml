@@ -9,9 +9,8 @@ name: CI
 #
 # Outputs: bin/reports/ (SARIF and text reports).
 #
-# go.mod and the test server need the private OpenMiso repository in ../openmiso.
-# The secret OPENMISO_DEPLOY_KEY is an SSH key that can only read that
-# repository. scripts/setup-ci-access.sh makes the key and sets the secret.
+# go.mod and the test server need the public OpenMiso repository in
+# ../openmiso. tools.lock pins its commit. The checkout needs no key.
 on:
   push:
     branches: [miso-template]
@@ -51,7 +50,6 @@ jobs:
         with:
           repository: infrashift/openmiso
           ref: ${{ steps.openmiso.outputs.commit }}
-          ssh-key: ${{ secrets.OPENMISO_DEPLOY_KEY }}
           path: openmiso
           persist-credentials: false
 
