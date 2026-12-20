@@ -12,6 +12,7 @@ title: "Miso Template"
 ## Subdirectories
 
 * [bugs/](bugs/)
+* [daily/](daily/)
 * [decisions/](decisions/)
 * [guides/](guides/)
 * [metrics/](metrics/)

@@ -12,6 +12,14 @@ Miso Template is a hard fork of HashiCorp consul-template 0.43.1 (commit
 `8e6aee44`, MPL-2.0). It is not a HashiCorp product. HashiCorp does not support
 or endorse it.
 
+> [!WARNING]
+> **Miso Template is an experimental project.**
+>
+> Do not use Miso Template on an important system. Each release can change the
+> API, the configuration and the data formats. A release can be incompatible
+> with the release before it. There is no support and no guarantee. Use
+> Miso Template only to test and to learn. You accept all the risk.
+
 ## Differences from consul-template 0.43.1
 
 - The program uses OpenMiso, not Consul, and OpenBao, not Vault. The old
