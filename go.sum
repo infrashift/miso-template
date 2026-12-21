@@ -2,6 +2,8 @@ cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d h1:VQJY+iqMtWi
 cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d/go.mod h1:ETJsQ880PrjcDPD/fN5ovoVEMYd6IzcWAuAESTZXLnU=
 cuelang.org/go v0.18.0 h1:iVbhmJbtt8cSwOabtdE4wW+BeupAxaPGaNblzRikQxI=
 cuelang.org/go v0.18.0/go.mod h1:9SkZwNtgzQ8wqecf7CK5ik7+IJ4kYWqrZj4qp6CUgqM=
+cuelang.org/go v0.18.1 h1:Podsr/afFN+cPJCZO3zRgoCaoG/c5yGy2DzKve8H1uA=
+cuelang.org/go v0.18.1/go.mod h1:81LJSWawnRlHvOhFrp/3NWtBfiSh7IXrx27qWPO1uoA=
 dario.cat/mergo v1.0.2 h1:85+piFYR1tMbRrLcDwR18y4UKJ3aH1Tbzi24VRW1TK8=
 dario.cat/mergo v1.0.2/go.mod h1:E/hbnu0NxMFBjpMIE34DRGLWqDy0g5FuKDhCb31ngxA=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=

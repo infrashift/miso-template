@@ -3,7 +3,7 @@ module github.com/infrashift/miso-template
 go 1.27
 
 require (
-	cuelang.org/go v0.18.0
+	cuelang.org/go v0.18.1
 	dario.cat/mergo v1.0.2
 	github.com/BurntSushi/toml v1.6.0
 	github.com/Masterminds/sprig/v3 v3.3.0
